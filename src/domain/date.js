@@ -30,10 +30,10 @@ export function isValidTimeZone(timeZone) {
   }
 }
 
-export function formatDate(dateValue, timeZone = 'Asia/Taipei', options = {}) {
+export function formatDate(dateValue, timeZone = 'Asia/Taipei', options = {}, language = 'zh-TW') {
   const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
   if (Number.isNaN(date.getTime())) return '未設定';
-  return new Intl.DateTimeFormat('zh-TW', {
+  return new Intl.DateTimeFormat(language, {
     timeZone,
     month: 'long',
     day: 'numeric',

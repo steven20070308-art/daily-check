@@ -8,6 +8,8 @@ import { archiveQuest, saveQuest, setQuestStatus } from './services/questService
 import { deleteDemoAccount, exportUserData, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
+import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
+import { translateRenderedApp } from './domain/localization.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', searchQuery: '', showArchivedSkills: false };
@@ -15,6 +17,7 @@ let modal = null;
 let mobileNavOpen = false;
 let dismissedReminderDate = '';
 let toastTimer = 0;
+let uiPreferences = readUiPreferences();
 
 function readSession() {
   try { return localStorage.getItem(DEMO_SESSION_KEY) === 'true'; } catch { return false; }
@@ -43,15 +46,20 @@ function reminderIsDue(data, now = new Date()) {
 }
 
 function render() {
+  uiPreferences = readUiPreferences();
+  document.documentElement.dataset.theme = uiPreferences.theme;
+  document.documentElement.lang = uiPreferences.language;
   if (!readSession()) {
     app.innerHTML = renderLogin();
+    translateRenderedApp(app, uiPreferences.language);
     return;
   }
   const data = repository.load();
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now) });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now), uiPreferences });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
+  translateRenderedApp(app, uiPreferences.language);
 }
 
 function toast(message, tone = 'success') {
@@ -295,6 +303,16 @@ function setFieldRequired(input, required) {
 
 function handleChange(event) {
   const target=event.target;
+  if (target.matches('[data-ui-language]')) {
+    uiPreferences = writeUiPreferences(localStorage, { ...uiPreferences, language: target.value });
+    render();
+    return;
+  }
+  if (target.matches('[data-ui-theme]')) {
+    uiPreferences = writeUiPreferences(localStorage, { ...uiPreferences, theme: target.checked ? 'dark' : 'light' });
+    render();
+    return;
+  }
   if(target.name==='verificationType') {
     const form=target.closest('form');
     const customField=form?.querySelector('[data-verification-custom]');
