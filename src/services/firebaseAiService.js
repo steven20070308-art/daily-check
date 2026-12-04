@@ -6,9 +6,9 @@ const MODEL_NAME = 'gemini-4-hydrogen';
 
 let modelPromise;
 
-async function initializeModel() {
+async function initializeModel(signal) {
   const configUrl = new URL('../../firebase-config.json', import.meta.url);
-  const configResponse = await fetch(configUrl, { cache: 'no-store' });
+  const configResponse = await fetch(configUrl, { cache: 'no-store', signal });
   if (!configResponse.ok) throw new Error('無法載入 Firebase 設定，請稍後再試。');
   const config = await configResponse.json();
   if (!config.apiKey || !config.projectId || !config.appId || !config.recaptchaSiteKey) {
@@ -69,8 +69,9 @@ async function initializeModel() {
   });
 }
 
-function getModel() {
-  modelPromise ??= initializeModel().catch((error) => {
+function getModel(signal) {
+  if (signal?.aborted) throw new DOMException('AI generation cancelled.', 'AbortError');
+  modelPromise ??= initializeModel(signal).catch((error) => {
     modelPromise = undefined;
     throw error;
   });
@@ -103,12 +104,13 @@ function isRecoverableGenerationError(error, finishReason = '') {
   return String(finishReason).toUpperCase() === 'MAX_TOKENS' || error?.code === 'AI_INCOMPLETE_JSON';
 }
 
-async function generateDraft(model, cleanInput, recovery = false) {
+async function generateDraft(model, cleanInput, recovery = false, signal) {
   const prompt = buildTeachingPrompt(cleanInput);
   const recoveryPrompt = recovery
     ? `${prompt}\n\n上一份回覆被截斷。這次請以更短內容完整填滿指定 schema：summary 和 analogyText 各不超過 2 句；每組 mapping 的 relationship 一句；workedExample 正好 3 個短步驟；易混淆點和類比限制各最多 2 項。確保輸出是完整 JSON。`
     : prompt;
-  const result = await model.generateContent(recoveryPrompt);
+  if (signal?.aborted) throw new DOMException('AI generation cancelled.', 'AbortError');
+  const result = await model.generateContent(recoveryPrompt, { signal });
   const response = result.response;
   const finishReason = response?.candidates?.[0]?.finishReason || '';
   try {
@@ -120,16 +122,16 @@ async function generateDraft(model, cleanInput, recovery = false) {
   }
 }
 
-export async function generateAnalogyDraftWithModel(model, input) {
+export async function generateAnalogyDraftWithModel(model, input, { signal } = {}) {
   const cleanInput = validateAnalogyInput(input || {});
   try {
-    return await generateDraft(model, cleanInput);
+    return await generateDraft(model, cleanInput, false, signal);
   } catch (error) {
     if (!isRecoverableGenerationError(error, error.finishReason)) throw error;
   }
 
   try {
-    return await generateDraft(model, cleanInput, true);
+    return await generateDraft(model, cleanInput, true, signal);
   } catch (error) {
     if (isRecoverableGenerationError(error, error.finishReason)) {
       throw new Error('Gemini 連續回傳不完整草稿。請稍微縮短情境描述後再試，原輸入仍保留在表單中。');
@@ -138,8 +140,9 @@ export async function generateAnalogyDraftWithModel(model, input) {
   }
 }
 
-export async function generateAiAnalogy(input) {
+export async function generateAiAnalogy(input, { signal } = {}) {
   const cleanInput = validateAnalogyInput(input || {});
-  const model = await getModel();
-  return generateAnalogyDraftWithModel(model, cleanInput);
+  const model = await getModel(signal);
+  if (signal?.aborted) throw new DOMException('AI generation cancelled.', 'AbortError');
+  return generateAnalogyDraftWithModel(model, cleanInput, { signal });
 }

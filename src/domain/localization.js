@@ -38,7 +38,20 @@ const phrases = {
   '最近活動': ['Recent activity', 'Letzte Aktivitäten', '最近のアクティビティ', '최근 활동', 'Activité récente', 'Aktivitas terbaru'],
   '技能狀態': ['Skill status', 'Kompetenzstatus', 'スキルの状態', '스킬 상태', 'État des compétences', 'Status keterampilan'],
   '累積經驗值': ['Total experience', 'Erfahrungspunkte gesamt', '累計経験値', '누적 경험치', 'Expérience cumulée', 'Total pengalaman'],
-  '本週連續練習': ['Practice streak this week', 'Übungsserie diese Woche', '今週の連続練習', '이번 주 연속 연습', 'Série de pratique cette semaine', 'Rangkaian latihan minggu ini'],
+  '連續練習': ['Practice streak', 'Übungsserie', '連続練習', '연속 연습', 'Série de pratique', 'Rangkaian latihan'],
+  '近 7 日已練習': ['Practiced in the last 7 days', 'In den letzten 7 Tagen geübt', '過去7日間の練習', '최근 7일 연습', 'Pratiqué au cours des 7 derniers jours', 'Berlatih dalam 7 hari terakhir'],
+  '近 7 日 +': ['Last 7 days +', 'Letzte 7 Tage +', '過去7日間 +', '최근 7일 +', '7 derniers jours +', '7 hari terakhir +'],
+  '張本週新驗證': [' newly verified this week', ' diese Woche neu überprüft', ' 今週新たに検証', ' 이번 주 새로 검증', ' nouvellement vérifiées cette semaine', ' baru diverifikasi minggu ini'],
+  '近 7 日有效練習': ['Active practice days (last 7 days)', 'Übungstage (letzte 7 Tage)', '過去7日間の練習日', '최근 7일 연습 일수', 'Jours de pratique (7 derniers jours)', 'Hari latihan (7 hari terakhir)'],
+  '近 7 日練習時間': ['Practice time (last 7 days)', 'Übungszeit (letzte 7 Tage)', '過去7日間の練習時間', '최근 7일 연습 시간', 'Temps de pratique (7 derniers jours)', 'Waktu latihan (7 hari terakhir)'],
+  '近 7 日獲得 XP': ['XP earned (last 7 days)', 'XP verdient (letzte 7 Tage)', '過去7日間の獲得XP', '최근 7일 획득 XP', 'XP gagnés (7 derniers jours)', 'XP diperoleh (7 hari terakhir)'],
+  '已逾期': ['Overdue', 'Überfällig', '期限超過', '기한 초과', 'En retard', 'Terlambat'],
+  '午安，': ['Good afternoon, ', 'Guten Tag, ', 'こんにちは、', '안녕하세요, ', 'Bon après-midi, ', 'Selamat siang, '],
+  '晚安，': ['Good evening, ', 'Guten Abend, ', 'こんばんは、', '좋은 저녁이에요, ', 'Bonsoir, ', 'Selamat malam, '],
+  '匯入 JSON': ['Import JSON', 'JSON importieren', 'JSONをインポート', 'JSON 가져오기', 'Importer JSON', 'Impor JSON'],
+  'Google 帳號資料': ['Google account data', 'Google-Kontodaten', 'Googleアカウントデータ', 'Google 계정 데이터', 'Données du compte Google', 'Data akun Google'],
+  '每級 XP 步距': ['XP interval per level', 'XP-Schrittweite pro Level', 'レベルごとのXP間隔', '레벨당 XP 간격', 'XP par niveau', 'Jarak XP per level'],
+  'XP 結算規則只影響新紀錄；每級 XP 步距會重新計算等級。': ['XP scoring rules apply to new records; changing the XP interval recalculates levels.', 'XP-Regeln gelten für neue Einträge; eine Änderung der XP-Schrittweite berechnet Level neu.', 'XP計算ルールは新しい記録に適用されます。レベルごとのXP間隔を変えるとレベルが再計算されます。', 'XP 규칙은 새 기록에 적용됩니다. 레벨당 XP 간격을 바꾸면 레벨이 다시 계산됩니다.', 'Les règles XP s’appliquent aux nouvelles activités ; modifier l’intervalle recalcule les niveaux.', 'Aturan XP berlaku untuk catatan baru; perubahan jarak XP akan menghitung ulang level.'],
   '已驗證類比': ['Verified analogies', 'Überprüfte Analogien', '検証済みのたとえ', '검증된 비유', 'Analogies vérifiées', 'Analogi terverifikasi'],
   '查看全部': ['View all', 'Alle ansehen', 'すべて表示', '모두 보기', 'Tout afficher', 'Lihat semua'],
   '查看全部任務': ['View all tasks', 'Alle Aufgaben ansehen', 'すべてのタスクを見る', '모든 작업 보기', 'Voir toutes les tâches', 'Lihat semua tugas'],
@@ -263,6 +276,20 @@ const phrases = {
 };
 
 const additionalPhrases = {
+  '連續練習': { es: 'Racha de práctica', 'pt-BR': 'Sequência de práticas' },
+  '近 7 日已練習': { es: 'Práctica de los últimos 7 días', 'pt-BR': 'Prática nos últimos 7 dias' },
+  '近 7 日 +': { es: 'Últimos 7 días +', 'pt-BR': 'Últimos 7 dias +' },
+  '張本週新驗證': { es: ' analizadas por primera vez esta semana', 'pt-BR': ' verificadas pela primeira vez nesta semana' },
+  '近 7 日有效練習': { es: 'Días de práctica activa (últimos 7 días)', 'pt-BR': 'Dias de prática ativa (últimos 7 dias)' },
+  '近 7 日練習時間': { es: 'Tiempo de práctica (últimos 7 días)', 'pt-BR': 'Tempo de prática (últimos 7 dias)' },
+  '近 7 日獲得 XP': { es: 'XP obtenida (últimos 7 días)', 'pt-BR': 'XP obtido (últimos 7 dias)' },
+  '已逾期': { es: 'Vencida', 'pt-BR': 'Atrasada' },
+  '午安，': { es: 'Buenas tardes, ', 'pt-BR': 'Boa tarde, ' },
+  '晚安，': { es: 'Buenas noches, ', 'pt-BR': 'Boa noite, ' },
+  '匯入 JSON': { es: 'Importar JSON', 'pt-BR': 'Importar JSON' },
+  'Google 帳號資料': { es: 'Datos de la cuenta de Google', 'pt-BR': 'Dados da conta Google' },
+  '每級 XP 步距': { es: 'XP necesario por nivel', 'pt-BR': 'XP necessário por nível' },
+  'XP 結算規則只影響新紀錄；每級 XP 步距會重新計算等級。': { es: 'Las reglas de XP se aplican a los registros nuevos; cambiar el intervalo recalcula los niveles.', 'pt-BR': 'As regras de XP valem para novos registros; mudar o intervalo recalcula os níveis.' },
   '外觀與語言': { es: 'Apariencia e idioma', 'pt-BR': 'Aparência e idioma' },
   '介面語言': { es: 'Idioma de la interfaz', 'pt-BR': 'Idioma da interface' },
   '深色模式': { es: 'Modo oscuro', 'pt-BR': 'Modo escuro' },
@@ -447,7 +474,7 @@ export function translateText(value, language = 'zh-TW') {
   }
   let translated = value;
   for (const [source, options] of sortedPhrases) {
-    if (source.length < 4 && source !== '早安，') continue;
+    if (source.length < 4 && !['早安，', '午安，', '晚安，'].includes(source)) continue;
     if (translated.includes(source)) translated = translated.replaceAll(source, translatedOption(source, options, language, index));
   }
   return translated;

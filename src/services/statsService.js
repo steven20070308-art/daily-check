@@ -1,4 +1,4 @@
-import { dateKey, dayDifference, shiftDateKey } from '../domain/date.js';
+import { dateKey, shiftDateKey } from '../domain/date.js';
 import { getActivityStatus, getDailyStreak, getLevel, levelThreshold } from '../domain/xpEngine.js';
 
 export function buildStats(data, now = new Date()) {
@@ -14,6 +14,15 @@ export function buildStats(data, now = new Date()) {
   const currentLevelXp = levelThreshold(playerLevel, levelStepXp);
   const nextLevelXp = levelThreshold(playerLevel + 1, levelStepXp);
   const verifiedAnalogies = data.analogies.filter((item) => item.status === 'verified');
+  const weekStartDate = new Date(`${today}T00:00:00.000Z`);
+  const weekDay = (weekStartDate.getUTCDay() + 6) % 7;
+  const calendarWeekStart = shiftDateKey(today, -weekDay);
+  const firstVerificationByAnalogy = new Map();
+  for (const log of data.activityLogs) {
+    if (!log.analogyId || !log.verificationType) continue;
+    const current = firstVerificationByAnalogy.get(log.analogyId);
+    if (!current || String(log.createdAt || '').localeCompare(current) < 0) firstVerificationByAnalogy.set(log.analogyId, String(log.createdAt || ''));
+  }
   const activeCount = scoredSkills.filter((skill) => skill.status === 'active').length;
   const perDay = Array.from({ length: 7 }, (_, index) => {
     const key = shiftDateKey(today, index - 6);
@@ -32,7 +41,14 @@ export function buildStats(data, now = new Date()) {
     xpToNextLevel: Math.max(0, nextLevelXp - totalXp),
     playerLevelProgress: Math.max(0, Math.min(100, ((totalXp - currentLevelXp) / Math.max(1, nextLevelXp - currentLevelXp)) * 100)),
     verifiedCount: verifiedAnalogies.length,
-    newVerifiedThisWeek: verifiedAnalogies.filter((item) => item.updatedAt && dayDifference(item.updatedAt.slice(0, 10), today) <= 7).length,
+    newVerifiedThisWeek: verifiedAnalogies.filter((item) => {
+      const firstVerifiedAt = item.firstVerifiedAt || firstVerificationByAnalogy.get(item.id);
+      if (!firstVerifiedAt) return false;
+      const verifiedAt = new Date(firstVerifiedAt);
+      if (Number.isNaN(verifiedAt.getTime())) return false;
+      const verifiedDate = dateKey(verifiedAt, timezone);
+      return verifiedDate >= calendarWeekStart && verifiedDate <= today;
+    }).length,
     activeRatio: scoredSkills.length ? activeCount / scoredSkills.length : 0,
     activeSkills: scoredSkills,
     activityDays: perDay,

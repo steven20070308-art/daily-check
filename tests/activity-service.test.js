@@ -19,6 +19,7 @@ test('activity creation snapshots XP, updates skill, and awards analogy XP once'
   assert.equal(first.xpGained, 26); // existing four-day streak advances to day five and is capped at +6
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').verifiedCount, 1);
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').status, 'verified');
+  assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').firstVerifiedAt, fixedNow().toISOString());
   const second = createActivity({ questId: 'quest-login-model', durationMin: 15, result: '再次講解', verificationType: 'explanation', analogyId: 'analogy-firestore', verificationEvidence: '再次成功講解。' }, fixedNow(), repo);
   const afterSecond = repo.load();
   assert.equal(second.xpBreakdown.streakBonus, 0);

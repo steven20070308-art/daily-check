@@ -51,3 +51,10 @@ test('Spanish and Portuguese translate key UI and demo instructions without unde
   assert.doesNotMatch(translateText('新的任意內容', 'es'), /undefined/);
   assert.equal(translateText('已驗證類比', 'es'), 'Analogías verificadas');
 });
+
+test('time-based greetings and rolling seven-day labels are localized', () => {
+  assert.match(translateText('午安，測試者', 'en'), /Good afternoon/);
+  assert.match(translateText('晚安，測試者', 'es'), /Buenas noches/);
+  assert.match(translateText('連續練習', 'de'), /Übungsserie/);
+  assert.match(translateText('近 7 日有效練習', 'pt-BR'), /últimos 7 dias/);
+});

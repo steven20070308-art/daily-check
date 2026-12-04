@@ -29,6 +29,54 @@ export function exportUserData(state) {
   }, null, 2);
 }
 
+export function prepareUserDataImport(contents, currentState) {
+  let payload;
+  try { payload = JSON.parse(contents); } catch { throw new Error('JSON 檔案格式無法讀取。'); }
+  if (!payload || payload.formatVersion !== 1 || !payload.data || typeof payload.data !== 'object') {
+    throw new Error('這不是支援的類比 RPG JSON 備份檔。');
+  }
+  const imported = payload.data;
+  const collections = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs'];
+  if (!imported.profile || typeof imported.profile !== 'object'
+    || collections.some((key) => !Array.isArray(imported[key]))
+    || (imported.dailyProgress !== undefined && (!imported.dailyProgress || typeof imported.dailyProgress !== 'object' || Array.isArray(imported.dailyProgress)))) {
+    throw new Error('備份資料結構不完整，未匯入任何資料。');
+  }
+  const rules = imported.profile.xpRules;
+  const decay = imported.profile.decayDefaults;
+  const xpFields = ['baseXp', 'durationStepMinutes', 'durationStepXp', 'durationCap', 'streakBonusPerDay', 'streakBonusCap', 'analogyVerificationXp', 'levelStepXp'];
+  if (!isValidTimeZone(imported.profile.timezone)
+    || !/^([01]\d|2[0-3]):[0-5]\d$/.test(imported.profile.reminderTime || '')
+    || !rules || typeof rules !== 'object'
+    || xpFields.some((key) => !Number.isFinite(Number(rules[key])))
+    || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => Number.isFinite(Number(rules.difficultyBonus[key])))
+    || !decay || typeof decay !== 'object'
+    || !['decayDays', 'warningDays', 'dailyLoss', 'floor'].every((key) => Number.isFinite(Number(decay[key])))
+    || collections.some((key) => imported[key].some((item) => !item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !item.id.trim()))) {
+    throw new Error('備份內容的設定或資料項目不完整，未匯入任何資料。');
+  }
+  if (Number(rules.durationStepMinutes) <= 0 || Number(rules.levelStepXp) <= 0) {
+    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
+  }
+  const identity = currentState?.profile || {};
+  const safeData = structuredClone(imported);
+  safeData.profile = {
+    ...safeData.profile,
+    uid: identity.uid || '',
+    displayName: identity.displayName || '',
+    email: identity.email || '',
+    photoURL: identity.photoURL || '',
+  };
+  safeData.dailyProgress ||= {};
+  return safeData;
+}
+
+export function importUserData(contents, currentState, dataRepository = repository) {
+  const prepared = prepareUserDataImport(contents, currentState);
+  dataRepository.save(prepared);
+  return prepared;
+}
+
 export function deleteDemoAccount(storage = globalThis.localStorage) {
   repository.clear();
   try { storage?.removeItem(DEMO_SESSION_KEY); } catch { /* mock session fallback */ }

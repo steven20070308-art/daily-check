@@ -1,5 +1,14 @@
 import { repository } from '../data/mockRepository.js';
 import { getActivityStatus } from '../domain/xpEngine.js';
+import { dateKey, shiftDateKey } from '../domain/date.js';
+
+export function nextWeeklyDueDate(originalDueAt, today) {
+  let next = originalDueAt || shiftDateKey(today, 7);
+  if (originalDueAt) {
+    do { next = shiftDateKey(next, 7); } while (next <= today);
+  }
+  return next;
+}
 
 function sortDue(a, b) {
   if (!a.dueAt && b.dueAt) return 1;
@@ -23,10 +32,11 @@ export function getRecommendations(data, now = new Date()) {
       || Number(a.estimatedDurationMin || 0) - Number(b.estimatedDurationMin || 0)
       || String(a.updatedAt).localeCompare(String(b.updatedAt));
   });
-  return candidates.slice(0, 3).map((quest, index) => ({ ...quest, slot: index, reason: recommendationReason(quest) }));
+  return candidates.slice(0, 3).map((quest, index) => ({ ...quest, slot: index, reason: recommendationReason(quest, now, data.profile.timezone) }));
 }
 
-export function recommendationReason(quest) {
+export function recommendationReason(quest, now = new Date(), timezone = 'Asia/Taipei') {
+  if (quest.dueAt && quest.dueAt < dateKey(now, timezone)) return `任務已逾期（截止 ${quest.dueAt}），可調整安排後完成。`;
   const days = quest.skill?.inactiveDays || 0;
   if (quest.skill?.status === 'decaying') return `${quest.skill.name} 已 ${days} 天未練習，安排短練習可恢復手感。`;
   if (quest.skill?.status === 'warning') return `${quest.skill.name} 接近預警門檻，適合今天安排練習。`;

@@ -1,30 +1,50 @@
 import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
-import { dateKey, shiftDateKey } from './domain/date.js';
-import { getActivityStatus } from './domain/xpEngine.js';
+import { dateKey } from './domain/date.js';
+import { getLevel } from './domain/xpEngine.js';
 import { getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
-import { archiveAnalogy, saveAnalogy } from './services/analogyService.js';
+import { archiveAnalogy, parseAnalogyMapping, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy } from './services/firebaseAiService.js';
-import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
-import { deleteDemoAccount, exportUserData, resetDemoData, updateProfile } from './services/profileService.js';
+import { archiveQuest, nextWeeklyDueDate, saveQuest, setQuestStatus } from './services/questService.js';
+import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
+import { reminderIsDue } from './services/reminderService.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', searchQuery: '', showArchivedSkills: false };
 let modal = null;
 let mobileNavOpen = false;
-let dismissedReminderDate = '';
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
 let firebaseUser = null;
 let authReady = false;
 let googleAuthBusy = false;
 let loginError = '';
+let pendingImportContents = '';
+let aiGenerationController = null;
+let lastReminderVisibility = null;
+
+function reminderDismissalKey() {
+  const namespace = firebaseUser?.uid || 'demo';
+  return `analogy-rpg.reminder-dismissed.v1.${encodeURIComponent(namespace)}`;
+}
+
+function getDismissedReminderDate() {
+  try { return localStorage.getItem(reminderDismissalKey()) || ''; } catch { return ''; }
+}
+
+function dismissReminder(today) {
+  try { localStorage.setItem(reminderDismissalKey(), today); } catch { /* reminder remains dismissible for this view */ }
+}
+
+function getSkillLevel(skill, levelStepXp) {
+  return getLevel(skill.totalXp, levelStepXp);
+}
 
 function readDemoSession() {
   try { return localStorage.getItem(DEMO_SESSION_KEY) === 'true'; } catch { return false; }
@@ -46,16 +66,6 @@ function currentPage() {
   return ['today','skills','analogies','tasks','history','settings'].includes(page) ? page : 'today';
 }
 
-function reminderIsDue(data, now = new Date()) {
-  const { timezone, reminderEnabled, reminderTime } = data.profile;
-  if (!reminderEnabled) return false;
-  const today = dateKey(now, timezone);
-  if (dismissedReminderDate === today) return false;
-  if (data.activityLogs.some((log) => log.localDate === today)) return false;
-  const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-  return localTime >= reminderTime;
-}
-
 function render() {
   uiPreferences = readUiPreferences();
   document.documentElement.dataset.theme = uiPreferences.theme;
@@ -71,7 +81,7 @@ function render() {
   }
   const data = repository.load();
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now), uiPreferences, isGoogleUser: Boolean(firebaseUser) });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser) });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
@@ -150,6 +160,14 @@ function findItem(collection, id) {
 }
 
 function openActivity({ questId = '', analogyId = '', markComplete = false } = {}) {
+  if (analogyId && !questId) {
+    const data = repository.load();
+    const analogy = data.analogies.find((item) => item.id === analogyId);
+    const activeQuests = data.quests.filter((quest) => quest.status !== 'archived' && data.skills.some((skill) => skill.id === quest.skillId && !skill.archived));
+    const related = activeQuests.find((quest) => quest.analogyId === analogyId)
+      || activeQuests.find((quest) => analogy?.skillIds?.includes(quest.skillId));
+    questId = related?.id || '';
+  }
   modal = { type: 'activity', questId, analogyId, markComplete };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
@@ -171,7 +189,7 @@ function completeQuestAfterActivity(questId) {
     item.lastCompletedAt = new Date().toISOString();
     if (item.recurrence === 'weekly') {
       item.status = 'todo';
-      item.dueAt = shiftDateKey(dateKey(new Date(), state.profile.timezone), 7);
+      item.dueAt = nextWeeklyDueDate(item.dueAt, dateKey(new Date(), state.profile.timezone));
     } else {
       item.status = 'completed';
     }
@@ -198,10 +216,14 @@ function handleClick(event) {
   if (action === 'logout') {
     void logOut(); return;
   }
-  if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) { modal = null; render(); return; }
+  if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
+    if (modal?.type === 'ai') aiGenerationController?.abort();
+    if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
+    modal = null; render(); return;
+  }
   if (action === 'toggle-nav') { mobileNavOpen = !mobileNavOpen; render(); return; }
   if (action === 'close-nav') { mobileNavOpen = false; render(); return; }
-  if (action === 'dismiss-reminder') { dismissedReminderDate = dateKey(new Date(),repository.load().profile.timezone); render(); return; }
+  if (action === 'dismiss-reminder') { dismissReminder(dateKey(new Date(),repository.load().profile.timezone)); render(); return; }
   if (action === 'go-settings') { location.hash = '#/settings'; mobileNavOpen = false; render(); return; }
   if (action === 'new-quest') { modal = { type: 'quest', item: null, attributeId: actionButton.dataset.attributeId || '' }; render(); return; }
   if (action === 'edit-quest') { modal = { type: 'quest', item: data.quests.find((item) => item.id === id) }; render(); return; }
@@ -237,6 +259,14 @@ function handleClick(event) {
   if (action === 'task-scope') { filters.taskScope = actionButton.dataset.scope; render(); return; }
   if (action === 'clear-history-filters') { filters.historyFrom = ''; filters.historyTo = ''; filters.historySkill = ''; filters.historyQuest = ''; render(); return; }
   if (action === 'export-data') { downloadExport(); return; }
+  if (action === 'import-data') { app.querySelector('[data-import-file]')?.click(); return; }
+  if (action === 'ai-cancel') {
+    aiGenerationController?.abort();
+    actionButton.disabled = true;
+    const status = app.querySelector('[data-ai-status]');
+    if (status) status.textContent = '正在取消生成…';
+    return;
+  }
   if (action === 'reset-data') { openConfirmation('重設示範資料？','這會以範例資料取代目前瀏覽器中的所有前端模擬資料。',{type:'reset-data'}); return; }
   if (action === 'delete-demo') { openConfirmation('清除示範帳號資料？','此動作會清除此瀏覽器的模擬資料並登出。Firebase 帳號不會受到影響。',{type:'delete-demo'}); return; }
   if (action === 'confirm-operation') { runConfirmation(); return; }
@@ -244,14 +274,14 @@ function handleClick(event) {
 
 function downloadExport() {
   const data = repository.load();
-  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), formatVersion: 1, data }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([exportUserData(data)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = `analogy-rpg-data-${dateKey(new Date(),data.profile.timezone)}.json`;
   anchor.click();
   URL.revokeObjectURL(url);
-  toast('已匯出目前的示範資料。');
+  toast(`已匯出目前的${firebaseUser ? 'Google 帳號' : '示範帳號'}資料。`);
 }
 
 function runConfirmation() {
@@ -263,10 +293,22 @@ function runConfirmation() {
   if (operation.type === 'archive-analogy') archiveAnalogy(operation.id);
   if (operation.type === 'reset-data') resetDemoData();
   if (operation.type === 'delete-demo') { deleteDemoAccount(); writeSession(false); }
+  if (operation.type === 'import-data') {
+    try {
+      importUserData(pendingImportContents, repository.load());
+      pendingImportContents = '';
+    } catch (error) {
+      pendingImportContents = '';
+      modal = null;
+      render();
+      toast(error.message || '匯入失敗。', 'error');
+      return;
+    }
+  }
   modal = null;
   if (!hasAppSession()) location.hash = '#/today';
   render();
-  toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : '已完成更新。');
+  toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : '已完成更新。');
 }
 
 async function handleSubmit(event) {
@@ -297,30 +339,42 @@ async function handleSubmit(event) {
       const submitButton = form.querySelector('button[type="submit"]');
       const status = form.querySelector('[data-ai-status]');
       const readyLabel = submitButton?.textContent?.trim() || '✦ 生成教學草稿';
+      const cancelButton = form.querySelector('[data-action="ai-cancel"]');
+      const requestModal = modal;
+      const controller = new AbortController();
+      let timedOut = false;
+      aiGenerationController = controller;
+      const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 60000);
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
+      if (cancelButton) { cancelButton.hidden = false; cancelButton.disabled = false; }
       form.setAttribute('aria-busy', 'true');
       if (status) status.textContent = '正在確認知識點的核心機制，並比對情境元素的實際功能…';
       try {
-        const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' });
+        const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal });
+        if (controller.signal.aborted || modal !== requestModal) return;
         modal = { type: 'analogy', item: draft };
         render();
         toast('Gemini 已生成教學草稿，請檢查內容後再保存。');
       } catch (error) {
+        if (modal !== requestModal) return;
         form.removeAttribute('aria-busy');
         if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
-        const errorMessage = /timeout|timed out/i.test(error.message || '')
-          ? 'Gemini 回應逾時，請稍後再試。'
+        if (cancelButton) { cancelButton.hidden = true; cancelButton.disabled = false; }
+        const errorMessage = timedOut
+          ? 'Gemini 生成超過 60 秒，已自動取消；請稍後再試。'
+          : error?.name === 'AbortError'
+            ? '已取消 Gemini 生成。'
           : error.message || '產生草稿失敗，請檢查連線後重試。';
         if (status) status.textContent = errorMessage;
         toast(errorMessage, 'error');
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (aiGenerationController === controller) aiGenerationController = null;
       }
       return;
     }
     if (formType === 'analogy') {
-      const mapping = String(values.mappingText||'').split('\n').map((line)=>line.trim()).filter(Boolean).map((line)=>{
-        const [left,right=''] = line.split('→'); const separator=right.indexOf('：'); const familiar=separator<0?right:right.slice(0,separator); const relationship=separator<0?'':right.slice(separator+1);
-        return { conceptElement:left.trim(), familiarElement:familiar.trim(), relationship:relationship.trim() };
-      });
+      const mapping = parseAnalogyMapping(values.mappingText || '');
       const confirm = event.submitter?.value === 'confirm';
       saveAnalogy({ ...values, mapping, limitations:String(values.limitationsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), confusionPoints:String(values.confusionPointsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), tags:String(values.tagsText||'').split(/[，,]/).map((v)=>v.trim()).filter(Boolean), skillIds:formData.getAll('skillIds'), status:values.status||'draft', origin:values.origin||'manual' },{confirm});
       modal = null; render(); toast(confirm?'類比卡已確認並保存。':'草稿已保存。'); return;
@@ -328,23 +382,31 @@ async function handleSubmit(event) {
     if (formType === 'activity') {
       if (values.verificationType === 'other') values.verificationType = String(values.verificationTypeOther || '').trim();
       delete values.verificationTypeOther;
-      const previousLevel = buildStats(repository.load()).playerLevel;
+      const before = repository.load();
+      const previousLevel = buildStats(before).playerLevel;
+      const previousSkillLevels = new Map(before.skills.map((skill) => [skill.id, getSkillLevel(skill, before.profile.xpRules.levelStepXp)]));
       const log = createActivity({ ...values, markComplete:values.markComplete==='true' });
       if (values.markComplete === 'true') completeQuestAfterActivity(values.questId);
-      const nextLevel = buildStats(repository.load()).playerLevel;
+      const after = repository.load();
+      const nextLevel = buildStats(after).playerLevel;
+      const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));
       modal = null; render();
+      const skillMessage = skillUpgrades.length
+        ? ` · 技能升級：${skillUpgrades.map((skill) => `${skill.name} Lv. ${getSkillLevel(skill, after.profile.xpRules.levelStepXp)}`).join('、')}`
+        : '';
       if (nextLevel > previousLevel) {
         const newlyUnlocked = getUnlockedAchievements(nextLevel).filter((achievement) => achievement.level > previousLevel);
         const unlockMessage = newlyUnlocked.length
           ? ` · ${translateText('解鎖新封號', uiPreferences.language)}：${newlyUnlocked.map((achievement) => `${translateText(achievement.title, uiPreferences.language)} (Lv. ${achievement.level})`).join('、')}`
           : '';
-        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}`);
+        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}${skillMessage}`);
       }
-      else toast(`練習已記錄，獲得 ${log.xpGained} XP。`);
+      else toast(`練習已記錄，獲得 ${log.xpGained} XP。${skillMessage}`);
       return;
     }
     if (formType === 'settings') {
       const current=repository.load().profile.xpRules;
+      const nextLevelStepXp = Number(values.levelStepXp);
       updateProfile({
         timezone:values.timezone,
         reminderTime:values.reminderTime,
@@ -352,7 +414,9 @@ async function handleSubmit(event) {
         xpRules:{ baseXp:Number(values.baseXp),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
         decayDefaults:{decayDays:Number(values.decayDays),warningDays:Number(values.warningDays),dailyLoss:Number(values.dailyLoss),floor:Number(values.floor)},
       });
-      render(); toast('設定已保存；已完成的紀錄不會重新計算。'); return;
+      render(); toast(nextLevelStepXp !== current.levelStepXp
+        ? '設定已保存。每級 XP 步距已變更，玩家與技能等級會重新計算；已結算的練習 XP 不變。'
+        : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
     toast(error.message || '操作失敗，請檢查輸入內容。','error');
@@ -390,8 +454,23 @@ function setFieldRequired(input, required) {
   } else if (!required) marker?.remove();
 }
 
-function handleChange(event) {
+async function handleChange(event) {
   const target=event.target;
+  if (target.matches('[data-import-file]')) {
+    const file = target.files?.[0];
+    target.value = '';
+    if (!file) return;
+    try {
+      const contents = await file.text();
+      prepareUserDataImport(contents, repository.load());
+      pendingImportContents = contents;
+      openConfirmation('匯入 JSON 備份？', '匯入會取代目前登入身分在此瀏覽器中的所有學習資料。請先確認已備份目前資料。', { type: 'import-data' });
+    } catch (error) {
+      pendingImportContents = '';
+      toast(error.message || '無法讀取這個 JSON 備份。', 'error');
+    }
+    return;
+  }
   if (target.matches('[data-ui-language]')) {
     uiPreferences = writeUiPreferences(localStorage, { ...uiPreferences, language: target.value });
     render();
@@ -446,6 +525,16 @@ document.addEventListener('click',(event)=>{
     const results=app.querySelector('#global-search-results'); if(results) results.hidden=true;
   }
 });
+
+window.setInterval(() => {
+  if (!authReady || !hasAppSession()) return;
+  const data = repository.load();
+  const visible = currentPage() === 'today' && reminderIsDue(data, new Date(), getDismissedReminderDate());
+  if (visible !== lastReminderVisibility) {
+    lastReminderVisibility = visible;
+    if (!modal && currentPage() === 'today') render();
+  }
+}, 60_000);
 
 if (!location.hash) location.hash = '#/today';
 repository.setNamespace('demo');

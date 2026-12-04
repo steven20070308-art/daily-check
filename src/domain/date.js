@@ -9,6 +9,17 @@ export function dateKey(date = new Date(), timeZone = 'Asia/Taipei') {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+export function getGreeting(date = new Date(), timeZone = 'Asia/Taipei') {
+  const hour = Number(new Intl.DateTimeFormat('en', {
+    timeZone,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(date));
+  if (hour >= 5 && hour < 12) return '早安';
+  if (hour >= 12 && hour < 18) return '午安';
+  return '晚安';
+}
+
 export function shiftDateKey(key, amount) {
   const [year, month, day] = key.split('-').map(Number);
   const shifted = new Date(Date.UTC(year, month - 1, day + amount));

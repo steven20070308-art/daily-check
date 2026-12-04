@@ -45,6 +45,7 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
     skill.activityScore = 100;
     skill.activityStatus = 'active';
     if (analogy && values.verificationType) {
+      if (analogy.status !== 'verified' && !analogy.firstVerifiedAt) analogy.firstVerifiedAt = now.toISOString();
       analogy.verifiedCount = (Number(analogy.verifiedCount) || 0) + 1;
       analogy.status = 'verified';
       analogy.verificationNote = log.verificationEvidence;

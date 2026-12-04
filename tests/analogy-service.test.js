@@ -88,3 +88,23 @@ test('AI draft generation gives a clear message if the recovery response is also
   );
   assert.equal(calls, 2);
 });
+
+test('AI generation forwards AbortSignal and stops without retrying after cancellation', async () => {
+  const controller = new AbortController();
+  let receivedSignal;
+  let calls = 0;
+  const model = {
+    generateContent(_prompt, options) {
+      calls += 1;
+      receivedSignal = options.signal;
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
+      });
+    },
+  };
+  const pending = generateAnalogyDraftWithModel(model, { concept: '奈許均衡', sourceContext: '籃球比賽中的球員和策略' }, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, (error) => error.name === 'AbortError');
+  assert.equal(receivedSignal, controller.signal);
+  assert.equal(calls, 1);
+});
