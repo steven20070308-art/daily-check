@@ -4,7 +4,7 @@ export const DEFAULT_UI_PREFERENCES = Object.freeze({ theme: 'light', language: 
 export function normalizeUiPreferences(value = {}) {
   return {
     theme: value.theme === 'dark' ? 'dark' : 'light',
-    language: ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id'].includes(value.language) ? value.language : 'zh-TW',
+    language: ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR'].includes(value.language) ? value.language : 'zh-TW',
   };
 }
 

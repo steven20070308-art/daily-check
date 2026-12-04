@@ -6,6 +6,8 @@ export const LANGUAGE_OPTIONS = [
   ['ko', '한국어'],
   ['fr', 'Français'],
   ['id', 'Bahasa Indonesia'],
+  ['es', 'Español'],
+  ['pt-BR', 'Português'],
 ];
 
 export const LANGUAGE_TAGS = Object.fromEntries(LANGUAGE_OPTIONS);
@@ -236,8 +238,155 @@ const phrases = {
   '正在連線登入服務…': ['Connecting to sign-in…', 'Anmeldedienst wird verbunden…', 'ログインサービスに接続中…', '로그인 서비스 연결 중…', 'Connexion au service…', 'Menghubungkan layanan login…'],
 };
 
+const additionalPhrases = {
+  '外觀與語言': { es: 'Apariencia e idioma', 'pt-BR': 'Aparência e idioma' },
+  '介面語言': { es: 'Idioma de la interfaz', 'pt-BR': 'Idioma da interface' },
+  '深色模式': { es: 'Modo oscuro', 'pt-BR': 'Modo escuro' },
+  '使用深色配色，降低夜間使用時的亮度。': { es: 'Usa un tema oscuro para que la pantalla sea más cómoda por la noche.', 'pt-BR': 'Use um tema escuro para deixar a tela mais confortável à noite.' },
+  '偏好只保存在這個瀏覽器。': { es: 'Las preferencias se guardan en este navegador.', 'pt-BR': 'As preferências ficam salvas neste navegador.' },
+  '今日儀表板': { es: 'Panel de hoy', 'pt-BR': 'Painel de hoje' },
+  '技能樹': { es: 'Árbol de habilidades', 'pt-BR': 'Árvore de habilidades' },
+  '類比卡庫': { es: 'Biblioteca de analogías', 'pt-BR': 'Biblioteca de analogias' },
+  '任務': { es: 'Tareas', 'pt-BR': 'Tarefas' },
+  '紀錄與覆盤': { es: 'Historial y revisión', 'pt-BR': 'Histórico e revisão' },
+  '設定': { es: 'Configuración', 'pt-BR': 'Configurações' },
+  '個人成長工作台': { es: 'Espacio personal de crecimiento', 'pt-BR': 'Espaço pessoal de crescimento' },
+  '個人空間': { es: 'Espacio personal', 'pt-BR': 'Espaço pessoal' },
+  '今天也為一項能力留一點練習時間。': { es: 'Dedica hoy un momento a practicar una habilidad.', 'pt-BR': 'Reserve um tempo hoje para praticar uma habilidade.' },
+  '把持續練習的能力，整理成看得見的成長。': { es: 'Convierte la práctica constante en un progreso visible.', 'pt-BR': 'Transforme a prática constante em progresso visível.' },
+  '用熟悉的情境建立理解，也記下比喻的邊界。': { es: 'Comprende conceptos con situaciones conocidas y anota los límites de cada analogía.', 'pt-BR': 'Entenda conceitos com situações conhecidas e registre os limites de cada analogia.' },
+  '安排一段今天真的做得到的練習。': { es: 'Planifica una práctica que sí puedas completar hoy.', 'pt-BR': 'Planeje uma prática que você consiga concluir hoje.' },
+  '回顧練習、XP 與技能活躍趨勢。': { es: 'Revisa tus prácticas, XP y la actividad de tus habilidades.', 'pt-BR': 'Revise suas práticas, XP e a atividade das habilidades.' },
+  '調整提醒、計分與個人偏好。': { es: 'Ajusta los recordatorios, la puntuación y tus preferencias.', 'pt-BR': 'Ajuste os lembretes, a pontuação e suas preferências.' },
+  '本頁教學指引': { es: 'Guía de esta página', 'pt-BR': 'Guia desta página' },
+  '查看操作步驟': { es: 'Ver los pasos', 'pt-BR': 'Ver as etapas' },
+  '從今日建議開始，完成一小段練習即可累積技能經驗。': { es: 'Empieza con la recomendación de hoy. Completa una práctica breve para ganar experiencia.', 'pt-BR': 'Comece pela sugestão de hoje. Conclua uma prática curta para ganhar experiência.' },
+  '查看今日首選與推薦原因。': { es: 'Consulta la tarea prioritaria de hoy y por qué se recomienda.', 'pt-BR': 'Veja a tarefa prioritária de hoje e por que ela foi recomendada.' },
+  '按「開始練習」，輸入實際投入時間和成果。': { es: 'Selecciona «Iniciar práctica» e indica el tiempo dedicado y el resultado.', 'pt-BR': 'Selecione “Iniciar prática” e informe o tempo dedicado e o resultado.' },
+  '保存後查看 XP 結算，技能活躍度與連續練習會同步更新。': { es: 'Al guardar, consulta el resumen de XP. La actividad y la racha también se actualizarán.', 'pt-BR': 'Ao salvar, confira o resumo de XP. A atividade e a sequência também serão atualizadas.' },
+  '用領域整理能力，再用技能追蹤 XP、等級與近期活躍度。': { es: 'Organiza tus capacidades por áreas y sigue el XP, nivel y actividad reciente de cada habilidad.', 'pt-BR': 'Organize suas capacidades por áreas e acompanhe o XP, nível e atividade recente de cada habilidade.' },
+  '先新增領域，再在領域中新增一項技能。': { es: 'Primero añade un área y luego crea una habilidad dentro de ella.', 'pt-BR': 'Primeiro adicione uma área e depois crie uma habilidade nela.' },
+  '完成任務並記錄練習，技能會累積 XP 和等級。': { es: 'Completa tareas y registra tus prácticas para ganar XP y niveles.', 'pt-BR': 'Conclua tarefas e registre suas práticas para ganhar XP e níveis.' },
+  '查看活躍度；不需要的項目可封存，之後也能恢復。': { es: 'Consulta la actividad. Puedes archivar elementos y restaurarlos más tarde.', 'pt-BR': 'Confira a atividade. Você pode arquivar itens e restaurá-los depois.' },
+  '把新知識和熟悉情境逐項對照，整理成可檢查的學習卡。': { es: 'Compara el conocimiento nuevo con una situación familiar y crea una tarjeta que puedas revisar.', 'pt-BR': 'Compare o novo conhecimento com uma situação familiar e crie um cartão que possa revisar.' },
+  '選「AI 生成草稿」，輸入想學的知識點和熟悉情境。': { es: 'Selecciona «Generar borrador con IA» e introduce el tema y una situación que conozcas.', 'pt-BR': 'Selecione “Gerar rascunho com IA” e informe o assunto e uma situação conhecida.' },
+  '檢查概念說明、每項對應、相似處、差異與類比限制。': { es: 'Revisa la explicación, las correspondencias, similitudes, diferencias y límites de la analogía.', 'pt-BR': 'Revise a explicação, as correspondências, semelhanças, diferenças e limites da analogia.' },
+  '修正後選「確認並保存」；也可以手動建立或記錄類比驗證。': { es: 'Corrige y selecciona «Confirmar y guardar». También puedes crear una tarjeta o registrar su validación manualmente.', 'pt-BR': 'Edite e selecione “Confirmar e salvar”. Você também pode criar um cartão ou registrar sua validação manualmente.' },
+  '把學習目標拆成可完成的練習，並連結到要培養的技能。': { es: 'Divide tus objetivos en prácticas realizables y vincúlalas con las habilidades que quieres desarrollar.', 'pt-BR': 'Divida seus objetivos em práticas possíveis e vincule-as às habilidades que deseja desenvolver.' },
+  '新增任務，填寫標題、關聯技能、難度和預估時間。': { es: 'Añade una tarea con título, habilidad relacionada, dificultad y tiempo estimado.', 'pt-BR': 'Adicione uma tarefa com título, habilidade relacionada, dificuldade e tempo estimado.' },
+  '用待辦、進行中、完成或封存整理任務。': { es: 'Organiza las tareas como pendientes, en curso, completadas o archivadas.', 'pt-BR': 'Organize as tarefas como pendentes, em andamento, concluídas ou arquivadas.' },
+  '按「開始練習」記錄時間與成果，完成任務並取得 XP。': { es: 'Selecciona «Iniciar práctica» para registrar el tiempo y el resultado, completar la tarea y ganar XP.', 'pt-BR': 'Selecione “Iniciar prática” para registrar o tempo e o resultado, concluir a tarefa e ganhar XP.' },
+  '回看每次練習、XP 結算和技能活躍趨勢。': { es: 'Revisa cada práctica, el resumen de XP y la actividad de tus habilidades.', 'pt-BR': 'Revise cada prática, o resumo de XP e a atividade das habilidades.' },
+  '用日期、技能或任務篩選紀錄。': { es: 'Filtra los registros por fecha, habilidad o tarea.', 'pt-BR': 'Filtre os registros por data, habilidade ou tarefa.' },
+  '選取單筆練習，查看當時的 XP 計算明細。': { es: 'Selecciona una práctica para ver cómo se calculó su XP.', 'pt-BR': 'Selecione uma prática para ver como o XP foi calculado.' },
+  '比較本週練習日、時數和 XP，安排下一步練習。': { es: 'Compara los días de práctica, el tiempo y el XP de esta semana para planificar la siguiente sesión.', 'pt-BR': 'Compare os dias de prática, o tempo e o XP desta semana para planejar a próxima sessão.' },
+  '調整介面偏好與練習規則；部分規則只影響之後的新紀錄。': { es: 'Ajusta las preferencias y reglas de práctica; algunas solo afectan a los registros futuros.', 'pt-BR': 'Ajuste as preferências e regras de prática; algumas afetam apenas os próximos registros.' },
+  '切換語言或深色模式，變更會立即保存在此瀏覽器。': { es: 'Cambia el idioma o el modo oscuro. Los cambios se guardan al instante en este navegador.', 'pt-BR': 'Altere o idioma ou o modo escuro. As mudanças são salvas imediatamente neste navegador.' },
+  '設定時區與每日提醒時間，再按「儲存設定」。': { es: 'Configura la zona horaria y la hora del recordatorio diario; luego selecciona «Guardar configuración».', 'pt-BR': 'Defina o fuso horário e o horário do lembrete diário; depois selecione “Salvar configurações”.' },
+  '查看 XP 與活躍度規則；示範資料可匯出、重設或清除。': { es: 'Consulta las reglas de XP y actividad. Puedes exportar, restablecer o borrar los datos de demostración.', 'pt-BR': 'Confira as regras de XP e atividade. Você pode exportar, redefinir ou apagar os dados de demonstração.' },
+  '登入前先看快速指引，了解如何用熟悉的情境學新知識。': { es: 'Antes de iniciar sesión, consulta la guía rápida para aprender con situaciones que ya conoces.', 'pt-BR': 'Antes de entrar, consulte o guia rápido para aprender usando situações que você já conhece.' },
+  '使用流程': { es: 'Cómo funciona', 'pt-BR': 'Como funciona' },
+  '選擇想學的知識點': { es: 'Elige un concepto que quieras aprender', 'pt-BR': 'Escolha um conceito que deseja aprender' },
+  '提供熟悉的情境': { es: 'Describe una situación que conozcas', 'pt-BR': 'Descreva uma situação que você conhece' },
+  '比較相似處與差異': { es: 'Compara similitudes y diferencias', 'pt-BR': 'Compare semelhanças e diferenças' },
+  '保存卡片並開始練習': { es: 'Guarda la tarjeta y empieza a practicar', 'pt-BR': 'Salve o cartão e comece a praticar' },
+  '使用 Google 帳號登入': { es: 'Iniciar sesión con Google', 'pt-BR': 'Entrar com o Google' },
+  '先以示範模式體驗': { es: 'Probar el modo de demostración', 'pt-BR': 'Experimentar o modo de demonstração' },
+  '建立任務': { es: 'Crear tarea', 'pt-BR': 'Criar tarefa' },
+  '新增任務': { es: 'Añadir tarea', 'pt-BR': 'Adicionar tarefa' },
+  '新增領域': { es: 'Añadir área', 'pt-BR': 'Adicionar área' },
+  '新增技能': { es: 'Añadir habilidad', 'pt-BR': 'Adicionar habilidade' },
+  '手動建立': { es: 'Crear manualmente', 'pt-BR': 'Criar manualmente' },
+  'AI 生成草稿': { es: 'Generar borrador con IA', 'pt-BR': 'Gerar rascunho com IA' },
+  '結束示範模式': { es: 'Salir del modo de demostración', 'pt-BR': 'Sair do modo de demonstração' },
+  '個人偏好': { es: 'Preferencias personales', 'pt-BR': 'Preferências pessoais' },
+  '儲存設定': { es: 'Guardar configuración', 'pt-BR': 'Salvar configurações' },
+  '搜尋任務、技能或類比…': { es: 'Buscar tareas, habilidades o analogías…', 'pt-BR': 'Buscar tarefas, habilidades ou analogias…' },
+  '示範模式': { es: 'Modo de demostración', 'pt-BR': 'Modo de demonstração' },
+  '已驗證': { es: 'Verificada', 'pt-BR': 'Verificada' },
+  '草稿': { es: 'Borrador', 'pt-BR': 'Rascunho' },
+  '已整理': { es: 'Organizada', 'pt-BR': 'Organizada' },
+  '已封存': { es: 'Archivada', 'pt-BR': 'Arquivada' },
+  '簡單': { es: 'Fácil', 'pt-BR': 'Fácil' },
+  '中等': { es: 'Media', 'pt-BR': 'Média' },
+  '困難': { es: 'Difícil', 'pt-BR': 'Difícil' },
+  '今天值得做什麼': { es: 'Qué hacer hoy', 'pt-BR': 'O que fazer hoje' },
+  '依技能狀態與任務安排提供可解釋的建議。': { es: 'Sugerencias claras según la actividad de tus habilidades y tus tareas.', 'pt-BR': 'Sugestões claras com base na atividade das habilidades e nas tarefas.' },
+  '最近活動': { es: 'Actividad reciente', 'pt-BR': 'Atividade recente' },
+  '技能狀態': { es: 'Estado de las habilidades', 'pt-BR': 'Status das habilidades' },
+  '累積經驗值': { es: 'Experiencia total', 'pt-BR': 'Experiência total' },
+  '本週連續練習': { es: 'Racha de práctica esta semana', 'pt-BR': 'Sequência de práticas nesta semana' },
+  '已驗證類比': { es: 'Analogías verificadas', 'pt-BR': 'Analogias verificadas' },
+  '查看全部': { es: 'Ver todo', 'pt-BR': 'Ver tudo' },
+  '查看全部任務': { es: 'Ver todas las tareas', 'pt-BR': 'Ver todas as tarefas' },
+  '其他適合今天的任務': { es: 'Otras tareas para hoy', 'pt-BR': 'Outras tarefas para hoje' },
+  '今日的練習提醒': { es: 'Recordatorio de práctica', 'pt-BR': 'Lembrete de prática' },
+  '類比靈感': { es: 'Inspiración para analogías', 'pt-BR': 'Inspiração para analogias' },
+  '建立第一張類比卡': { es: 'Crea tu primera tarjeta de analogía', 'pt-BR': 'Crie seu primeiro cartão de analogia' },
+  '想學習的知識點': { es: 'Concepto que quieres aprender', 'pt-BR': 'Conceito que deseja aprender' },
+  '你熟悉的情境與其中元素': { es: 'Una situación conocida y sus elementos', 'pt-BR': 'Uma situação conhecida e seus elementos' },
+  '先釐清知識點': { es: 'Primero, aclara el concepto', 'pt-BR': 'Primeiro, entenda o conceito' },
+  '用熟悉情境對比': { es: 'Compáralo con una situación conocida', 'pt-BR': 'Compare com uma situação conhecida' },
+  '逐項對照': { es: 'Correspondencias punto por punto', 'pt-BR': 'Correspondências ponto a ponto' },
+  '容易混淆': { es: 'Posibles confusiones', 'pt-BR': 'Possíveis confusões' },
+  '類比限制': { es: 'Límites de la analogía', 'pt-BR': 'Limites da analogia' },
+  '換你想想': { es: 'Ahora te toca pensar', 'pt-BR': 'Agora é sua vez de pensar' },
+  '一句話記住': { es: 'Recuerda en una frase', 'pt-BR': 'Lembre em uma frase' },
+  '適用邊界': { es: 'Límites de aplicación', 'pt-BR': 'Limites de aplicação' },
+  '情境對應': { es: 'Correspondencia con la situación', 'pt-BR': 'Correspondência com a situação' },
+  '帶例子走一次': { es: 'Veamos un ejemplo', 'pt-BR': 'Vamos ver um exemplo' },
+  '帶例子練習與記憶提示': { es: 'Ejemplo práctico y ayuda para recordar', 'pt-BR': 'Exemplo prático e dica para memorizar' },
+  '搜尋概念、情境或標籤': { es: 'Buscar conceptos, situaciones o etiquetas', 'pt-BR': 'Buscar conceitos, situações ou etiquetas' },
+  '全部狀態': { es: 'Todos los estados', 'pt-BR': 'Todos os status' },
+  '全部技能': { es: 'Todas las habilidades', 'pt-BR': 'Todas as habilidades' },
+  '任務標題': { es: 'Título de la tarea', 'pt-BR': 'Título da tarefa' },
+  '任務說明': { es: 'Descripción de la tarea', 'pt-BR': 'Descrição da tarefa' },
+  '關聯技能': { es: 'Habilidad relacionada', 'pt-BR': 'Habilidade relacionada' },
+  '任務類型': { es: 'Tipo de tarea', 'pt-BR': 'Tipo de tarefa' },
+  '難度': { es: 'Dificultad', 'pt-BR': 'Dificuldade' },
+  '預估時間（分鐘）': { es: 'Tiempo estimado (minutos)', 'pt-BR': 'Tempo estimado (minutos)' },
+  '截止日期': { es: 'Fecha límite', 'pt-BR': 'Data limite' },
+  '待辦': { es: 'Pendiente', 'pt-BR': 'Pendente' },
+  '已完成': { es: 'Completada', 'pt-BR': 'Concluída' },
+  '進行中': { es: 'En curso', 'pt-BR': 'Em andamento' },
+  '封存': { es: 'Archivar', 'pt-BR': 'Arquivar' },
+  '恢復': { es: 'Restaurar', 'pt-BR': 'Restaurar' },
+  '開始練習': { es: 'Iniciar práctica', 'pt-BR': 'Iniciar prática' },
+  '記錄練習': { es: 'Registrar práctica', 'pt-BR': 'Registrar prática' },
+  '搜尋任務或技能': { es: 'Buscar tareas o habilidades', 'pt-BR': 'Buscar tarefas ou habilidades' },
+  '開始日期': { es: 'Fecha de inicio', 'pt-BR': 'Data inicial' },
+  '結束日期': { es: 'Fecha de fin', 'pt-BR': 'Data final' },
+  '清除篩選': { es: 'Borrar filtros', 'pt-BR': 'Limpar filtros' },
+  '近七日練習': { es: 'Práctica de los últimos siete días', 'pt-BR': 'Práticas dos últimos sete dias' },
+  '技能活躍比例': { es: 'Actividad de las habilidades', 'pt-BR': 'Atividade das habilidades' },
+  '練習紀錄': { es: 'Registro de prácticas', 'pt-BR': 'Registro de práticas' },
+  '本週有效練習': { es: 'Días de práctica esta semana', 'pt-BR': 'Dias de prática nesta semana' },
+  '儲存草稿': { es: 'Guardar borrador', 'pt-BR': 'Salvar rascunho' },
+  '建立類比卡': { es: 'Crear tarjeta de analogía', 'pt-BR': 'Criar cartão de analogia' },
+  '技能名稱': { es: 'Nombre de la habilidad', 'pt-BR': 'Nome da habilidade' },
+  '所屬領域': { es: 'Área', 'pt-BR': 'Área' },
+  '領域名稱': { es: 'Nombre del área', 'pt-BR': 'Nome da área' },
+  '領域描述': { es: 'Descripción del área', 'pt-BR': 'Descrição da área' },
+  '每日提醒時間': { es: 'Hora del recordatorio diario', 'pt-BR': 'Horário do lembrete diário' },
+  '啟用站內提醒': { es: 'Activar recordatorios en la aplicación', 'pt-BR': 'Ativar lembretes no aplicativo' },
+  '取消': { es: 'Cancelar', 'pt-BR': 'Cancelar' },
+  '確認': { es: 'Confirmar', 'pt-BR': 'Confirmar' },
+  '編輯': { es: 'Editar', 'pt-BR': 'Editar' },
+  '詳情': { es: 'Detalles', 'pt-BR': 'Detalhes' },
+  '關閉': { es: 'Cerrar', 'pt-BR': 'Fechar' },
+  '學習者 · 示範模式': { es: 'Estudiante · Modo de demostración', 'pt-BR': 'Estudante · Modo de demonstração' },
+  '登出示範帳號': { es: 'Salir de la cuenta de demostración', 'pt-BR': 'Sair da conta de demonstração' },
+  '類比 RPG · 個人成長工作台': { es: 'RPG de analogías · Espacio de crecimiento', 'pt-BR': 'RPG de analogias · Espaço de crescimento' },
+  '所有 XP 與活躍度規則皆可查看': { es: 'Todas las reglas de XP y actividad están disponibles', 'pt-BR': 'Todas as regras de XP e atividade estão disponíveis' },
+};
+
 const localeIndex = Object.fromEntries(LANGUAGE_OPTIONS.map(([code], index) => [code, index - 1]));
-const sortedPhrases = Object.entries(phrases).sort((a, b) => b[0].length - a[0].length);
+const phraseSources = new Set([...Object.keys(phrases), ...Object.keys(additionalPhrases)]);
+const sortedPhrases = [...phraseSources].sort((a, b) => b.length - a.length).map((source) => [source, phrases[source] || []]);
+
+function translatedOption(source, options, language, index) {
+  return additionalPhrases[source]?.[language] || options[index] || options[0] || source;
+}
 
 export function translateText(value, language = 'zh-TW') {
   const index = localeIndex[language];
@@ -246,12 +395,12 @@ export function translateText(value, language = 'zh-TW') {
   if (exact) {
     const leading = value.match(/^\s*/)?.[0] || '';
     const trailing = value.match(/\s*$/)?.[0] || '';
-    return `${leading}${exact[index]}${trailing}`;
+    return `${leading}${translatedOption(value.trim(), exact, language, index)}${trailing}`;
   }
   let translated = value;
   for (const [source, options] of sortedPhrases) {
     if (source.length < 4 && source !== '早安，') continue;
-    if (translated.includes(source)) translated = translated.replaceAll(source, options[index]);
+    if (translated.includes(source)) translated = translated.replaceAll(source, translatedOption(source, options, language, index));
   }
   return translated;
 }
