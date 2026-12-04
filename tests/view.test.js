@@ -31,11 +31,15 @@ test('signed-out view and all six application routes render complete shells', ()
   for (const [page, label] of Object.entries(expected)) {
     const html = renderApp({ page, data, now });
     assert.match(html, new RegExp(label));
+    assert.match(html, /class="demo-guide"/);
+    assert.match(html, /本頁教學指引/);
+    assert.match(html, /查看操作步驟/);
     assert.match(html, /class="sidebar"/);
     assert.doesNotMatch(html, /undefined/);
   }
   const googleApp = renderApp({ page: 'today', data, now, isGoogleUser: true });
   assert.match(googleApp, /登出 Google 帳號/);
+  assert.doesNotMatch(googleApp, /class="demo-guide"/);
   assert.match(renderApp({ page: 'settings', data, now, isGoogleUser: true }), /尚未同步到 Firestore/);
 });
 

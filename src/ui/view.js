@@ -17,6 +17,39 @@ const pageMeta = {
   history: ['紀錄與覆盤', '回顧練習、XP 與技能活躍趨勢。'],
   settings: ['設定', '調整提醒、計分與個人偏好。'],
 };
+const demoGuides = {
+  today: {
+    intro: '從今日建議開始，完成一小段練習即可累積技能經驗。',
+    steps: ['查看今日首選與推薦原因。', '按「開始練習」，輸入實際投入時間和成果。', '保存後查看 XP 結算，技能活躍度與連續練習會同步更新。'],
+  },
+  skills: {
+    intro: '用領域整理能力，再用技能追蹤 XP、等級與近期活躍度。',
+    steps: ['先新增領域，再在領域中新增一項技能。', '完成任務並記錄練習，技能會累積 XP 和等級。', '查看活躍度；不需要的項目可封存，之後也能恢復。'],
+  },
+  analogies: {
+    intro: '把新知識和熟悉情境逐項對照，整理成可檢查的學習卡。',
+    steps: ['選「AI 生成草稿」，輸入想學的知識點和熟悉情境。', '檢查概念說明、每項對應、相似處、差異與類比限制。', '修正後選「確認並保存」；也可以手動建立或記錄類比驗證。'],
+  },
+  tasks: {
+    intro: '把學習目標拆成可完成的練習，並連結到要培養的技能。',
+    steps: ['新增任務，填寫標題、關聯技能、難度和預估時間。', '用待辦、進行中、完成或封存整理任務。', '按「開始練習」記錄時間與成果，完成任務並取得 XP。'],
+  },
+  history: {
+    intro: '回看每次練習、XP 結算和技能活躍趨勢。',
+    steps: ['用日期、技能或任務篩選紀錄。', '選取單筆練習，查看當時的 XP 計算明細。', '比較本週練習日、時數和 XP，安排下一步練習。'],
+  },
+  settings: {
+    intro: '調整介面偏好與練習規則；部分規則只影響之後的新紀錄。',
+    steps: ['切換語言或深色模式，變更會立即保存在此瀏覽器。', '設定時區與每日提醒時間，再按「儲存設定」。', '查看 XP 與活躍度規則；示範資料可匯出、重設或清除。'],
+  },
+};
+
+function renderDemoGuide(page) {
+  const guide = demoGuides[page];
+  if (!guide) return '';
+  return `<section class="demo-guide" aria-label="示範模式教學指引"><div class="demo-guide-heading"><span class="guide-mark">?</span><div><strong>本頁教學指引</strong><p>${guide.intro}</p></div></div><details><summary>查看操作步驟</summary><ol>${guide.steps.map((step) => `<li>${step}</li>`).join('')}</ol></details></section>`;
+}
+
 const navItems = [
   ['today', '今日儀表板', 'today'],
   ['skills', '技能樹', 'skills'],
@@ -52,7 +85,7 @@ function button(action, label, { kind = 'secondary', iconName = '', id = '', ext
 }
 
 function pageHeader(title, description, actions = '') {
-  return `<div class="page-heading"><div><p class="eyebrow">PERSONAL LEARNING RPG</p><h1>${escapeHtml(title)}</h1><p class="page-description">${escapeHtml(description)}</p></div><div class="page-heading-actions">${actions}</div></div>`;
+  return `<div class="page-heading"><div><p class="eyebrow">PERSONAL LEARNING RPG</p><h1>${escapeHtml(title)}</h1><p class="page-description">${escapeHtml(description)}</p></div><div class="page-heading-actions">${actions}</div></div><!--PAGE-GUIDE-->`;
 }
 
 function skillProgress(skill, data, now) {
@@ -92,7 +125,7 @@ function renderQuestCard(quest, data, index, { compact = false } = {}) {
   return `<article class="quest-card quest-card-primary"><div class="quest-primary-heading"><div class="badge-row"><span class="badge badge-success">${icon('spark', 14)} ${title}</span>${quest.skill?.status === 'decaying' ? badge('技能需要回溫', 'caution') : ''}${quest.isBlocked ? badge('卡關任務', 'warning') : ''}</div><button class="icon-button subtle" aria-label="任務選項" data-action="edit-quest" data-id="${escapeHtml(quest.id)}">${icon('edit', 18)}</button></div><h2>${escapeHtml(quest.title)}</h2><p class="quest-description">${escapeHtml(quest.description || '安排一段專注練習，完成後記下成果。')}</p><div class="metadata-row"><span>${icon('skills', 15)} ${escapeHtml(skill?.name || '未指定技能')}</span><span>${icon('spark', 15)} ${escapeHtml(difficultyLabels[quest.difficulty] || '中等')}難度</span><span>${icon('clock', 15)} 預估 ${quest.estimatedDurationMin} 分鐘</span>${analogy ? `<span>${icon('book', 15)} ${escapeHtml(analogy.concept)}</span>` : ''}</div><div class="quest-reason"><div class="reason-icon">${icon(quest.skill?.status === 'decaying' || quest.isBlocked ? 'alert' : 'spark', 17)}</div><div><span>推薦原因</span><p>${escapeHtml(quest.reason || '這項任務符合目前的技能練習安排。')}</p></div><button class="button button-primary" data-action="start-quest" data-id="${escapeHtml(quest.id)}">開始練習 ${icon('arrow', 17)}</button></div></article>`;
 }
 
-function renderToday(data, now, reminderVisible = false, language = 'zh-TW') {
+function renderToday(data, now, reminderVisible = false, language = 'zh-TW', guide = '') {
   const stats = buildStats(data, now);
   const recommendations = getRecommendations(data, now);
   const today = dateKey(now, data.profile.timezone);
@@ -101,7 +134,7 @@ function renderToday(data, now, reminderVisible = false, language = 'zh-TW') {
   const alternatives = recommendations.slice(1, 3);
   const skillRows = stats.activeSkills.slice().sort((a, b) => ({ decaying: 0, warning: 1, active: 2 }[a.status] - ({ decaying: 0, warning: 1, active: 2 }[b.status])) || a.score - b.score);
   const recent = stats.lastSevenLogs.slice(0, 3);
-  return `${pageHeader(`早安，${data.profile.displayName}`, '今天也為一項能力留一點練習時間。', `<span class="today-count">${todayCount ? `今日已記錄 ${todayCount} 次練習` : `今日推薦 ${recommendations.length} 項`}</span>`)}${reminderVisible?`<section class="reminder-banner">${icon('clock',19)}<div><strong>今天的練習提醒</strong><p>現在可以回到今日任務，完成一小段練習。</p></div><button class="icon-button" data-action="dismiss-reminder" aria-label="關閉提醒">×</button></section>`:''}
+  return `${pageHeader(`早安，${data.profile.displayName}`, '今天也為一項能力留一點練習時間。', `<span class="today-count">${todayCount ? `今日已記錄 ${todayCount} 次練習` : `今日推薦 ${recommendations.length} 項`}</span>`, guide)}${reminderVisible?`<section class="reminder-banner">${icon('clock',19)}<div><strong>今天的練習提醒</strong><p>現在可以回到今日任務，完成一小段練習。</p></div><button class="icon-button" data-action="dismiss-reminder" aria-label="關閉提醒">×</button></section>`:''}
     <section class="stats-grid">${renderStatCard('history', '本週連續練習', `${stats.streakDays} 天`, stats.weekActiveDays ? `本週已練習 ${stats.weekActiveDays} 天` : '從今天開始累積', 'mint')}${renderStatCard('spark', '累積經驗值', `${stats.totalXp.toLocaleString()} XP`, `本週 +${stats.weekXp} XP`, 'gold')}${renderStatCard('check', '已驗證類比', `${stats.verifiedCount} 張`, `${stats.newVerifiedThisWeek} 張本週更新`, 'blue')}</section>
     <div class="dashboard-grid"><section class="dashboard-main"><div class="section-heading"><div><h2>今天值得做什麼</h2><p>依技能狀態與任務安排提供可解釋的建議。</p></div><a class="text-link" href="#/tasks">查看全部任務 ${icon('arrow', 15)}</a></div>${top ? renderQuestCard(top, data, 0) : `<article class="empty-card"><div class="empty-symbol">${icon('tasks', 24)}</div><h3>還沒有待辦任務</h3><p>建立一項小任務，系統就能依技能狀態提供今日建議。</p>${button('new-quest','建立任務',{kind:'primary',iconName:'plus'})}</article>`}
       <div class="alternatives-heading"><div><h2>其他適合今天的任務</h2><p>最多兩項替代選擇</p></div></div><div class="alternative-grid">${alternatives.length ? alternatives.map((quest,index)=>renderQuestCard(quest,data,index+1,{compact:true})).join('') : `<div class="empty-inline">目前沒有其他待辦任務。${button('new-quest','新增任務',{iconName:'plus'})}</div>`}</div>
@@ -206,12 +239,12 @@ export function renderLogin({ busy = false, error = '' } = {}) {
 
 export function renderApp({ page, data, now = new Date(), filters = {}, mobileNavOpen = false, reminderVisible = false, uiPreferences = { theme: 'light', language: 'zh-TW' }, isGoogleUser = false }) {
   const [title, description] = pageMeta[page] || pageMeta.today;
-  const content = page === 'today' ? renderToday(data,now,reminderVisible,uiPreferences.language)
+  const content = (page === 'today' ? renderToday(data,now,reminderVisible,uiPreferences.language)
     : page === 'skills' ? renderSkillPage(data,now,filters.showArchivedSkills)
     : page === 'analogies' ? renderAnalogyPage(data,filters)
     : page === 'tasks' ? renderTaskPage(data,filters)
     : page === 'history' ? renderHistory(data,now,filters)
-    : renderSettings(data,uiPreferences,isGoogleUser);
+    : renderSettings(data,uiPreferences,isGoogleUser)).replace('<!--PAGE-GUIDE-->', isGoogleUser ? '' : renderDemoGuide(page));
   const search = filters.searchQuery || '';
   return `<div class="app-shell ${mobileNavOpen?'mobile-nav-open':''}"><div class="mobile-scrim" data-action="close-nav"></div><aside class="sidebar"><a class="brand" href="#/today"><span class="brand-mark">${icon('spark',21)}</span><span><strong>類比 RPG</strong><small>個人成長工作台</small></span></a><button class="profile-chip" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><span><strong>${escapeHtml(data.profile.displayName)}</strong><small>${isGoogleUser?'Google 帳號 · 本機資料':'學習者 · 示範模式'}</small></span><span class="profile-chevron">${icon('chevronDown',15)}</span></button><nav class="main-nav" aria-label="主要導覽">${navItems.map(([key,label,iconName])=>`<a class="nav-link ${page===key?'active':''}" href="#/${key}">${icon(iconName,19)}<span>${label}</span>${key==='tasks'?`<small>${data.quests.filter((item)=>item.status==='todo'||item.status==='in_progress').length}</small>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a class="nav-link ${page==='settings'?'active':''}" href="#/settings">${icon('settings',19)}<span>設定</span></a><div class="sidebar-version">版本 1.0 <span>·</span> 個人空間</div><button class="sidebar-logout" data-action="logout">${icon('logout',16)}${isGoogleUser?'登出 Google 帳號':'結束示範模式'}</button></div></aside><main class="app-main"><header class="topbar"><button class="icon-button mobile-menu" data-action="toggle-nav" aria-label="開啟導覽">${icon('menu',21)}</button><div class="global-search">${icon('search',18)}<input type="search" value="${escapeHtml(search)}" placeholder="搜尋任務、技能或類比…" aria-label="搜尋任務、技能或類比" data-filter="searchQuery"/><div id="global-search-results" class="search-results" hidden></div></div><div class="topbar-right"><span class="date-chip">${escapeHtml(formatDate(now,data.profile.timezone,{year:'numeric'},uiPreferences.language))}</span><button class="topbar-user" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><strong>${escapeHtml(data.profile.displayName)}</strong></button></div></header><div class="content-wrap"><div class="mobile-page-context"><span>${escapeHtml(title)}</span><small>${escapeHtml(description)}</small></div>${content}<footer class="app-footer"><span>類比 RPG · 個人成長工作台</span><span>所有 XP 與活躍度規則皆可查看</span></footer></div></main><div id="modal-root"></div><div id="toast-region" class="toast-region" role="status" aria-live="polite"></div></div>`;
 }

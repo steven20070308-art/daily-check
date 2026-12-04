@@ -24,9 +24,20 @@ test('Google user namespaces keep local learning data separate from demo data an
   repo.setNamespace('google-user-b');
   assert.notEqual(repo.load().profile.displayName, 'Google learner A');
   repo.setNamespace('demo');
-  assert.equal(repo.load().profile.displayName, 'Demo learner');
+  assert.equal(repo.load().profile.displayName, '測試者');
   repo.setNamespace('google-user-a');
   assert.equal(repo.load().profile.displayName, 'Google learner A');
+});
+
+test('demo profile always uses the neutral tester identity, including saved legacy data', () => {
+  const values = new Map([['analogy-rpg.mock-data.v1', JSON.stringify({
+    profile: { uid: 'demo-steven', displayName: 'Steven', email: 'steven@example.test' },
+    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [],
+  })]]);
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const profile = new MockRepository(storage, () => now).load().profile;
+  assert.deepEqual(profile, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' });
+  assert.deepEqual(JSON.parse(values.get('analogy-rpg.mock-data.v1')).profile, profile);
 });
 
 test('level thresholds preserve XP and use the configured triangular curve', () => {

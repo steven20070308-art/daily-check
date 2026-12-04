@@ -41,7 +41,7 @@ function createSeedData(now = new Date()) {
     return { id: `seed-log-${index + 1}`, questId: quest.id, skillId: quest.skillId, analogyId: index === 1 ? 'analogy-queue' : '', durationMin: 20, result: '完成一段練習並整理重點。', reflection: '', verificationType: index === 1 ? 'explanation' : '', verificationEvidence: index === 1 ? '口頭說明先進先出規則。' : '', xpGained: Object.values(xpBreakdown).reduce((sum,value)=>sum+value,0), xpBreakdown, xpRuleSnapshot: structuredClone(DEFAULT_XP_RULES), localDate: dateKey(new Date(timestamp), timezone), createdAt: timestamp };
   });
   return {
-    profile: { uid: 'demo-steven', displayName: 'Steven', email: 'steven@example.test', timezone, reminderTime: '20:00', reminderEnabled: true, weeklyGoalDays: 0, xpRules: structuredClone(DEFAULT_XP_RULES), decayDefaults: structuredClone(DEFAULT_DECAY_RULES), createdAt: now.toISOString() },
+    profile: { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test', timezone, reminderTime: '20:00', reminderEnabled: true, weeklyGoalDays: 0, xpRules: structuredClone(DEFAULT_XP_RULES), decayDefaults: structuredClone(DEFAULT_DECAY_RULES), createdAt: now.toISOString() },
     attributes,
     skills,
     analogies,
@@ -73,7 +73,17 @@ export class MockRepository {
   load() {
     try {
       const saved = this.storage?.getItem(this.storageKey);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const state = JSON.parse(saved);
+        if (this.storageKey === STORAGE_KEY && state.profile) {
+          const needsDemoIdentity = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
+          state.profile.uid = 'demo-user';
+          state.profile.displayName = '測試者';
+          state.profile.email = 'demo@example.test';
+          if (needsDemoIdentity) this.storage?.setItem(this.storageKey, JSON.stringify(state));
+        }
+        return state;
+      }
     } catch {
       // The in-memory adapter keeps the prototype usable when storage is blocked.
     }
