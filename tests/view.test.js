@@ -84,7 +84,16 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   const draft = generateMockAnalogy({ concept: '佇列', sourceContext: '顧客、菜單、廚房、店員、出餐' });
   const editor = renderModal({ type: 'analogy', item: draft }, data);
   assert.match(editor, /依你的知識點與情境元素建立逐項對照/);
+  assert.match(editor, /逐項對照/);
+  assert.match(editor, /帶例子走一次/);
+  assert.match(editor, /換你想想/);
+  assert.match(editor, /一句話記住/);
   assert.match(editor, /知識點與情境元素對應/);
+
+  const analogyData = structuredClone(data);
+  analogyData.analogies.push(draft);
+  const cardList = renderApp({ page: 'analogies', data: analogyData, now, filters: {} });
+  assert.match(cardList, /帶例子練習與記憶提示/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

@@ -12,6 +12,9 @@ test('mock AI analogy uses items from the learner supplied familiar scenario', (
   assert.match(draft.analogyText, /資料結構中的佇列/);
   assert.match(draft.analogyText, /顧客、菜單、廚房、店員、出餐/);
   assert.match(draft.mapping[0].relationship, /餐廳點餐情境/);
+  assert.match(draft.workedExample, /帶著情境走一次/);
+  assert.match(draft.memoryHook, /佇列/);
+  assert.match(draft.selfCheckQuestion, /如果/);
   assert.equal(draft.status, 'draft');
   assert.equal(draft.origin, 'mock-ai');
 });

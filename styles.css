@@ -275,6 +275,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .analogy-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .analogy-card-meta > span { padding: 4px 7px; border-radius: 99px; color: #687a80; background: #eff3f1; font-size: 9px; }
 .analogy-card-meta small { margin-left: auto; color: #9aa5a6; font-size: 9px; }
+.teaching-card-details { margin: 11px 0 0; padding: 10px 12px; border-radius: 11px; background: #f1f6fc; color: #405b70; }
+.teaching-card-details summary { cursor: pointer; font-size: 10px; font-weight: 700; }
+.teaching-card-details p { margin: 10px 0 0; font-size: 10px; line-height: 1.6; }
+.teaching-memory-compact { padding-top: 9px; border-top: 1px solid #dce7f1; }
 .card-action-row { display: flex; align-items: center; gap: 6px; padding-top: 11px; border-top: 1px solid #edf1ef; }
 .card-action-row .button { min-height: 33px; font-size: 10px; }
 .card-action-row .icon-button { margin-left: auto; }
@@ -385,6 +389,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .modal-actions .button { min-height: 38px; }
 .ai-draft-alert, .privacy-hint, .xp-preview-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 11px; border-radius: 11px; color: #8a6b33; background: #fbf5e9; font-size: 10px; line-height: 1.55; }
 .ai-draft-alert .icon, .privacy-hint .icon { flex: 0 0 auto; }
+.teaching-preview { margin: 0 0 15px; padding: 14px; border: 1px solid #dce8f1; border-radius: 14px; background: #fff; color: var(--ink); }
+.teaching-preview-heading { margin: -14px -14px 12px; padding: 13px 15px; border-radius: 14px 14px 0 0; background: #eaf2fb; }
+.teaching-preview-heading > span { color: #527493; font-size: 9px; font-weight: 700; }
+.teaching-preview-heading h3 { margin: 5px 0 2px; color: var(--navy); font-size: 16px; }
+.teaching-preview-heading p { margin: 0; color: #62798a; font-size: 10px; }
+.teaching-preview-block { margin: 12px 0; }
+.teaching-preview h4 { margin: 0 0 7px; color: var(--navy); font-size: 11px; }
+.teaching-preview-block > p { margin: 5px 0; color: #566a73; font-size: 10px; line-height: 1.6; }
+.teaching-map-table { overflow: hidden; border: 1px solid #d9e4eb; border-radius: 9px; }
+.teaching-map-header, .teaching-map-row { display: grid; grid-template-columns: minmax(88px,.8fr) minmax(88px,.8fr) minmax(0,2fr); gap: 8px; align-items: start; padding: 8px 9px; }
+.teaching-map-header { color: #fff; background: #214b69; font-size: 9px; font-weight: 700; }
+.teaching-map-row { border-top: 1px solid #e5edf1; background: #fff; font-size: 9px; line-height: 1.5; }
+.teaching-map-row b { color: #36566b; }
+.teaching-map-row span { color: #246a76; font-weight: 700; }
+.teaching-map-row p { margin: 0; color: #667a83; }
+.worked-example-block { margin: 12px 0; padding: 11px 12px; border-radius: 10px; background: #f1f6fc; }
+.worked-example-block ol { margin: 0; padding-left: 18px; color: #516a7e; font-size: 9px; line-height: 1.65; }
+.worked-example-block li + li { margin-top: 4px; }
+.teaching-caution { margin: 12px 0; padding: 10px 12px; border-left: 3px solid #d89b72; border-radius: 0 9px 9px 0; background: #fff7ef; }
+.teaching-caution h4 { color: #9c563a; }
+.teaching-caution ul { margin: 0; padding-left: 16px; color: #885c48; font-size: 9px; line-height: 1.6; }
+.teaching-self-check { margin: 12px 0; padding: 10px 12px; border-radius: 10px; color: #45647b; background: #f3f7fa; }
+.teaching-self-check b, .teaching-memory b { font-size: 9px; }
+.teaching-self-check p, .teaching-memory p { margin: 4px 0 0; font-size: 10px; line-height: 1.55; }
+.teaching-memory { padding: 10px 12px; color: #315d79; text-align: center; background: #e9f2fb; }
 .privacy-hint { margin: 0; color: #53796d; background: var(--mint-2); }
 .xp-preview-note { margin: 13px 0 0; color: #637b82; background: #f0f5f7; }
 .detail-summary { display: flex; align-items: center; gap: 12px; padding: 13px; border-radius: 13px; background: #f5f8f6; }
@@ -548,6 +577,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .task-filter-controls { min-width: 0; display: grid; grid-template-columns: 1fr; }
   .task-filter-controls .field { min-width: 0; }
   .history-filter-bar { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .teaching-map-header, .teaching-map-row { grid-template-columns: minmax(70px,.75fr) minmax(70px,.75fr) minmax(0,1.5fr); gap: 5px; padding: 7px; }
   .task-tabs { justify-content: flex-start; }
   .compact-search { min-width: 0; }
   .task-row { flex-wrap: wrap; gap: 9px; padding: 13px; }

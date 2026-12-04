@@ -49,13 +49,19 @@ export function generateMockAnalogy({ concept, sourceContext }) {
   }));
   const mappingSummary = mapping.map((item) => `${item.conceptElement}「${item.familiarElement}」`).join('，');
   const elementList = contextElements.join('、');
+  const startElement = contextElements[0];
+  const nextElement = contextElements[1] || contextElements[0];
+  const resultElement = contextElements.at(-1);
   return {
     id: makeId('analogy'),
     concept: cleanConcept,
     summary: `用「${cleanContext}」中的${elementList}作為具體線索，逐步理解「${cleanConcept}」的角色與運作方式。`,
     sourceContext: cleanContext,
-    analogyText: `先想像「${cleanContext}」裡的${elementList}：${mappingSummary}。學習「${cleanConcept}」時，將知識點中相應的角色、輸入、處理步驟與結果，逐項對照這些熟悉元素，再把整個流程串起來。`,
+    analogyText: `把「${cleanConcept}」放進你熟悉的「${cleanContext}」來看。想像${elementList}各自在流程中有不同作用：${mappingSummary}。先用這些熟悉的角色和步驟建立直覺，再回到知識點本身核對定義。`,
     mapping,
+    workedExample: `帶著情境走一次：\n1. 從「${startElement}」開始，找出它在「${cleanContext}」中做了什麼。\n2. 追蹤「${nextElement}」以及其他元素如何接續或互相影響。\n3. 看最後的「${resultElement}」有什麼結果，再對照「${cleanConcept}」中的條件、規則與結果。\n4. 改變一個情境元素，觀察結果是否改變；若情境和知識點對不上，就修正這個類比。`,
+    memoryHook: `先看「${startElement}」如何開始，再追「${resultElement}」如何收尾；用這段熟悉流程記住「${cleanConcept}」的運作。`,
+    selfCheckQuestion: `如果「${startElement}」改變了，「${cleanConcept}」中相應的規則或結果會怎麼變？試著用情境中的「${nextElement}」解釋。`,
     limitations: [`這是模擬生成的初步對照；「${cleanContext}」中的元素不一定與「${cleanConcept}」完全相同，請依課程定義修正角色與流程。`],
     confusionPoints: [`不要只因「${contextElements.at(-1)}」看起來像結果，就假設它等同「${cleanConcept}」的實際結果；請核對概念條件與限制。`],
     tags: [],
