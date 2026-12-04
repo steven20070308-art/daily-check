@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalogyDraft, validateAnalogyInput } from '../src/domain/analogyDraft.js';
 import { parseStructuredJson } from '../src/domain/structuredJson.js';
+import { generateAnalogyDraftWithModel } from '../src/services/firebaseAiService.js';
 
 const generated = {
   summary: '奈許均衡是每位參與者在其他人策略固定時，都沒有單方面改變策略來改善自身結果的狀態。',
@@ -54,4 +55,36 @@ test('structured Gemini responses accept JSON fences and surrounding prose', () 
 test('structured Gemini responses reject incomplete or non-object JSON clearly', () => {
   assert.throws(() => parseStructuredJson('{"summary":"截斷'), /不是完整 JSON/);
   assert.throws(() => parseStructuredJson('["not", "an object"]'), /格式不正確/);
+});
+
+test('AI draft generation retries once with a shorter prompt after truncated JSON', async () => {
+  const prompts = [];
+  const model = {
+    async generateContent(prompt) {
+      prompts.push(prompt);
+      const text = prompts.length === 1 ? '{"summary":"截斷' : JSON.stringify(generated);
+      return { response: { candidates: [{ finishReason: prompts.length === 1 ? 'MAX_TOKENS' : 'STOP' }], text: () => text } };
+    },
+  };
+
+  const draft = await generateAnalogyDraftWithModel(model, { concept: '奈許均衡', sourceContext: '籃球比賽中的球員和策略' });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /上一份回覆被截斷/);
+  assert.equal(draft.concept, '奈許均衡');
+  assert.equal(draft.mapping.length, 2);
+});
+
+test('AI draft generation gives a clear message if the recovery response is also truncated', async () => {
+  let calls = 0;
+  const model = {
+    async generateContent() {
+      calls += 1;
+      return { response: { candidates: [{ finishReason: 'MAX_TOKENS' }], text: () => '{"summary":"截斷' } };
+    },
+  };
+  await assert.rejects(
+    generateAnalogyDraftWithModel(model, { concept: '奈許均衡', sourceContext: '籃球比賽中的球員和策略' }),
+    /連續回傳不完整草稿.*縮短情境描述.*原輸入仍保留/,
+  );
+  assert.equal(calls, 2);
 });

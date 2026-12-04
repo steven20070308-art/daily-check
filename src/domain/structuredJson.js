@@ -35,7 +35,9 @@ export function parseStructuredJson(text) {
     }
   }
 
-  throw new Error('Gemini 回傳的內容不是完整 JSON，請再試一次。');
+  const error = new Error('Gemini 回傳的內容不是完整 JSON，請再試一次。');
+  error.code = 'AI_INCOMPLETE_JSON';
+  throw error;
 }
 
 function requireObject(value) {
