@@ -1,6 +1,7 @@
 import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
 import { getActivityStatus } from './domain/xpEngine.js';
+import { getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { archiveAnalogy, saveAnalogy } from './services/analogyService.js';
@@ -332,7 +333,13 @@ async function handleSubmit(event) {
       if (values.markComplete === 'true') completeQuestAfterActivity(values.questId);
       const nextLevel = buildStats(repository.load()).playerLevel;
       modal = null; render();
-      if (nextLevel > previousLevel) toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP`);
+      if (nextLevel > previousLevel) {
+        const newlyUnlocked = getUnlockedAchievements(nextLevel).filter((achievement) => achievement.level > previousLevel);
+        const unlockMessage = newlyUnlocked.length
+          ? ` · ${translateText('解鎖新封號', uiPreferences.language)}：${newlyUnlocked.map((achievement) => `${translateText(achievement.title, uiPreferences.language)} (Lv. ${achievement.level})`).join('、')}`
+          : '';
+        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}`);
+      }
       else toast(`練習已記錄，獲得 ${log.xpGained} XP。`);
       return;
     }

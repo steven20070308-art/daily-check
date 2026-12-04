@@ -48,6 +48,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .profile-chip { width: 100%; display: flex; align-items: center; gap: 11px; margin: 28px 0 24px; padding: 12px 11px; text-align: left; border: 0; border-radius: 15px; background: #f7f9f7; cursor: pointer; }
 .avatar { width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; color: var(--teal); background: #e3efe9; font-size: 15px; font-weight: 700; }
 .profile-chip strong { display: block; font-size: 13px; font-weight: 700; }
+.player-title-icon { width: 19px; height: 19px; display: inline-grid; place-items: center; flex: 0 0 auto; margin-left: 5px; border: 1px solid #d8bd79; border-radius: 50%; color: #876b2b; background: #fff6d9; vertical-align: -4px; }
+.player-title-icon .icon { width: 12px; height: 12px; }
 .profile-chip small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
 .profile-chevron { margin-left: auto; color: #9ca8aa; }
 .main-nav { display: grid; gap: 5px; }
@@ -79,6 +81,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .date-chip { padding: 9px 13px; border: 1px solid var(--line); border-radius: 99px; color: #718087; background: white; font-size: 11px; white-space: nowrap; }
 .topbar-user { display: flex; align-items: center; gap: 9px; border: 0; background: none; cursor: pointer; }
 .topbar-user strong { font-size: 12px; }
+.topbar-player-name, .account-player-name { display: inline-flex; align-items: center; gap: 2px; }
+.account-player-name { justify-content: center; margin-top: 10px; color: var(--navy); font-size: 16px; font-weight: 700; }
+.account-player-name .player-title-icon { width: 22px; height: 22px; }
+.account-rank { display: flex; align-items: center; gap: 5px; margin: 5px 0 7px !important; color: #927333 !important; font-size: 11px !important; font-weight: 700; }
 .content-wrap { width: min(100%, 1500px); margin: 0 auto; padding: 18px clamp(22px, 3vw, 48px) 30px; }
 .mobile-page-context { display: none; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin: 9px 0 25px; }
@@ -152,6 +158,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .player-level-heading > span small { color: var(--muted); font-weight: 500; }
 .player-level-meter { height: 8px; overflow: hidden; border-radius: 99px; background: #dce7e0; }
 .player-level-meter > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #65b59e, #d2ad5e); transition: width .35s ease; }
+.player-achievement-next { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: #778581; font-size: 10px; line-height: 1.4; }
+.player-achievement-next > .icon { color: #a9853b; }
+.player-achievement-next b { color: #80652d; font-weight: 700; }
+.player-achievement-next i { margin: 0 2px; color: #a7b1ad; font-style: normal; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(275px, .95fr); align-items: start; gap: 20px; }
 .dashboard-main, .dashboard-side { min-width: 0; display: grid; gap: 19px; }
 .section-heading, .alternatives-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
@@ -702,6 +712,10 @@ html[data-theme="dark"] .topbar .icon-button { color: #b2c2c0; }
 html[data-theme="dark"] .player-level-card { border-color: #344744; background: linear-gradient(105deg, #202f2f, #253430); }
 html[data-theme="dark"] .player-level-badge { border-color: #6c5d39; color: #f0dca4; background: linear-gradient(145deg, #4b422d, #383525); box-shadow: none; }
 html[data-theme="dark"] .player-level-meter { background: #354744; }
+html[data-theme="dark"] .player-title-icon { border-color: #71633f; color: #f0dca4; background: #3b372b; }
+html[data-theme="dark"] .account-rank, html[data-theme="dark"] .player-achievement-next b { color: #e4cb8e !important; }
+html[data-theme="dark"] .player-achievement-next { color: #afbfba; }
+html[data-theme="dark"] .player-achievement-next > .icon { color: #d5b86e; }
 html[data-theme="dark"] .profile-chip,
 html[data-theme="dark"] .nav-link:hover,
 html[data-theme="dark"] .button-secondary:hover,
