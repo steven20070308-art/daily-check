@@ -3,6 +3,7 @@
     "providers": {
       "googleSignIn": {
         "oAuthBrandDisplayName": "類比 RPG",
+        "supportEmail": "steven20070308@gmail.com",
         "authorizedRedirectUris": [
           "https://daily-check-rpg-20261204.firebaseapp.com/__/auth/handler",
           "http://localhost"
