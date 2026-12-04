@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { renderApp, renderLogin, renderModal, renderSearchResults } from '../src/ui/view.js';
-import { generateMockAnalogy } from '../src/services/analogyService.js';
+import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -78,16 +78,36 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   const input = renderModal({ type: 'ai' }, data);
   assert.match(input, /想學習的知識點/);
   assert.match(input, /熟悉的情境與其中元素/);
-  assert.match(input, /顧客、菜單、廚房、店員、出餐/);
-  assert.match(input, /不會將內容送到外部 AI/);
+  assert.match(input, /Firebase AI Logic 傳給 Gemini/);
+  assert.match(input, /不會自動保存或確認/);
 
-  const draft = generateMockAnalogy({ concept: '佇列', sourceContext: '顧客、菜單、廚房、店員、出餐' });
+  const draft = createAnalogyDraft({
+    concept: '奈許均衡',
+    sourceContext: '籃球比賽，球員選擇傳球或投籃',
+    generated: {
+      summary: '其他參與者策略固定時，沒有單方面改變策略就能改善自身結果的狀態。',
+      analogyText: '球員選擇傳球或投籃；在隊友與對手策略固定時，單獨改變若不能改善結果，就類似均衡。真實比賽與模型條件不同。',
+      mapping: [
+        { conceptElement: '參與者', familiarElement: '球員', relationship: '各自選擇行動。' },
+        { conceptElement: '策略', familiarElement: '傳球或投籃', relationship: '是可選的行動方案。' },
+      ],
+      workedExample: '帶著情境走一次：\n1. 球員依局勢選擇傳球或投籃。\n2. 隊友與對手固定時，檢查自己改變是否更好。',
+      confusionPoints: ['均衡不表示結果最好。'],
+      selfCheckQuestion: '其他策略固定時，什麼情況下單獨改變會更好？',
+      memoryHook: '別人不動時，自己單改也沒有好處。',
+      limitations: ['真實比賽的規則比簡化模型複雜。'],
+      tags: ['賽局理論'],
+    },
+  });
   const editor = renderModal({ type: 'analogy', item: draft }, data);
-  assert.match(editor, /依你的知識點與情境元素建立逐項對照/);
+  assert.match(editor, /Gemini 已分析知識點/);
+  assert.match(editor, /先釐清知識點/);
+  assert.match(editor, /用熟悉情境對比/);
   assert.match(editor, /逐項對照/);
   assert.match(editor, /帶例子走一次/);
   assert.match(editor, /換你想想/);
   assert.match(editor, /一句話記住/);
+  assert.match(editor, /類比限制/);
   assert.match(editor, /知識點與情境元素對應/);
 
   const analogyData = structuredClone(data);

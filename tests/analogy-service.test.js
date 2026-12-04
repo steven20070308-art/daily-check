@@ -1,27 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateMockAnalogy } from '../src/services/analogyService.js';
+import { createAnalogyDraft, validateAnalogyInput } from '../src/domain/analogyDraft.js';
 
-test('mock AI analogy uses items from the learner supplied familiar scenario', () => {
-  const draft = generateMockAnalogy({
-    concept: '資料結構中的佇列',
-    sourceContext: '餐廳點餐情境：顧客、菜單、廚房、店員、出餐',
+const generated = {
+  summary: '奈許均衡是每位參與者在其他人策略固定時，都沒有單方面改變策略來改善自身結果的狀態。',
+  analogyText: '球員依局勢選擇傳球或投籃；若隊友和對手的選擇固定，自己單獨換策略都不會更好，就呈現類似的穩定性。比賽與賽局模型的報酬和資訊假設仍不同。',
+  mapping: [
+    { conceptElement: '參與者', familiarElement: '球員', relationship: '雙方都會選擇行動並考慮彼此策略。' },
+    { conceptElement: '策略', familiarElement: '傳球或投籃', relationship: '都是參與者可以採取的行動方案。' },
+  ],
+  workedExample: '帶著情境走一次：\n1. 球員依位置選擇傳球或投籃。\n2. 固定隊友與對手的選擇後，檢查自己單獨改變會不會得分更多。\n3. 若單獨改變都沒有更好的結果，便像奈許均衡的穩定條件。',
+  confusionPoints: ['均衡不代表每個人的結果都最好。'],
+  selfCheckQuestion: '若只有一名球員改變選擇，其他人的策略固定，什麼條件下目前狀態才符合均衡？',
+  memoryHook: '別人不動時，自己單改也占不到便宜。',
+  limitations: ['真實籃球包含團隊配合、機率與訊息不完整，不一定符合簡化賽局模型。'],
+  tags: ['賽局理論', '策略'],
+};
+
+test('AI analogy draft keeps the supplied concept and scenario and provides teachable mappings', () => {
+  const draft = createAnalogyDraft({
+    concept: '奈許均衡',
+    sourceContext: '體育運動：籃球；球員、隊友、對手、傳球、投籃',
+    generated,
+    now: new Date('2026-12-04T05:00:00.000Z'),
   });
-  const familiarElements = draft.mapping.map((item) => item.familiarElement);
-  for (const element of ['顧客', '菜單', '廚房', '店員', '出餐']) assert.ok(familiarElements.includes(element));
-  assert.match(draft.analogyText, /資料結構中的佇列/);
-  assert.match(draft.analogyText, /顧客、菜單、廚房、店員、出餐/);
-  assert.match(draft.mapping[0].relationship, /餐廳點餐情境/);
-  assert.match(draft.workedExample, /帶著情境走一次/);
-  assert.match(draft.memoryHook, /佇列/);
-  assert.match(draft.selfCheckQuestion, /如果/);
+  assert.equal(draft.concept, '奈許均衡');
+  assert.match(draft.sourceContext, /籃球/);
+  assert.equal(draft.mapping.length, 2);
+  assert.match(draft.mapping[0].relationship, /選擇/);
+  assert.match(draft.analogyText, /比賽與賽局模型的.*不同/);
+  assert.match(draft.limitations[0], /不一定符合/);
   assert.equal(draft.status, 'draft');
-  assert.equal(draft.origin, 'mock-ai');
+  assert.equal(draft.origin, 'firebase-ai');
 });
 
-test('mock AI analogy splits a described scenario into context elements and requires both inputs', () => {
-  const draft = generateMockAnalogy({ concept: '非同步程式設計', sourceContext: '手作流程：準備材料、組裝、等待乾燥、完成作品' });
-  assert.deepEqual(draft.mapping.map((item) => item.familiarElement), ['手作流程', '準備材料', '組裝', '等待乾燥', '完成作品']);
-  assert.throws(() => generateMockAnalogy({ concept: '佇列', sourceContext: '' }), /描述一個你熟悉的情境/);
-  assert.throws(() => generateMockAnalogy({ concept: '', sourceContext: '排隊' }), /輸入想學習的知識點/);
+test('AI input validation rejects missing and oversized user input', () => {
+  assert.throws(() => validateAnalogyInput({ concept: '奈許均衡', sourceContext: '' }), /描述一個你熟悉的情境/);
+  assert.throws(() => validateAnalogyInput({ concept: '', sourceContext: '籃球' }), /輸入想學習的知識點/);
+  assert.throws(() => validateAnalogyInput({ concept: '概念'.repeat(201), sourceContext: '情境' }), /200 字以內/);
+});
+
+test('AI output validation rejects weak mappings or incomplete teaching drafts', () => {
+  assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, mapping: [] } }), /對照不足/);
+  assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, memoryHook: '' } }), /草稿不完整/);
 });

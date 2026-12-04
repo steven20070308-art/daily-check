@@ -2,7 +2,8 @@ import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
 import { getActivityStatus } from './domain/xpEngine.js';
 import { createActivity } from './services/activityService.js';
-import { archiveAnalogy, generateMockAnalogy, saveAnalogy } from './services/analogyService.js';
+import { archiveAnalogy, saveAnalogy } from './services/analogyService.js';
+import { generateAiAnalogy } from './services/firebaseAiService.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -182,7 +183,7 @@ function runConfirmation() {
   toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : '已完成更新。');
 }
 
-function handleSubmit(event) {
+async function handleSubmit(event) {
   const form = event.target.closest('form[data-form]');
   if (!form) return;
   event.preventDefault();
@@ -207,9 +208,24 @@ function handleSubmit(event) {
       modal = null; render(); toast(values.id ? '領域已更新。' : '領域已建立。'); return;
     }
     if (formType === 'ai') {
-      const draft = generateMockAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' });
-      modal = { type: 'analogy', item: draft };
-      render(); toast('模擬服務已生成草稿，請自行檢查內容。'); return;
+      const submitButton = form.querySelector('button[type="submit"]');
+      const status = form.querySelector('[data-ai-status]');
+      const readyLabel = submitButton?.textContent?.trim() || '✦ 生成教學草稿';
+      if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
+      form.setAttribute('aria-busy', 'true');
+      if (status) status.textContent = '正在確認知識點的核心機制，並比對情境元素的實際功能…';
+      try {
+        const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' });
+        modal = { type: 'analogy', item: draft };
+        render();
+        toast('Gemini 已生成教學草稿，請檢查內容後再保存。');
+      } catch (error) {
+        form.removeAttribute('aria-busy');
+        if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
+        if (status) status.textContent = error.message || '產生草稿失敗，請檢查連線後重試。';
+        toast(error.message || '產生草稿失敗，請稍後再試。', 'error');
+      }
+      return;
     }
     if (formType === 'analogy') {
       const mapping = String(values.mappingText||'').split('\n').map((line)=>line.trim()).filter(Boolean).map((line)=>{
