@@ -76,3 +76,10 @@ test('new XP and undo guidance is translated across every supported locale', () 
     assert.notEqual(translateText('基礎 XP 每段分鐘', language), '基礎 XP 每段分鐘');
   }
 });
+
+test('local-storage usage notices are translated in all supported locales', () => {
+  for (const [language] of LANGUAGE_OPTIONS.slice(1)) {
+    assert.notEqual(translateText('本機資料使用量估算', language), '本機資料使用量估算');
+    assert.doesNotMatch(translateText('資料量接近估算容量，請先匯出 JSON 備份。', language), /undefined/);
+  }
+});

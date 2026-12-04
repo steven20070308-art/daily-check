@@ -28,6 +28,7 @@ let loginError = '';
 let pendingImportContents = '';
 let aiGenerationController = null;
 let lastReminderVisibility = null;
+let searchDebounceTimer = 0;
 
 function reminderDismissalKey() {
   const namespace = firebaseUser?.uid || 'demo';
@@ -85,7 +86,7 @@ function render() {
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
-  updateActivityXpPreview();
+  updateActivityXpPreview(data);
 }
 
 function handleAuthUser(user) {
@@ -156,17 +157,17 @@ function toast(message, tone = 'success') {
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
 }
 
-function updateActivityXpPreview() {
+function updateActivityXpPreview(data = null) {
   const form = app.querySelector('form[data-form="activity"]');
   const preview = form?.querySelector('[data-xp-preview]');
   if (!form || !preview) return;
+  data ||= repository.load();
   const durationMinutes = Number(form.elements.durationMin?.value);
-  const quest = repository.load().quests.find((item) => item.id === form.elements.questId?.value);
+  const quest = data.quests.find((item) => item.id === form.elements.questId?.value);
   if (!quest || !Number.isInteger(durationMinutes) || durationMinutes <= 0) {
     preview.innerHTML = `<span>${escapeHtml(translateText('填入分鐘數後，這裡會即時顯示 XP 預估。', uiPreferences.language))}</span>`;
     return;
   }
-  const data = repository.load();
   const analogy = data.analogies.find((item) => item.id === form.elements.analogyId?.value);
   let verificationType = form.elements.verificationType?.value || '';
   if (verificationType === 'other') verificationType = form.elements.verificationTypeOther?.value?.trim() || '';
@@ -373,7 +374,7 @@ async function handleSubmit(event) {
       const controller = new AbortController();
       let timedOut = false;
       aiGenerationController = controller;
-      const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 60000);
+      const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
       if (cancelButton) { cancelButton.hidden = false; cancelButton.disabled = false; }
       form.setAttribute('aria-busy', 'true');
@@ -390,7 +391,7 @@ async function handleSubmit(event) {
         if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
         if (cancelButton) { cancelButton.hidden = true; cancelButton.disabled = false; }
         const errorMessage = timedOut
-          ? 'Gemini 生成超過 60 秒，已自動取消；請稍後再試。'
+          ? 'Gemini 生成超過 120 秒，已自動取消；請稍後再試。'
           : error?.name === 'AbortError'
             ? '已取消 Gemini 生成。'
           : error.message || '產生草稿失敗，請檢查連線後重試。';
@@ -455,11 +456,14 @@ function handleInput(event) {
   const target = event.target;
   if (target.matches('[data-filter="searchQuery"]')) {
     filters.searchQuery = target.value;
-    const results = app.querySelector('#global-search-results');
-    if (results) {
-      results.innerHTML = renderSearchResults(target.value,repository.load());
-      results.hidden = !target.value.trim();
-    }
+    window.clearTimeout(searchDebounceTimer);
+    const query = target.value;
+    searchDebounceTimer = window.setTimeout(() => {
+      const results = app.querySelector('#global-search-results');
+      if (!results) return;
+      results.innerHTML = renderSearchResults(query, repository.load());
+      results.hidden = query.trim().length < 2;
+    }, 300);
     return;
   }
   const filterKey = target.dataset.filter;
