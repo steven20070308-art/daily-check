@@ -664,6 +664,7 @@ html[data-theme="dark"] {
 }
 
 html[data-theme="dark"] body { color: var(--ink); background: var(--canvas); }
+html[data-theme="dark"] .topbar { background: rgba(23, 33, 33, .96); border-bottom: 1px solid #2b3b3a; }
 html[data-theme="dark"] .sidebar,
 html[data-theme="dark"] .panel,
 html[data-theme="dark"] .global-search,
@@ -674,6 +675,11 @@ html[data-theme="dark"] .quest-card-primary,
 html[data-theme="dark"] .quest-card-compact,
 html[data-theme="dark"] .modal-card,
 html[data-theme="dark"] .google-button { background: var(--surface); }
+html[data-theme="dark"] .global-search { color: #afbfbd; }
+html[data-theme="dark"] .global-search input::placeholder { color: #9aacab; }
+html[data-theme="dark"] .date-chip { color: #d0dcda; background: #263635; }
+html[data-theme="dark"] .topbar-user { color: var(--ink); }
+html[data-theme="dark"] .topbar .icon-button { color: #b2c2c0; }
 html[data-theme="dark"] .profile-chip,
 html[data-theme="dark"] .nav-link:hover,
 html[data-theme="dark"] .button-secondary:hover,
