@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { renderApp, renderLogin, renderModal, renderSearchResults } from '../src/ui/view.js';
+import { generateMockAnalogy } from '../src/services/analogyService.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -71,6 +72,19 @@ test('activity form follows required-field rules and supports a custom verificat
   assert.match(html, /data-verification-custom hidden/);
   assert.match(html, /name="verificationTypeOther"[^>]*disabled/);
   assert.match(html, /name="verificationEvidence"/);
+});
+
+test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {
+  const input = renderModal({ type: 'ai' }, data);
+  assert.match(input, /想學習的知識點/);
+  assert.match(input, /熟悉的情境與其中元素/);
+  assert.match(input, /顧客、菜單、廚房、店員、出餐/);
+  assert.match(input, /不會將內容送到外部 AI/);
+
+  const draft = generateMockAnalogy({ concept: '佇列', sourceContext: '顧客、菜單、廚房、店員、出餐' });
+  const editor = renderModal({ type: 'analogy', item: draft }, data);
+  assert.match(editor, /依你的知識點與情境元素建立逐項對照/);
+  assert.match(editor, /知識點與情境元素對應/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

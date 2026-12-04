@@ -213,7 +213,7 @@ function handleSubmit(event) {
     }
     if (formType === 'analogy') {
       const mapping = String(values.mappingText||'').split('\n').map((line)=>line.trim()).filter(Boolean).map((line)=>{
-        const [left,right=''] = line.split('→'); const [familiar,relationship=''] = right.split('：');
+        const [left,right=''] = line.split('→'); const separator=right.indexOf('：'); const familiar=separator<0?right:right.slice(0,separator); const relationship=separator<0?'':right.slice(separator+1);
         return { conceptElement:left.trim(), familiarElement:familiar.trim(), relationship:relationship.trim() };
       });
       const confirm = event.submitter?.value === 'confirm';
