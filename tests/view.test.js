@@ -82,7 +82,8 @@ test('skill creation can preselect its parent attribute and archive actions expo
 
 test('activity form follows required-field rules and supports a custom verification method', () => {
   const html = renderModal({ type: 'activity', questId: 'quest-login-model' }, data);
-  assert.match(html, /name="durationMin"[^>]*required/);
+  assert.match(html, /name="durationMin"[^>]*required[^>]*max="600"/);
+  assert.match(html, /同一任務當日第 2 次起/);
   assert.match(html, /name="result"/);
   assert.doesNotMatch(html, /name="result"[^>]*required/);
   assert.match(html, /data-verification-custom hidden/);
@@ -93,6 +94,16 @@ test('activity form follows required-field rules and supports a custom verificat
   assert.match(html, /日常任務不必選/);
   assert.doesNotMatch(html, /name="analogyId" required/);
   assert.doesNotMatch(html, /name="verificationEvidence"[^>]*required/);
+});
+
+test('latest activity details offer safe undo and show repeat-task XP reductions', () => {
+  const latestData = structuredClone(data);
+  const log = { ...structuredClone(latestData.activityLogs[0]), id: 'log-undoable', xpBreakdown: { baseXp: 10, repeatTaskReduction: -5 }, undoSnapshot: {} };
+  latestData.activityLogs.unshift(log);
+  const html = renderModal({ type: 'log-detail', item: log }, latestData);
+  assert.match(html, /data-action="undo-log" data-id="log-undoable"/);
+  assert.match(html, /同任務當日遞減/);
+  assert.match(html, /-5 XP/);
 });
 
 test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {

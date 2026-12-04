@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { createActivity } from '../src/services/activityService.js';
+import { createActivity, undoActivity } from '../src/services/activityService.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -34,7 +34,43 @@ test('activity creation rejects zero and non-integer minutes without writing dat
   const initial = repo.load().activityLogs.length;
   assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 0, result: 'x' }, fixedNow(), repo), /大於 0/);
   assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 1.5, result: 'x' }, fixedNow(), repo), /大於 0/);
+  assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 601, result: 'x' }, fixedNow(), repo), /不可超過 600/);
   assert.equal(repo.load().activityLogs.length, initial);
+});
+
+test('undoing the latest practice restores XP, skill activity, analogy verification, daily progress and task completion', () => {
+  const repo = new MockRepository(new MemoryStorage(), fixedNow);
+  const before = repo.load();
+  const originalSkill = structuredClone(before.skills.find((item) => item.id === 'skill-system-analysis'));
+  const originalAnalogy = structuredClone(before.analogies.find((item) => item.id === 'analogy-firestore'));
+  const originalQuest = structuredClone(before.quests.find((item) => item.id === 'quest-login-model'));
+  const originalProgress = structuredClone(before.dailyProgress);
+  const log = createActivity({
+    questId: 'quest-login-model', durationMin: 20, result: '完成練習', markComplete: true,
+    analogyId: 'analogy-firestore', verificationType: 'explanation', verificationEvidence: '成功說明。',
+  }, fixedNow(), repo);
+  assert.ok(log.undoSnapshot);
+  undoActivity(log.id, repo);
+  const after = repo.load();
+  assert.equal(after.skills.find((item) => item.id === originalSkill.id).totalXp, originalSkill.totalXp);
+  assert.equal(after.skills.find((item) => item.id === originalSkill.id).lastActiveAt, originalSkill.lastActiveAt);
+  assert.deepEqual(after.analogies.find((item) => item.id === originalAnalogy.id), originalAnalogy);
+  assert.deepEqual(after.quests.find((item) => item.id === originalQuest.id), originalQuest);
+  assert.deepEqual(after.dailyProgress, originalProgress);
+  assert.equal(after.activityLogs[0].id, before.activityLogs[0].id);
+});
+
+test('only the latest activity can be undone and old records without snapshots stay unchanged', () => {
+  const repo = new MockRepository(new MemoryStorage(), fixedNow);
+  const first = createActivity({ questId: 'quest-js-example', durationMin: 15 }, fixedNow(), repo);
+  const second = createActivity({ questId: 'quest-js-example', durationMin: 15 }, fixedNow(), repo);
+  assert.throws(() => undoActivity(first.id, repo), /只能撤銷最新一筆/);
+  undoActivity(second.id, repo);
+  const latest = repo.load().activityLogs[0];
+  assert.equal(latest.id, first.id);
+  const oldRepo = new MockRepository(new MemoryStorage(), fixedNow);
+  const oldLatest = oldRepo.load().activityLogs[0];
+  assert.throws(() => undoActivity(oldLatest.id, oldRepo), /舊紀錄沒有完整的撤銷資料/);
 });
 
 test('daily practice can record a verification method without linking an analogy card', () => {

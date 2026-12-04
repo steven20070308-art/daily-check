@@ -2,11 +2,11 @@ import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey } from './domain/date.js';
 import { getLevel } from './domain/xpEngine.js';
 import { getUnlockedAchievements } from './domain/achievements.js';
-import { createActivity } from './services/activityService.js';
+import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { archiveAnalogy, parseAnalogyMapping, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy } from './services/firebaseAiService.js';
-import { archiveQuest, nextWeeklyDueDate, saveQuest, setQuestStatus } from './services/questService.js';
+import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
@@ -178,25 +178,6 @@ function openConfirmation(title, message, operation) {
   render();
 }
 
-function completeQuestAfterActivity(questId) {
-  const current = repository.load();
-  const quest = current.quests.find((item) => item.id === questId);
-  if (!quest) return;
-  repository.transact((state) => {
-    const item = state.quests.find((entry) => entry.id === questId);
-    if (!item) return;
-    item.completionCount = (item.completionCount || 0) + 1;
-    item.lastCompletedAt = new Date().toISOString();
-    if (item.recurrence === 'weekly') {
-      item.status = 'todo';
-      item.dueAt = nextWeeklyDueDate(item.dueAt, dateKey(new Date(), state.profile.timezone));
-    } else {
-      item.status = 'completed';
-    }
-    item.updatedAt = new Date().toISOString();
-  });
-}
-
 function handleClick(event) {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
@@ -256,6 +237,7 @@ function handleClick(event) {
   if (action === 'verify-analogy') { openActivity({ analogyId:id }); return; }
   if (action === 'archive-analogy') { openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return; }
   if (action === 'show-log') { modal = { type: 'log-detail', item: data.activityLogs.find((item) => item.id === id) }; render(); return; }
+  if (action === 'undo-log') { openConfirmation('撤銷這筆練習紀錄？','這會退回 XP，並還原技能活躍時間、類比驗證次數、每日進度與任務完成狀態。只能撤銷最新一筆紀錄。',{type:'undo-activity',id}); return; }
   if (action === 'task-scope') { filters.taskScope = actionButton.dataset.scope; render(); return; }
   if (action === 'clear-history-filters') { filters.historyFrom = ''; filters.historyTo = ''; filters.historySkill = ''; filters.historyQuest = ''; render(); return; }
   if (action === 'export-data') { downloadExport(); return; }
@@ -291,6 +273,16 @@ function runConfirmation() {
   if (operation.type === 'archive-skill') setSkillArchived(operation.id,true);
   if (operation.type === 'archive-attribute') archiveAttribute(operation.id,true);
   if (operation.type === 'archive-analogy') archiveAnalogy(operation.id);
+  if (operation.type === 'undo-activity') {
+    try {
+      undoActivity(operation.id);
+    } catch (error) {
+      modal = null;
+      render();
+      toast(error.message || '無法安全撤銷這筆紀錄。', 'error');
+      return;
+    }
+  }
   if (operation.type === 'reset-data') resetDemoData();
   if (operation.type === 'delete-demo') { deleteDemoAccount(); writeSession(false); }
   if (operation.type === 'import-data') {
@@ -308,7 +300,7 @@ function runConfirmation() {
   modal = null;
   if (!hasAppSession()) location.hash = '#/today';
   render();
-  toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : '已完成更新。');
+  toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。');
 }
 
 async function handleSubmit(event) {
@@ -386,7 +378,6 @@ async function handleSubmit(event) {
       const previousLevel = buildStats(before).playerLevel;
       const previousSkillLevels = new Map(before.skills.map((skill) => [skill.id, getSkillLevel(skill, before.profile.xpRules.levelStepXp)]));
       const log = createActivity({ ...values, markComplete:values.markComplete==='true' });
-      if (values.markComplete === 'true') completeQuestAfterActivity(values.questId);
       const after = repository.load();
       const nextLevel = buildStats(after).playerLevel;
       const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));

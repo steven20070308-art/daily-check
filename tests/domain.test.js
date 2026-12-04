@@ -124,7 +124,7 @@ test('streak counts consecutive local dates ending today or yesterday', () => {
 
 test('XP formula applies time, difficulty, first-day streak and first analogy verification bonuses', () => {
   const result = calculateXp({ quest: { baseXp: 10, difficulty: 'medium' }, durationMinutes: 30, logs: [], analogy: { verificationRewardGranted: false }, verificationType: 'explanation', preferences: { timezone: 'Asia/Taipei' }, now });
-  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, streakDays: 1 });
+  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, streakDays: 1 });
   assert.equal(result.totalXp, 24);
   assert.equal(result.localDate, '2026-12-04');
 });
@@ -134,6 +134,36 @@ test('same-day additional activity does not receive another streak or analogy re
   assert.equal(result.breakdown.streakBonus, 0);
   assert.equal(result.breakdown.analogyBonus, 0);
   assert.equal(result.totalXp, 12);
+});
+
+test('task XP requires ten minutes for base XP and falls to 50%, then 25%, on same-day repeats', () => {
+  const quest = { id: 'quest-a', baseXp: 10, difficulty: 'easy' };
+  const otherTaskToday = [{ questId: 'quest-other', localDate: '2026-12-04' }];
+  const firstShort = calculateXp({ quest, durationMinutes: 1, logs: otherTaskToday, preferences: {}, now });
+  const firstFull = calculateXp({ quest, durationMinutes: 10, logs: otherTaskToday, preferences: {}, now });
+  const prior = [{ questId: quest.id, localDate: '2026-12-04' }];
+  const second = calculateXp({ quest, durationMinutes: 10, logs: prior, preferences: {}, now });
+  const third = calculateXp({ quest, durationMinutes: 10, logs: [...prior, ...prior], preferences: {}, now });
+  const fourth = calculateXp({ quest, durationMinutes: 10, logs: [...prior, ...prior, ...prior], preferences: {}, now });
+  assert.equal(firstShort.breakdown.baseXp, 0);
+  assert.equal(firstFull.totalXp, 10);
+  assert.equal(second.totalXp, 5);
+  assert.equal(second.breakdown.repeatTaskReduction, -5);
+  assert.equal(third.totalXp, 2);
+  assert.equal(third.breakdown.repeatTaskReduction, -8);
+  assert.equal(fourth.totalXp, 2);
+});
+
+test('repeated one-minute medium sessions stop earning task XP after the repeat reduction', () => {
+  const quest = { id: 'quest-medium', baseXp: 10, difficulty: 'medium' };
+  const first = calculateXp({ quest, durationMinutes: 1, logs: [], preferences: {}, now });
+  const sameDayLogs = [{ questId: quest.id, localDate: '2026-12-04' }];
+  const second = calculateXp({ quest, durationMinutes: 1, logs: sameDayLogs, preferences: {}, now });
+  const third = calculateXp({ quest, durationMinutes: 1, logs: [...sameDayLogs, ...sameDayLogs], preferences: {}, now });
+  assert.equal(first.breakdown.baseXp, 0);
+  assert.equal(first.totalXp, 5); // 3 difficulty XP + 2 first-practice streak XP
+  assert.equal(second.totalXp, 1);
+  assert.equal(third.totalXp, 0);
 });
 
 test('recommendations prioritize decaying skills and return up to three open tasks', () => {

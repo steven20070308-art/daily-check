@@ -64,3 +64,11 @@ test('Spanish translates newly verified cards as verified, not analyzed', () => 
   assert.match(translated, /verificadas/);
   assert.doesNotMatch(translated, /analizadas/);
 });
+
+test('new XP and undo guidance is translated across every supported locale', () => {
+  for (const [language] of LANGUAGE_OPTIONS.slice(1)) {
+    const guidance = translateText('單筆練習最多 600 分鐘。未滿 10 分鐘不給任務基礎 XP；同一任務當日第 2 次起，任務 XP 依序為 50%、25%。', language);
+    assert.doesNotMatch(guidance, /undefined/);
+    assert.notEqual(guidance, '單筆練習最多 600 分鐘。未滿 10 分鐘不給任務基礎 XP；同一任務當日第 2 次起，任務 XP 依序為 50%、25%。');
+  }
+});

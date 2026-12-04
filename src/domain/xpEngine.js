@@ -10,7 +10,11 @@ export const DEFAULT_XP_RULES = Object.freeze({
   streakBonusCap: 6,
   analogyVerificationXp: 5,
   levelStepXp: 100,
+  minimumBaseXpMinutes: 10,
+  sameQuestDailyMultipliers: [1, 0.5, 0.25],
 });
+
+export const MAX_ACTIVITY_MINUTES = 600;
 
 export const DEFAULT_DECAY_RULES = Object.freeze({
   decayDays: 14,
@@ -75,6 +79,14 @@ export function calculateXp({
     rules.durationCap,
   );
   const difficultyBonus = Number(difficulty[quest.difficulty]) || 0;
+  const sameQuestCount = quest.id
+    ? logs.filter((log) => log.questId === quest.id
+      && (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate).length
+    : 0;
+  const multipliers = Array.isArray(rules.sameQuestDailyMultipliers) && rules.sameQuestDailyMultipliers.length
+    ? rules.sameQuestDailyMultipliers
+    : DEFAULT_XP_RULES.sameQuestDailyMultipliers;
+  const taskXpMultiplier = Number(multipliers[Math.min(sameQuestCount, multipliers.length - 1)]) || 0;
   const priorStreak = alreadyPracticedToday ? 0 : getDailyStreak(logs, preferences.timezone, now);
   const streakDays = alreadyPracticedToday ? 0 : priorStreak + 1;
   const streakBonus = alreadyPracticedToday
@@ -83,18 +95,26 @@ export function calculateXp({
   const analogyBonus = verificationType && analogy && !analogy.verificationRewardGranted
     ? rules.analogyVerificationXp
     : 0;
-  const baseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
+  const requestedBaseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
+  const baseXp = Number(durationMinutes) >= Math.max(1, Number(rules.minimumBaseXpMinutes) || 10)
+    ? requestedBaseXp
+    : 0;
+  const awardedTaskXp = Math.floor((baseXp + difficultyBonus) * taskXpMultiplier);
+  const awardedDifficultyBonus = difficultyBonus;
+  const repeatTaskReduction = awardedTaskXp - baseXp - awardedDifficultyBonus;
   const breakdown = {
     baseXp,
     durationBonus,
-    difficultyBonus,
+    difficultyBonus: awardedDifficultyBonus,
     streakBonus,
     analogyBonus,
+    repeatTaskReduction,
+    taskXpMultiplier,
     streakDays,
   };
   return {
     totalXp: Object.entries(breakdown)
-      .filter(([key]) => key !== 'streakDays')
+      .filter(([key]) => !['streakDays', 'taskXpMultiplier'].includes(key))
       .reduce((sum, [, value]) => sum + value, 0),
     breakdown,
     localDate,

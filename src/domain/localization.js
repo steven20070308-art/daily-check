@@ -273,6 +273,10 @@ const phrases = {
   '下一封號': ['Next title', 'Nächster Titel', '次の称号', '다음 칭호', 'Prochain titre', 'Gelar berikutnya'],
   '解鎖新封號': ['New title unlocked', 'Neuer Titel freigeschaltet', '新しい称号を獲得', '새 칭호 획득', 'Nouveau titre débloqué', 'Gelar baru terbuka'],
   '正在連線登入服務…': ['Connecting to sign-in…', 'Anmeldedienst wird verbunden…', 'ログインサービスに接続中…', '로그인 서비스 연결 중…', 'Connexion au service…', 'Menghubungkan layanan login…'],
+  '同任務當日遞減': ['Same-task daily reduction', 'Abschlag für dieselbe Tagesaufgabe', '同じタスクの当日減額', '같은 작업의 당일 감점', 'Réduction pour la même tâche le jour même', 'Pengurangan tugas yang sama pada hari itu'],
+  '撤銷這筆練習紀錄': ['Undo this practice record', 'Diesen Übungseintrag rückgängig machen', 'この練習記録を取り消す', '이 연습 기록 취소', 'Annuler cette séance', 'Batalkan catatan latihan ini'],
+  '單筆練習最多 600 分鐘。未滿 10 分鐘不給任務基礎 XP；同一任務當日第 2 次起，任務 XP 依序為 50%、25%。': ['Practice records are limited to 600 minutes. Sessions under 10 minutes earn no base task XP. For the same task on one day, task XP is 50% on the second entry and 25% from the third.', 'Pro Übungseintrag sind höchstens 600 Minuten möglich. Unter 10 Minuten gibt es keine Basis-EP. Für dieselbe Aufgabe am selben Tag gibt es beim zweiten Eintrag 50 % und ab dem dritten 25 % der Aufgaben-EP.', '1回の練習は最大600分です。10分未満ではタスク基本XPは付与されません。同じタスクを同日に行う場合、2回目は50%、3回目以降は25%のタスクXPになります。', '한 번의 연습은 최대 600분입니다. 10분 미만은 기본 작업 XP가 없습니다. 같은 날 같은 작업은 두 번째 기록에 50%, 세 번째부터 25%의 작업 XP를 받습니다.', 'Une séance est limitée à 600 minutes. Moins de 10 minutes ne rapporte aucun XP de base. Pour une même tâche le même jour, l’XP de tâche passe à 50 % à la deuxième entrée et à 25 % dès la troisième.', 'Catatan latihan dibatasi 600 menit. Sesi di bawah 10 menit tidak mendapat XP dasar tugas. Untuk tugas yang sama pada hari yang sama, XP tugas menjadi 50% pada catatan kedua dan 25% mulai catatan ketiga.'],
+  '撤銷紀錄只開放最新一筆，且資料未被後續修改時才能安全還原。': ['Only the latest record can be undone, and only while its related data has not changed.', 'Nur der neueste Eintrag kann rückgängig gemacht werden, solange die zugehörigen Daten unverändert sind.', '取り消せるのは最新の記録のみです。関連データが後から変更されていない場合に限り安全に復元できます。', '가장 최근 기록만 취소할 수 있으며 관련 데이터가 이후 변경되지 않은 경우에만 안전하게 복원됩니다.', 'Seule la dernière entrée peut être annulée, si les données associées n’ont pas changé depuis.', 'Hanya catatan terbaru yang dapat dibatalkan, dan hanya jika data terkait belum berubah.'],
 };
 
 const additionalPhrases = {
@@ -453,6 +457,10 @@ const additionalPhrases = {
   '目前封號：': { es: 'Título actual: ', 'pt-BR': 'Título atual: ' },
   '下一封號': { es: 'Próximo título', 'pt-BR': 'Próximo título' },
   '解鎖新封號': { es: 'Nuevo título desbloqueado', 'pt-BR': 'Novo título desbloqueado' },
+  '同任務當日遞減': { es: 'Reducción por la misma tarea en el día', 'pt-BR': 'Redução pela mesma tarefa no dia' },
+  '撤銷這筆練習紀錄': { es: 'Deshacer este registro de práctica', 'pt-BR': 'Desfazer este registro de prática' },
+  '單筆練習最多 600 分鐘。未滿 10 分鐘不給任務基礎 XP；同一任務當日第 2 次起，任務 XP 依序為 50%、25%。': { es: 'Cada práctica puede durar hasta 600 minutos. Las sesiones de menos de 10 minutos no dan XP base. Para la misma tarea en un día, el XP baja al 50% en el segundo registro y al 25% desde el tercero.', 'pt-BR': 'Cada prática pode durar até 600 minutos. Sessões com menos de 10 minutos não dão XP base. Para a mesma tarefa no mesmo dia, o XP cai para 50% no segundo registro e 25% a partir do terceiro.' },
+  '撤銷紀錄只開放最新一筆，且資料未被後續修改時才能安全還原。': { es: 'Solo se puede deshacer el registro más reciente si sus datos relacionados no han cambiado.', 'pt-BR': 'Só é possível desfazer o registro mais recente se os dados relacionados não tiverem mudado.' },
 };
 
 const localeIndex = Object.fromEntries(LANGUAGE_OPTIONS.map(([code], index) => [code, index - 1]));
