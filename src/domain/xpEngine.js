@@ -2,15 +2,15 @@ import { dateKey, daysSince, shiftDateKey } from './date.js';
 
 export const DEFAULT_XP_RULES = Object.freeze({
   baseXp: 10,
+  baseXpBlockMinutes: 25,
   durationStepMinutes: 15,
   durationStepXp: 2,
-  durationCap: 8,
+  durationCap: 16,
   difficultyBonus: { easy: 0, medium: 3, hard: 6 },
   streakBonusPerDay: 2,
   streakBonusCap: 6,
   analogyVerificationXp: 5,
   levelStepXp: 100,
-  minimumBaseXpMinutes: 10,
   sameQuestDailyMultipliers: [1, 0.5, 0.25],
 });
 
@@ -96,9 +96,8 @@ export function calculateXp({
     ? rules.analogyVerificationXp
     : 0;
   const requestedBaseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
-  const baseXp = Number(durationMinutes) >= Math.max(1, Number(rules.minimumBaseXpMinutes) || 10)
-    ? requestedBaseXp
-    : 0;
+  const blockMinutes = Math.max(1, Number(rules.baseXpBlockMinutes) || 25);
+  const baseXp = requestedBaseXp * Math.floor(Math.max(0, Number(durationMinutes) || 0) / blockMinutes);
   const awardedTaskXp = Math.floor((baseXp + difficultyBonus) * taskXpMultiplier);
   const awardedDifficultyBonus = difficultyBonus;
   const repeatTaskReduction = awardedTaskXp - baseXp - awardedDifficultyBonus;
@@ -110,11 +109,12 @@ export function calculateXp({
     analogyBonus,
     repeatTaskReduction,
     taskXpMultiplier,
+    sameQuestCount,
     streakDays,
   };
   return {
     totalXp: Object.entries(breakdown)
-      .filter(([key]) => !['streakDays', 'taskXpMultiplier'].includes(key))
+      .filter(([key]) => !['streakDays', 'taskXpMultiplier', 'sameQuestCount'].includes(key))
       .reduce((sum, [, value]) => sum + value, 0),
     breakdown,
     localDate,

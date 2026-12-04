@@ -71,4 +71,8 @@ test('new XP and undo guidance is translated across every supported locale', () 
     assert.doesNotMatch(guidance, /undefined/);
     assert.notEqual(guidance, '單筆練習最多 600 分鐘。未滿 10 分鐘不給任務基礎 XP；同一任務當日第 2 次起，任務 XP 依序為 50%、25%。');
   }
+  for (const [language] of LANGUAGE_OPTIONS.slice(1)) {
+    assert.notEqual(translateText('預計獲得', language), '預計獲得');
+    assert.notEqual(translateText('基礎 XP 每段分鐘', language), '基礎 XP 每段分鐘');
+  }
 });

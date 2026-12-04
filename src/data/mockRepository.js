@@ -3,6 +3,7 @@ import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
+const XP_RULES_VERSION = 2;
 const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
 const SEEDED_SKILL_XP = new Map([
   ['skill-js', 360],
@@ -25,6 +26,7 @@ function createProfile(now, identity = {}) {
     reminderEnabled: true,
     weeklyGoalDays: 0,
     xpRules: structuredClone(DEFAULT_XP_RULES),
+    xpRulesVersion: XP_RULES_VERSION,
     decayDefaults: structuredClone(DEFAULT_DECAY_RULES),
     createdAt: now.toISOString(),
   };
@@ -77,6 +79,19 @@ function removeDemoSeedContent(state) {
   ].filter(Boolean));
   state.analogies = state.analogies.filter((analogy) => !SEEDED_ANALOGY_IDS.has(analogy.id) || referencedAnalogyIds.has(analogy.id));
   return before !== JSON.stringify(state);
+}
+
+function migrateXpRules(profile) {
+  if (!profile || Number(profile.xpRulesVersion) >= XP_RULES_VERSION) return false;
+  profile.xpRules ||= structuredClone(DEFAULT_XP_RULES);
+  // The previous app default capped duration XP at 8. Raise that untouched
+  // default for existing accounts while preserving other personal settings.
+  if (Number(profile.xpRules.durationCap) === 8) profile.xpRules.durationCap = 16;
+  profile.xpRules.baseXpBlockMinutes ||= DEFAULT_XP_RULES.baseXpBlockMinutes;
+  profile.xpRules.sameQuestDailyMultipliers ||= [...DEFAULT_XP_RULES.sameQuestDailyMultipliers];
+  delete profile.xpRules.minimumBaseXpMinutes;
+  profile.xpRulesVersion = XP_RULES_VERSION;
+  return true;
 }
 
 function createSeedData(now = new Date()) {
@@ -163,6 +178,13 @@ export class MockRepository {
           state.userSeedCleanupVersion = 1;
           changed = true;
         }
+        if (migrateXpRules(state.profile)) changed = true;
+        state.activityLogs?.slice(1).forEach((log) => {
+          if (log?.undoSnapshot) {
+            delete log.undoSnapshot;
+            changed = true;
+          }
+        });
         if (changed) {
           try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* keep the cleaned account data in memory */ }
         }

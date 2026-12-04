@@ -4,8 +4,8 @@ import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.
 import { nextWeeklyDueDate } from './questService.js';
 
 const SKILL_UNDO_FIELDS = ['totalXp', 'lastActiveAt', 'activityScore', 'activityStatus'];
-const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'updatedAt'];
-const QUEST_UNDO_FIELDS = ['status', 'completionCount', 'lastCompletedAt', 'dueAt', 'updatedAt'];
+const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted'];
+const QUEST_UNDO_FIELDS = ['status', 'completionCount', 'lastCompletedAt', 'dueAt'];
 
 function snapshotFields(item, fields) {
   return Object.fromEntries(fields.map((key) => [key, {
@@ -70,6 +70,7 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
       localDate,
       createdAt: now.toISOString(),
     };
+    state.activityLogs.forEach((existingLog) => { delete existingLog.undoSnapshot; });
     state.activityLogs.unshift(log);
     skill.totalXp = (Number(skill.totalXp) || 0) + totalXp;
     skill.lastActiveAt = now.toISOString();
@@ -123,21 +124,21 @@ export function undoActivity(logId, dataRepository = repository) {
     const snapshot = log.undoSnapshot;
     if (!snapshot) throw new Error('這筆舊紀錄沒有完整的撤銷資料，為避免造成錯誤，無法安全撤銷。');
     const skill = state.skills.find((item) => item.id === log.skillId);
-    if (!skill || !matchesSnapshot(skill, snapshot.skill.after)) throw new Error('技能資料已在紀錄後變更，無法安全撤銷。');
+    if (!skill || !matchesSnapshot(skill, snapshot.skill.after)) throw new Error('這項技能的 XP 或活躍時間已在紀錄後變更。請先保留目前資料，再撤銷其他紀錄或修正相關項目。');
     const analogy = snapshot.analogy && state.analogies.find((item) => item.id === snapshot.analogy.id);
     if (snapshot.analogy && (!analogy || !matchesSnapshot(analogy, snapshot.analogy.after))) {
-      throw new Error('類比卡資料已在紀錄後變更，無法安全撤銷。');
+      throw new Error('類比卡的驗證狀態或驗證次數已在紀錄後變更；編輯標題和內容不會阻止撤銷。');
     }
     const quest = snapshot.quest && state.quests.find((item) => item.id === snapshot.quest.id);
     if (snapshot.quest && (!quest || !matchesSnapshot(quest, snapshot.quest.after))) {
-      throw new Error('任務資料已在紀錄後變更，無法安全撤銷。');
+      throw new Error('任務的完成狀態或截止日已在紀錄後變更；編輯任務標題和描述不會阻止撤銷。');
     }
     const progress = snapshot.dailyProgress;
     const currentProgress = Object.hasOwn(state.dailyProgress, progress.localDate)
       ? { exists: true, value: state.dailyProgress[progress.localDate] }
       : { exists: false, value: null };
     if (JSON.stringify(currentProgress) !== JSON.stringify(progress.after)) {
-      throw new Error('每日進度已在紀錄後變更，無法安全撤銷。');
+      throw new Error('每日進度已在紀錄後改變，可能已有其他練習紀錄，請先確認最新紀錄。');
     }
 
     restoreSnapshot(skill, snapshot.skill.before);

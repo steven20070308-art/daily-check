@@ -83,7 +83,8 @@ test('skill creation can preselect its parent attribute and archive actions expo
 test('activity form follows required-field rules and supports a custom verification method', () => {
   const html = renderModal({ type: 'activity', questId: 'quest-login-model' }, data);
   assert.match(html, /name="durationMin"[^>]*required[^>]*max="600"/);
-  assert.match(html, /同一任務當日第 2 次起/);
+  assert.match(html, /data-xp-preview/);
+  assert.match(html, /填入分鐘數後，這裡會即時顯示 XP 預估/);
   assert.match(html, /name="result"/);
   assert.doesNotMatch(html, /name="result"[^>]*required/);
   assert.match(html, /data-verification-custom hidden/);
@@ -104,6 +105,12 @@ test('latest activity details offer safe undo and show repeat-task XP reductions
   assert.match(html, /data-action="undo-log" data-id="log-undoable"/);
   assert.match(html, /同任務當日遞減/);
   assert.match(html, /-5 XP/);
+});
+
+test('settings expose the base XP time block and explain repeat-task reductions', () => {
+  const html = renderApp({ page: 'settings', data, now });
+  assert.match(html, /name="baseXpBlockMinutes"/);
+  assert.match(html, /任務基礎 XP 每滿設定分鐘累積一段/);
 });
 
 test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {

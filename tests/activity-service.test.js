@@ -16,7 +16,7 @@ test('activity creation snapshots XP, updates skill, and awards analogy XP once'
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
   const first = createActivity({ questId: 'quest-login-model', durationMin: 15, result: '整理登入流程', verificationType: 'explanation', analogyId: 'analogy-firestore', verificationEvidence: '用資料夾類比解釋文件路徑。' }, fixedNow(), repo);
   const afterFirst = repo.load();
-  assert.equal(first.xpGained, 26); // existing four-day streak advances to day five and is capped at +6
+  assert.equal(first.xpGained, 16); // 15 minutes is below one 25-minute base XP block
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').verifiedCount, 1);
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').status, 'verified');
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').firstVerifiedAt, fixedNow().toISOString());
@@ -26,6 +26,7 @@ test('activity creation snapshots XP, updates skill, and awards analogy XP once'
   assert.equal(second.xpBreakdown.analogyBonus, 0);
   assert.equal(afterSecond.analogies.find((item) => item.id === 'analogy-firestore').verifiedCount, 2);
   assert.equal(afterSecond.activityLogs.length, 6);
+  assert.equal(afterSecond.activityLogs[1].undoSnapshot, undefined);
   assert.equal(afterSecond.skills.find((item) => item.id === 'skill-system-analysis').lastActiveAt, fixedNow().toISOString());
 });
 
@@ -50,12 +51,19 @@ test('undoing the latest practice restores XP, skill activity, analogy verificat
     analogyId: 'analogy-firestore', verificationType: 'explanation', verificationEvidence: '成功說明。',
   }, fixedNow(), repo);
   assert.ok(log.undoSnapshot);
+  repo.transact((state) => {
+    state.quests.find((item) => item.id === originalQuest.id).title = '稍後修改過的任務標題';
+    state.analogies.find((item) => item.id === originalAnalogy.id).concept = '稍後修改過的類比概念';
+  });
   undoActivity(log.id, repo);
   const after = repo.load();
   assert.equal(after.skills.find((item) => item.id === originalSkill.id).totalXp, originalSkill.totalXp);
   assert.equal(after.skills.find((item) => item.id === originalSkill.id).lastActiveAt, originalSkill.lastActiveAt);
-  assert.deepEqual(after.analogies.find((item) => item.id === originalAnalogy.id), originalAnalogy);
-  assert.deepEqual(after.quests.find((item) => item.id === originalQuest.id), originalQuest);
+  assert.equal(after.analogies.find((item) => item.id === originalAnalogy.id).status, originalAnalogy.status);
+  assert.equal(after.analogies.find((item) => item.id === originalAnalogy.id).verifiedCount, originalAnalogy.verifiedCount);
+  assert.equal(after.analogies.find((item) => item.id === originalAnalogy.id).concept, '稍後修改過的類比概念');
+  assert.equal(after.quests.find((item) => item.id === originalQuest.id).status, originalQuest.status);
+  assert.equal(after.quests.find((item) => item.id === originalQuest.id).title, '稍後修改過的任務標題');
   assert.deepEqual(after.dailyProgress, originalProgress);
   assert.equal(after.activityLogs[0].id, before.activityLogs[0].id);
 });

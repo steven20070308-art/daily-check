@@ -1,5 +1,6 @@
 import { repository, DEMO_SESSION_KEY } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
+import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 
 export function updateProfile(values) {
   return repository.transact((state) => {
@@ -48,6 +49,7 @@ export function prepareUserDataImport(contents, currentState) {
   if (!isValidTimeZone(imported.profile.timezone)
     || !/^([01]\d|2[0-3]):[0-5]\d$/.test(imported.profile.reminderTime || '')
     || !rules || typeof rules !== 'object'
+    || (rules.baseXpBlockMinutes !== undefined && !Number.isFinite(Number(rules.baseXpBlockMinutes)))
     || xpFields.some((key) => !Number.isFinite(Number(rules[key])))
     || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => Number.isFinite(Number(rules.difficultyBonus[key])))
     || !decay || typeof decay !== 'object'
@@ -58,8 +60,16 @@ export function prepareUserDataImport(contents, currentState) {
   if (Number(rules.durationStepMinutes) <= 0 || Number(rules.levelStepXp) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
+  if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
+    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
+  }
   const identity = currentState?.profile || {};
   const safeData = structuredClone(imported);
+  safeData.profile.xpRules = {
+    ...DEFAULT_XP_RULES,
+    ...safeData.profile.xpRules,
+    difficultyBonus: { ...DEFAULT_XP_RULES.difficultyBonus, ...(safeData.profile.xpRules.difficultyBonus || {}) },
+  };
   safeData.profile = {
     ...safeData.profile,
     uid: identity.uid || '',

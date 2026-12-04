@@ -73,7 +73,8 @@ test('demo profile always uses the neutral tester identity, including saved lega
   })]]);
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   const profile = new MockRepository(storage, () => now).load().profile;
-  assert.deepEqual(profile, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' });
+  assert.deepEqual({ uid: profile.uid, displayName: profile.displayName, email: profile.email }, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' });
+  assert.equal(profile.xpRulesVersion, 2);
   assert.deepEqual(JSON.parse(values.get('analogy-rpg.mock-data.v1')).profile, profile);
 });
 
@@ -124,34 +125,70 @@ test('streak counts consecutive local dates ending today or yesterday', () => {
 
 test('XP formula applies time, difficulty, first-day streak and first analogy verification bonuses', () => {
   const result = calculateXp({ quest: { baseXp: 10, difficulty: 'medium' }, durationMinutes: 30, logs: [], analogy: { verificationRewardGranted: false }, verificationType: 'explanation', preferences: { timezone: 'Asia/Taipei' }, now });
-  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, streakDays: 1 });
+  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1 });
   assert.equal(result.totalXp, 24);
   assert.equal(result.localDate, '2026-12-04');
 });
 
-test('same-day additional activity does not receive another streak or analogy reward', () => {
-  const result = calculateXp({ quest: { baseXp: 10, difficulty: 'easy' }, durationMinutes: 15, logs: [{ localDate: '2026-12-04' }], analogy: { verificationRewardGranted: true }, verificationType: 'quiz', preferences: { timezone: 'Asia/Taipei' }, now });
-  assert.equal(result.breakdown.streakBonus, 0);
-  assert.equal(result.breakdown.analogyBonus, 0);
-  assert.equal(result.totalXp, 12);
+test('deep practice earns more than dividing the same time into many short distinct tasks', () => {
+  const deep = calculateXp({ quest: { id: 'deep', baseXp: 10, difficulty: 'medium' }, durationMinutes: 100, logs: [], preferences: {}, now });
+  let logs = [];
+  let splitTotal = 0;
+  for (let index = 0; index < 10; index += 1) {
+    const part = calculateXp({ quest: { id: `short-${index}`, baseXp: 10, difficulty: 'medium' }, durationMinutes: 10, logs, preferences: {}, now });
+    splitTotal += part.totalXp;
+    logs = [{ questId: `short-${index}`, localDate: part.localDate }, ...logs];
+  }
+  assert.equal(deep.breakdown.baseXp, 40);
+  assert.equal(deep.breakdown.durationBonus, 12);
+  assert.equal(splitTotal, 32);
+  assert.ok(deep.totalXp > splitTotal);
+  assert.equal(calculateXp({ quest: { id: 'long', difficulty: 'easy' }, durationMinutes: 180, preferences: {}, now }).breakdown.durationBonus, 16);
 });
 
-test('task XP requires ten minutes for base XP and falls to 50%, then 25%, on same-day repeats', () => {
+test('same-day additional activity does not receive another streak or analogy reward', () => {
+  const result = calculateXp({ quest: { baseXp: 10, difficulty: 'easy' }, durationMinutes: 30, logs: [{ localDate: '2026-12-04' }], analogy: { verificationRewardGranted: true }, verificationType: 'quiz', preferences: { timezone: 'Asia/Taipei' }, now });
+  assert.equal(result.breakdown.streakBonus, 0);
+  assert.equal(result.breakdown.analogyBonus, 0);
+  assert.equal(result.totalXp, 14);
+});
+
+test('task XP accrues per 25-minute block and falls to 50%, then 25%, on same-day repeats', () => {
   const quest = { id: 'quest-a', baseXp: 10, difficulty: 'easy' };
   const otherTaskToday = [{ questId: 'quest-other', localDate: '2026-12-04' }];
   const firstShort = calculateXp({ quest, durationMinutes: 1, logs: otherTaskToday, preferences: {}, now });
-  const firstFull = calculateXp({ quest, durationMinutes: 10, logs: otherTaskToday, preferences: {}, now });
+  const firstFull = calculateXp({ quest, durationMinutes: 25, logs: otherTaskToday, preferences: {}, now });
   const prior = [{ questId: quest.id, localDate: '2026-12-04' }];
-  const second = calculateXp({ quest, durationMinutes: 10, logs: prior, preferences: {}, now });
-  const third = calculateXp({ quest, durationMinutes: 10, logs: [...prior, ...prior], preferences: {}, now });
-  const fourth = calculateXp({ quest, durationMinutes: 10, logs: [...prior, ...prior, ...prior], preferences: {}, now });
+  const second = calculateXp({ quest, durationMinutes: 25, logs: prior, preferences: {}, now });
+  const third = calculateXp({ quest, durationMinutes: 25, logs: [...prior, ...prior], preferences: {}, now });
+  const fourth = calculateXp({ quest, durationMinutes: 25, logs: [...prior, ...prior, ...prior], preferences: {}, now });
   assert.equal(firstShort.breakdown.baseXp, 0);
-  assert.equal(firstFull.totalXp, 10);
-  assert.equal(second.totalXp, 5);
+  assert.equal(firstFull.totalXp, 12);
+  assert.equal(second.totalXp, 7);
   assert.equal(second.breakdown.repeatTaskReduction, -5);
-  assert.equal(third.totalXp, 2);
+  assert.equal(third.totalXp, 4);
   assert.equal(third.breakdown.repeatTaskReduction, -8);
-  assert.equal(fourth.totalXp, 2);
+  assert.equal(fourth.totalXp, 4);
+});
+
+test('existing accounts migrate the old default XP cap and gain the new base XP block setting', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const oldState = new MockRepository(storage, () => now).load();
+  oldState.profile.xpRules.durationCap = 8;
+  delete oldState.profile.xpRules.baseXpBlockMinutes;
+  delete oldState.profile.xpRules.sameQuestDailyMultipliers;
+  delete oldState.profile.xpRulesVersion;
+  oldState.activityLogs[0].undoSnapshot = { keep: true };
+  oldState.activityLogs[1].undoSnapshot = { remove: true };
+  values.set('analogy-rpg.mock-data.v1', JSON.stringify(oldState));
+  const migrated = new MockRepository(storage, () => now).load();
+  assert.equal(migrated.profile.xpRules.durationCap, 16);
+  assert.equal(migrated.profile.xpRules.baseXpBlockMinutes, 25);
+  assert.deepEqual(migrated.profile.xpRules.sameQuestDailyMultipliers, [1, 0.5, 0.25]);
+  assert.equal(migrated.profile.xpRulesVersion, 2);
+  assert.deepEqual(migrated.activityLogs[0].undoSnapshot, { keep: true });
+  assert.equal(migrated.activityLogs[1].undoSnapshot, undefined);
 });
 
 test('repeated one-minute medium sessions stop earning task XP after the repeat reduction', () => {

@@ -1,6 +1,6 @@
 import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey } from './domain/date.js';
-import { getLevel } from './domain/xpEngine.js';
+import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
@@ -85,6 +85,7 @@ function render() {
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
+  updateActivityXpPreview();
 }
 
 function handleAuthUser(user) {
@@ -153,6 +154,42 @@ function toast(message, tone = 'success') {
   region.innerHTML = `<div class="toast toast-${tone}">${escapeHtml(message)}</div>`;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
+}
+
+function updateActivityXpPreview() {
+  const form = app.querySelector('form[data-form="activity"]');
+  const preview = form?.querySelector('[data-xp-preview]');
+  if (!form || !preview) return;
+  const durationMinutes = Number(form.elements.durationMin?.value);
+  const quest = repository.load().quests.find((item) => item.id === form.elements.questId?.value);
+  if (!quest || !Number.isInteger(durationMinutes) || durationMinutes <= 0) {
+    preview.innerHTML = `<span>${escapeHtml(translateText('填入分鐘數後，這裡會即時顯示 XP 預估。', uiPreferences.language))}</span>`;
+    return;
+  }
+  const data = repository.load();
+  const analogy = data.analogies.find((item) => item.id === form.elements.analogyId?.value);
+  let verificationType = form.elements.verificationType?.value || '';
+  if (verificationType === 'other') verificationType = form.elements.verificationTypeOther?.value?.trim() || '';
+  const result = calculateXp({ quest, durationMinutes, logs: data.activityLogs, analogy, verificationType, preferences: data.profile, now: new Date() });
+  const { breakdown } = result;
+  const rows = [
+    ['任務基礎 XP', breakdown.baseXp],
+    ['時長加成', breakdown.durationBonus],
+    ['難度加成', breakdown.difficultyBonus],
+    ['同任務當日遞減', breakdown.repeatTaskReduction],
+    ['連續練習加成', breakdown.streakBonus],
+    ['首次類比驗證', breakdown.analogyBonus],
+  ].filter(([, value]) => Number(value || 0) !== 0)
+    .map(([label, value]) => `<span>${escapeHtml(translateText(label, uiPreferences.language))} ${Number(value) > 0 ? '+' : ''}${Number(value)} XP</span>`)
+    .join('');
+  const repeatNote = breakdown.sameQuestCount > 0
+    ? `<span class="xp-preview-repeat">${escapeHtml(translateText('同任務當日', uiPreferences.language))} #${breakdown.sameQuestCount + 1} · ×${Math.round(breakdown.taskXpMultiplier * 100)}%</span>`
+    : '';
+  const blockMinutes = Math.max(1, Number(data.profile.xpRules?.baseXpBlockMinutes) || 25);
+  const baseBlockNote = durationMinutes < blockMinutes
+    ? `<span>${escapeHtml(translateText('任務基礎 XP 尚未達到一段', uiPreferences.language))}（${blockMinutes} 分鐘）</span>`
+    : '';
+  preview.innerHTML = `<strong>${escapeHtml(translateText('預計獲得', uiPreferences.language))} +${result.totalXp} XP</strong>${repeatNote}${baseBlockNote}<div class="xp-preview-breakdown">${rows}</div>`;
 }
 
 function findItem(collection, id) {
@@ -402,7 +439,7 @@ async function handleSubmit(event) {
         timezone:values.timezone,
         reminderTime:values.reminderTime,
         reminderEnabled:form.elements.reminderEnabled.checked,
-        xpRules:{ baseXp:Number(values.baseXp),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
+        xpRules:{ baseXp:Number(values.baseXp),baseXpBlockMinutes:Number(values.baseXpBlockMinutes),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
         decayDefaults:{decayDays:Number(values.decayDays),warningDays:Number(values.warningDays),dailyLoss:Number(values.dailyLoss),floor:Number(values.floor)},
       });
       render(); toast(nextLevelStepXp !== current.levelStepXp
@@ -510,6 +547,12 @@ app.addEventListener('click',handleClick);
 app.addEventListener('submit',handleSubmit);
 app.addEventListener('input',handleInput);
 app.addEventListener('change',handleChange);
+app.addEventListener('input',(event)=>{
+  if(event.target.closest('form[data-form="activity"]')&&['durationMin','verificationTypeOther'].includes(event.target.name)) updateActivityXpPreview();
+});
+app.addEventListener('change',(event)=>{
+  if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
+});
 window.addEventListener('hashchange',()=>{mobileNavOpen=false;modal=null;render();});
 document.addEventListener('click',(event)=>{
   if(!event.target.closest('.global-search')){
