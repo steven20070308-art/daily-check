@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalogyDraft, validateAnalogyInput } from '../src/domain/analogyDraft.js';
+import { parseStructuredJson } from '../src/domain/structuredJson.js';
 
 const generated = {
   summary: '奈許均衡是每位參與者在其他人策略固定時，都沒有單方面改變策略來改善自身結果的狀態。',
@@ -43,4 +44,14 @@ test('AI input validation rejects missing and oversized user input', () => {
 test('AI output validation rejects weak mappings or incomplete teaching drafts', () => {
   assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, mapping: [] } }), /對照不足/);
   assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, memoryHook: '' } }), /草稿不完整/);
+});
+
+test('structured Gemini responses accept JSON fences and surrounding prose', () => {
+  assert.deepEqual(parseStructuredJson('```json\n{"summary":"核心定義"}\n```'), { summary: '核心定義' });
+  assert.deepEqual(parseStructuredJson('結果如下：\n{"summary":"核心定義","text":"含有 } 字元"}\n完成'), { summary: '核心定義', text: '含有 } 字元' });
+});
+
+test('structured Gemini responses reject incomplete or non-object JSON clearly', () => {
+  assert.throws(() => parseStructuredJson('{"summary":"截斷'), /不是完整 JSON/);
+  assert.throws(() => parseStructuredJson('["not", "an object"]'), /格式不正確/);
 });

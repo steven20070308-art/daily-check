@@ -1,4 +1,5 @@
 import { createAnalogyDraft, validateAnalogyInput } from '../domain/analogyDraft.js';
+import { parseStructuredJson } from '../domain/structuredJson.js';
 
 const FIREBASE_SDK_VERSION = '13.4.0';
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -97,12 +98,6 @@ export async function generateAiAnalogy(input) {
   const cleanInput = validateAnalogyInput(input || {});
   const model = await getModel();
   const result = await model.generateContent(buildTeachingPrompt(cleanInput));
-  const text = result.response.text();
-  let generated;
-  try {
-    generated = JSON.parse(text);
-  } catch {
-    throw new Error('Gemini 回傳的格式無法讀取，請再試一次。');
-  }
+  const generated = parseStructuredJson(result.response.text());
   return createAnalogyDraft({ ...cleanInput, generated });
 }
