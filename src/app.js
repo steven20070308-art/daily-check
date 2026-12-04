@@ -409,9 +409,15 @@ function handleChange(event) {
     const isCustom=target.value==='other';
     if(customField) customField.hidden=!isCustom;
     if(customInput) { customInput.disabled=!isCustom; setFieldRequired(customInput,isCustom); if(!isCustom) customInput.value=''; }
+    return;
+  }
+  if(target.name==='analogyId') {
+    const form=target.closest('form');
     const isVerifying=Boolean(target.value);
+    const verificationType=form?.querySelector('[name="verificationType"]');
     const analogyInput=form?.querySelector('[name="analogyId"]');
     const evidenceInput=form?.querySelector('[name="verificationEvidence"]');
+    setFieldRequired(verificationType,isVerifying);
     setFieldRequired(analogyInput,isVerifying);
     setFieldRequired(evidenceInput,isVerifying);
     return;

@@ -36,15 +36,19 @@ test('activity creation rejects zero and non-integer minutes without writing dat
   assert.equal(repo.load().activityLogs.length, initial);
 });
 
-test('verification cannot be saved without an analogy card', () => {
+test('daily practice can record a verification method without linking an analogy card', () => {
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
-  assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 15, result: 'x', verificationType: 'quiz' }, fixedNow(), repo), /需要選擇一張類比卡/);
+  const log = createActivity({ questId: 'quest-login-model', durationMin: 15, result: 'x', verificationType: 'implementation' }, fixedNow(), repo);
+  assert.equal(log.verificationType, 'implementation');
+  assert.equal(log.analogyId, '');
+  assert.equal(log.xpBreakdown.analogyBonus, 0);
 });
 
-test('result is optional while verification evidence is required when verification is selected', () => {
+test('linking an analogy requires a verification method and evidence, but ordinary results remain optional', () => {
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
   const log = createActivity({ questId: 'quest-login-model', durationMin: 15 }, fixedNow(), repo);
   assert.equal(log.result, '');
+  assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 15, analogyId: 'analogy-firestore' }, fixedNow(), repo), /選擇驗證方式/);
   assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 15, verificationType: 'quiz', analogyId: 'analogy-firestore' }, fixedNow(), repo), /需要填寫證據摘要/);
 });
 

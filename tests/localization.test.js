@@ -24,6 +24,10 @@ test('appearance preferences normalize, persist, and recover from invalid stored
 test('interface phrases and formatted dates use the selected locale', () => {
   assert.equal(translateText('深色模式', 'en'), 'Dark mode');
   assert.equal(translateText('介面語言', 'ja'), '表示言語');
+  assert.equal(translateText('驗證方式（選填）', 'en'), 'Verification method (optional)');
+  for (const [language] of LANGUAGE_OPTIONS.slice(1)) {
+    assert.doesNotMatch(translateText('日常任務不必選；只有這次練習要用類比卡學習或驗證知識時才選。選擇後需填寫驗證證據。', language), /undefined/);
+  }
   const date = new Date('2026-12-04T12:00:00Z');
   assert.equal(formatDate(date, 'UTC', { weekday: undefined, month: 'long', day: 'numeric' }, 'en'), 'December 4');
 });

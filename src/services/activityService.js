@@ -9,8 +9,8 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
   const verificationType = String(values.verificationType || '').trim();
   const verificationEvidence = String(values.verificationEvidence || '').trim();
   if (verificationType === 'other') throw new Error('請填寫自訂驗證方式。');
-  if (verificationType && !values.analogyId) throw new Error('類比驗證需要選擇一張類比卡。');
-  if (verificationType && !verificationEvidence) throw new Error('類比驗證需要填寫證據摘要。');
+  if (values.analogyId && !verificationType) throw new Error('使用類比卡時請選擇驗證方式。');
+  if (values.analogyId && !verificationEvidence) throw new Error('類比驗證需要填寫證據摘要。');
   return dataRepository.transact((state) => {
     const quest = state.quests.find((item) => item.id === values.questId);
     if (!quest) throw new Error('找不到這項任務。');

@@ -88,6 +88,11 @@ test('activity form follows required-field rules and supports a custom verificat
   assert.match(html, /data-verification-custom hidden/);
   assert.match(html, /name="verificationTypeOther"[^>]*disabled/);
   assert.match(html, /name="verificationEvidence"/);
+  assert.match(html, /驗證方式（選填）/);
+  assert.match(html, /關聯類比卡（選填）/);
+  assert.match(html, /日常任務不必選/);
+  assert.doesNotMatch(html, /name="analogyId" required/);
+  assert.doesNotMatch(html, /name="verificationEvidence"[^>]*required/);
 });
 
 test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {
