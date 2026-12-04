@@ -1,1 +1,13 @@
-{}
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "類比 RPG",
+        "authorizedRedirectUris": [
+          "https://daily-check-rpg-20261204.firebaseapp.com/__/auth/handler",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

@@ -57,11 +57,22 @@ export class MockRepository {
     this.storage = storage;
     this.now = now;
     this.memory = null;
+    this.storageKey = STORAGE_KEY;
+  }
+
+  setNamespace(namespace = 'demo') {
+    const nextKey = namespace && namespace !== 'demo'
+      ? `${STORAGE_KEY}.user.${encodeURIComponent(namespace)}`
+      : STORAGE_KEY;
+    if (nextKey !== this.storageKey) {
+      this.storageKey = nextKey;
+      this.memory = null;
+    }
   }
 
   load() {
     try {
-      const saved = this.storage?.getItem(STORAGE_KEY);
+      const saved = this.storage?.getItem(this.storageKey);
       if (saved) return JSON.parse(saved);
     } catch {
       // The in-memory adapter keeps the prototype usable when storage is blocked.
@@ -72,7 +83,7 @@ export class MockRepository {
 
   save(state) {
     this.memory = structuredClone(state);
-    try { this.storage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* memory fallback */ }
+    try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* memory fallback */ }
     return this.load();
   }
 
@@ -84,13 +95,13 @@ export class MockRepository {
   }
 
   reset() {
-    try { this.storage?.removeItem(STORAGE_KEY); } catch { /* memory fallback */ }
+    try { this.storage?.removeItem(this.storageKey); } catch { /* memory fallback */ }
     this.memory = createSeedData(this.now());
     return this.load();
   }
 
   clear() {
-    try { this.storage?.removeItem(STORAGE_KEY); } catch { /* memory fallback */ }
+    try { this.storage?.removeItem(this.storageKey); } catch { /* memory fallback */ }
     this.memory = null;
   }
 }

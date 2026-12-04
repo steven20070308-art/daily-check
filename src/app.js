@@ -10,6 +10,7 @@ import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArch
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { translateRenderedApp } from './domain/localization.js';
+import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', searchQuery: '', showArchivedSkills: false };
@@ -18,9 +19,17 @@ let mobileNavOpen = false;
 let dismissedReminderDate = '';
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
+let firebaseUser = null;
+let authReady = false;
+let googleAuthBusy = false;
+let loginError = '';
 
-function readSession() {
+function readDemoSession() {
   try { return localStorage.getItem(DEMO_SESSION_KEY) === 'true'; } catch { return false; }
+}
+
+function hasAppSession() {
+  return Boolean(firebaseUser) || readDemoSession();
 }
 
 function writeSession(active) {
@@ -49,17 +58,81 @@ function render() {
   uiPreferences = readUiPreferences();
   document.documentElement.dataset.theme = uiPreferences.theme;
   document.documentElement.lang = uiPreferences.language;
-  if (!readSession()) {
-    app.innerHTML = renderLogin();
+  if (!authReady) {
+    app.innerHTML = '<div class="boot-screen"><span class="boot-mark">✦</span><p>正在連線登入服務…</p></div>';
+    return;
+  }
+  if (!hasAppSession()) {
+    app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError });
     translateRenderedApp(app, uiPreferences.language);
     return;
   }
   const data = repository.load();
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now), uiPreferences });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now), uiPreferences, isGoogleUser: Boolean(firebaseUser) });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
+}
+
+function handleAuthUser(user) {
+  firebaseUser = user;
+  repository.setNamespace(user?.uid || 'demo');
+  if (user) {
+    writeSession(false);
+    repository.transact((state) => {
+      state.profile.uid = user.uid;
+      state.profile.displayName = user.displayName || user.email || 'Google 學習者';
+      state.profile.email = user.email || '';
+      state.profile.photoURL = user.photoURL || '';
+    });
+    loginError = '';
+  }
+  authReady = true;
+  render();
+}
+
+function authErrorMessage(error) {
+  const messages = {
+    'auth/popup-closed-by-user': '你已關閉 Google 登入視窗，尚未登入。',
+    'auth/popup-blocked': '瀏覽器封鎖了登入視窗，請允許此網站開啟彈出視窗後重試。',
+    'auth/unauthorized-domain': '此網站網域尚未加入 Firebase Authentication 授權網域，請將 steven20070308-art.github.io 加入 Firebase Console。',
+    'auth/operation-not-allowed': 'Firebase 專案尚未啟用 Google 登入，請在 Authentication 的登入方式中啟用 Google。',
+    'auth/configuration-not-found': 'Firebase Authentication 尚未在此專案初始化，請先完成 Firebase 專案登入設定。',
+    'auth/network-request-failed': '目前無法連線至 Firebase，請檢查網路後重試。',
+  };
+  return messages[error?.code] || error?.message || 'Google 登入失敗，請稍後再試。';
+}
+
+async function startGoogleLogin() {
+  googleAuthBusy = true;
+  loginError = '';
+  render();
+  try {
+    await signInWithGoogle();
+    writeSession(false);
+  } catch (error) {
+    loginError = authErrorMessage(error);
+  } finally {
+    googleAuthBusy = false;
+    render();
+  }
+}
+
+async function logOut() {
+  modal = null;
+  location.hash = '#/today';
+  if (firebaseUser) {
+    try {
+      await signOutGoogle();
+    } catch (error) {
+      toast(authErrorMessage(error), 'error');
+    }
+    return;
+  }
+  writeSession(false);
+  repository.setNamespace('demo');
+  render();
 }
 
 function toast(message, tone = 'success') {
@@ -112,13 +185,16 @@ function handleClick(event) {
   const data = repository.load();
 
   if (action === 'demo-login') {
+    repository.setNamespace('demo');
     writeSession(true);
+    loginError = '';
     if (!location.hash) location.hash = '#/today';
     render();
     return;
   }
+  if (action === 'google-login') { void startGoogleLogin(); return; }
   if (action === 'logout') {
-    writeSession(false); modal = null; location.hash = '#/today'; render(); return;
+    void logOut(); return;
   }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) { modal = null; render(); return; }
   if (action === 'toggle-nav') { mobileNavOpen = !mobileNavOpen; render(); return; }
@@ -186,7 +262,7 @@ function runConfirmation() {
   if (operation.type === 'reset-data') resetDemoData();
   if (operation.type === 'delete-demo') { deleteDemoAccount(); writeSession(false); }
   modal = null;
-  if (!readSession()) location.hash = '#/today';
+  if (!hasAppSession()) location.hash = '#/today';
   render();
   toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : '已完成更新。');
 }
@@ -353,4 +429,16 @@ document.addEventListener('click',(event)=>{
 });
 
 if (!location.hash) location.hash = '#/today';
+repository.setNamespace('demo');
 render();
+observeGoogleAuth(handleAuthUser, (error) => {
+  loginError = authErrorMessage(error);
+  authReady = true;
+  repository.setNamespace('demo');
+  render();
+}).catch((error) => {
+  loginError = authErrorMessage(error);
+  authReady = true;
+  repository.setNamespace('demo');
+  render();
+});

@@ -15,7 +15,11 @@ const data = new MockRepository(new MemoryStorage(), () => new Date('2026-12-04T
 const now = new Date('2026-12-04T05:00:00.000Z');
 
 test('signed-out view and all six application routes render complete shells', () => {
-  assert.match(renderLogin(), /使用 Google 登入（模擬）/);
+  const login = renderLogin();
+  assert.match(login, /data-action="google-login"/);
+  assert.match(login, /data-action="demo-login"/);
+  assert.match(login, /使用流程/);
+  assert.match(login, /比較相似處與差異/);
   const expected = {
     today: '今天值得做什麼',
     skills: '技能樹',
@@ -30,6 +34,9 @@ test('signed-out view and all six application routes render complete shells', ()
     assert.match(html, /class="sidebar"/);
     assert.doesNotMatch(html, /undefined/);
   }
+  const googleApp = renderApp({ page: 'today', data, now, isGoogleUser: true });
+  assert.match(googleApp, /登出 Google 帳號/);
+  assert.match(renderApp({ page: 'settings', data, now, isGoogleUser: true }), /尚未同步到 Firestore/);
 });
 
 test('modal views cover task, skill, attribute, AI, analogy, activity and record details', () => {

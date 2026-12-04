@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { dateKey, dayDifference, shiftDateKey } from '../src/domain/date.js';
 import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src/domain/xpEngine.js';
 import { getRecommendations } from '../src/services/questService.js';
+import { MockRepository } from '../src/data/mockRepository.js';
 
 const now = new Date('2026-12-04T05:00:00.000Z');
 
@@ -10,6 +11,22 @@ test('Taipei date keys and day arithmetic stay calendar based', () => {
   assert.equal(dateKey(now, 'Asia/Taipei'), '2026-12-04');
   assert.equal(shiftDateKey('2026-12-01', 3), '2026-12-04');
   assert.equal(dayDifference('2026-11-30', '2026-12-04'), 4);
+});
+
+test('Google user namespaces keep local learning data separate from demo data and other users', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const repo = new MockRepository(storage, () => now);
+  repo.setNamespace('demo');
+  repo.transact((state) => { state.profile.displayName = 'Demo learner'; });
+  repo.setNamespace('google-user-a');
+  repo.transact((state) => { state.profile.displayName = 'Google learner A'; });
+  repo.setNamespace('google-user-b');
+  assert.notEqual(repo.load().profile.displayName, 'Google learner A');
+  repo.setNamespace('demo');
+  assert.equal(repo.load().profile.displayName, 'Demo learner');
+  repo.setNamespace('google-user-a');
+  assert.equal(repo.load().profile.displayName, 'Google learner A');
 });
 
 test('level thresholds preserve XP and use the configured triangular curve', () => {
