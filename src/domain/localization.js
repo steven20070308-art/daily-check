@@ -235,6 +235,11 @@ const phrases = {
   '切換語言或深色模式，變更會立即保存在此瀏覽器。': ['Change the language or dark mode; changes are saved in this browser immediately.', 'Ändern Sie Sprache oder Dunkelmodus; die Änderung wird sofort im Browser gespeichert.', '言語やダークモードを切り替えると、このブラウザーにすぐ保存されます。', '언어나 다크 모드를 변경하면 이 브라우저에 즉시 저장됩니다.', 'Changez la langue ou le mode sombre ; le réglage est aussitôt enregistré dans ce navigateur.', 'Ubah bahasa atau mode gelap; perubahan langsung disimpan di browser ini.'],
   '設定時區與每日提醒時間，再按「儲存設定」。': ['Set your time zone and daily reminder time, then select “Save settings”.', 'Legen Sie Zeitzone und tägliche Erinnerungszeit fest und wählen Sie „Einstellungen speichern“.', 'タイムゾーンと毎日のリマインダー時刻を設定し、「設定を保存」を選びます。', '시간대와 매일 알림 시간을 설정한 뒤 ‘설정 저장’을 선택하세요.', 'Réglez le fuseau horaire et le rappel quotidien, puis choisissez « Enregistrer ».', 'Atur zona waktu dan waktu pengingat harian, lalu pilih “Simpan pengaturan”.'],
   '查看 XP 與活躍度規則；示範資料可匯出、重設或清除。': ['Review XP and activity rules. Demo data can be exported, reset, or cleared.', 'Prüfen Sie XP- und Aktivitätsregeln. Demodaten lassen sich exportieren, zurücksetzen oder löschen.', 'XPと活性度のルールを確認します。デモデータは書き出し、リセット、削除できます。', 'XP 및 활동도 규칙을 확인하세요. 데모 데이터는 내보내기, 초기화 또는 삭제할 수 있습니다.', 'Consultez les règles d’XP et d’activité. Les données démo peuvent être exportées, réinitialisées ou supprimées.', 'Tinjau aturan XP dan aktivitas. Data demo dapat diekspor, diatur ulang, atau dihapus.'],
+  '玩家等級': ['Player level', 'Spielerstufe', 'プレイヤーレベル', '플레이어 레벨', 'Niveau du joueur', 'Level pemain'],
+  '距離下一級': ['to next level', 'bis zum nächsten Level', '次のレベルまで', '다음 레벨까지', 'avant le niveau suivant', 'menuju level berikutnya'],
+  '本級進度': ['Current level progress', 'Fortschritt der aktuellen Stufe', '現在のレベル進捗', '현재 레벨 진행도', 'Progression du niveau actuel', 'Progres level saat ini'],
+  '玩家等級進度': ['Player level progress', 'Fortschritt der Spielerstufe', 'プレイヤーレベルの進捗', '플레이어 레벨 진행도', 'Progression du niveau du joueur', 'Progres level pemain'],
+  '玩家升級': ['Player leveled up!', 'Spielerlevel gestiegen!', 'プレイヤーレベルアップ！', '플레이어 레벨 업!', 'Niveau du joueur augmenté !', 'Level pemain naik!'],
   '正在連線登入服務…': ['Connecting to sign-in…', 'Anmeldedienst wird verbunden…', 'ログインサービスに接続中…', '로그인 서비스 연결 중…', 'Connexion au service…', 'Menghubungkan layanan login…'],
 };
 
@@ -378,6 +383,11 @@ const additionalPhrases = {
   '登出示範帳號': { es: 'Salir de la cuenta de demostración', 'pt-BR': 'Sair da conta de demonstração' },
   '類比 RPG · 個人成長工作台': { es: 'RPG de analogías · Espacio de crecimiento', 'pt-BR': 'RPG de analogias · Espaço de crescimento' },
   '所有 XP 與活躍度規則皆可查看': { es: 'Todas las reglas de XP y actividad están disponibles', 'pt-BR': 'Todas as regras de XP e atividade estão disponíveis' },
+  '玩家等級': { es: 'Nivel del jugador', 'pt-BR': 'Nível do jogador' },
+  '距離下一級': { es: 'para el siguiente nivel', 'pt-BR': 'para o próximo nível' },
+  '本級進度': { es: 'Progreso del nivel actual', 'pt-BR': 'Progresso do nível atual' },
+  '玩家等級進度': { es: 'Progreso del nivel del jugador', 'pt-BR': 'Progresso do nível do jogador' },
+  '玩家升級': { es: '¡Subiste de nivel!', 'pt-BR': 'Você subiu de nível!' },
 };
 
 const localeIndex = Object.fromEntries(LANGUAGE_OPTIONS.map(([code], index) => [code, index - 1]));

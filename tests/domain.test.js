@@ -4,6 +4,7 @@ import { dateKey, dayDifference, shiftDateKey } from '../src/domain/date.js';
 import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src/domain/xpEngine.js';
 import { getRecommendations } from '../src/services/questService.js';
 import { MockRepository } from '../src/data/mockRepository.js';
+import { buildStats } from '../src/services/statsService.js';
 
 const now = new Date('2026-12-04T05:00:00.000Z');
 
@@ -46,6 +47,26 @@ test('level thresholds preserve XP and use the configured triangular curve', () 
   assert.equal(getLevel(100), 2);
   assert.equal(getLevel(299), 2);
   assert.equal(getLevel(300), 3);
+});
+
+test('player level and progress use all lifetime skill XP, including archived skills', () => {
+  const skills = [
+    { totalXp: 90, archived: false },
+    { totalXp: 30, archived: true },
+  ];
+  const fixture = {
+    profile: { timezone: 'Asia/Taipei', xpRules: { levelStepXp: 100 }, decayDefaults: {} },
+    skills,
+    analogies: [],
+    activityLogs: [],
+  };
+  const stats = buildStats(fixture, now);
+  assert.equal(stats.totalXp, 120);
+  assert.equal(stats.playerLevel, 2);
+  assert.equal(stats.currentLevelXp, 100);
+  assert.equal(stats.nextLevelXp, 300);
+  assert.equal(stats.xpToNextLevel, 180);
+  assert.equal(stats.playerLevelProgress, 10);
 });
 
 test('activity warning begins 3 days before decay and activity score respects its floor', () => {

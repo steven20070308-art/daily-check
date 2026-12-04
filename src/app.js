@@ -2,6 +2,7 @@ import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
 import { getActivityStatus } from './domain/xpEngine.js';
 import { createActivity } from './services/activityService.js';
+import { buildStats } from './services/statsService.js';
 import { archiveAnalogy, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy } from './services/firebaseAiService.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
@@ -9,7 +10,7 @@ import { deleteDemoAccount, exportUserData, resetDemoData, updateProfile } from 
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
-import { translateRenderedApp } from './domain/localization.js';
+import { translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
 
 const app = document.querySelector('#app');
@@ -326,9 +327,14 @@ async function handleSubmit(event) {
     if (formType === 'activity') {
       if (values.verificationType === 'other') values.verificationType = String(values.verificationTypeOther || '').trim();
       delete values.verificationTypeOther;
+      const previousLevel = buildStats(repository.load()).playerLevel;
       const log = createActivity({ ...values, markComplete:values.markComplete==='true' });
       if (values.markComplete === 'true') completeQuestAfterActivity(values.questId);
-      modal = null; render(); toast(`練習已記錄，獲得 ${log.xpGained} XP。`); return;
+      const nextLevel = buildStats(repository.load()).playerLevel;
+      modal = null; render();
+      if (nextLevel > previousLevel) toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP`);
+      else toast(`練習已記錄，獲得 ${log.xpGained} XP。`);
+      return;
     }
     if (formType === 'settings') {
       const current=repository.load().profile.xpRules;

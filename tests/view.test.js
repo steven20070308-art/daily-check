@@ -40,6 +40,8 @@ test('signed-out view and all six application routes render complete shells', ()
   const googleApp = renderApp({ page: 'today', data, now, isGoogleUser: true });
   assert.match(googleApp, /登出 Google 帳號/);
   assert.doesNotMatch(googleApp, /class="demo-guide"/);
+  assert.match(googleApp, /class="player-level-card"/);
+  assert.match(googleApp, /role="progressbar"/);
   assert.match(renderApp({ page: 'settings', data, now, isGoogleUser: true }), /尚未同步到 Firestore/);
 });
 
