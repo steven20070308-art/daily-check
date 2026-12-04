@@ -1,0 +1,283 @@
+import { icon } from './icons.js';
+import { dateKey, formatDate, shiftDateKey } from '../domain/date.js';
+import { getActivityStatus, getLevel, levelThreshold } from '../domain/xpEngine.js';
+import { buildStats } from '../services/statsService.js';
+import { getRecommendations } from '../services/questService.js';
+
+export function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+
+const pageMeta = {
+  today: ['今日儀表板', '讓每天的下一步清楚、簡單。'],
+  skills: ['技能樹', '把持續練習的能力，整理成看得見的成長。'],
+  analogies: ['類比卡庫', '用熟悉的情境建立理解，也記下比喻的邊界。'],
+  tasks: ['任務', '安排一段今天真的做得到的練習。'],
+  history: ['紀錄與覆盤', '回顧練習、XP 與技能活躍趨勢。'],
+  settings: ['設定', '調整提醒、計分與個人偏好。'],
+};
+const navItems = [
+  ['today', '今日儀表板', 'today'],
+  ['skills', '技能樹', 'skills'],
+  ['analogies', '類比卡庫', 'analogy'],
+  ['tasks', '任務', 'tasks'],
+  ['history', '紀錄與覆盤', 'history'],
+];
+
+const statusLabels = { draft: '草稿', organized: '已整理', verified: '已驗證', archived: '已封存' };
+const activityLabels = { active: '活躍', warning: '預警', decaying: '衰減中' };
+const difficultyLabels = { easy: '簡單', medium: '中等', hard: '困難' };
+const questStatusLabels = { todo: '待辦', in_progress: '進行中', completed: '已完成', archived: '已封存' };
+
+const field = (label, name, value = '', options = {}) => {
+  const { type = 'text', required = false, placeholder = '', min, max, step, help = '', disabled = false } = options;
+  const attrs = [type === 'textarea' ? '' : `type="${type}"`, `name="${escapeHtml(name)}"`, required ? 'required' : '', min !== undefined ? `min="${min}"` : '', max !== undefined ? `max="${max}"` : '', step !== undefined ? `step="${step}"` : '', placeholder ? `placeholder="${escapeHtml(placeholder)}"` : '', disabled ? 'disabled' : ''].filter(Boolean).join(' ');
+  const control = type === 'textarea'
+    ? `<textarea name="${escapeHtml(name)}" ${required ? 'required' : ''} placeholder="${escapeHtml(placeholder)}" ${disabled ? 'disabled' : ''}>${escapeHtml(value)}</textarea>`
+    : `<input ${attrs} value="${escapeHtml(value)}" />`;
+  return `<label class="field"><span>${escapeHtml(label)}${required ? '<b class="required-mark">*</b>' : ''}</span>${control}${help ? `<small>${escapeHtml(help)}</small>` : ''}</label>`;
+};
+
+function selectField(label, name, value, options, { required = false, help = '' } = {}) {
+  return `<label class="field"><span>${escapeHtml(label)}${required ? '<b class="required-mark">*</b>' : ''}</span><select name="${escapeHtml(name)}" ${required ? 'required' : ''}>${options.map(([v, title]) => `<option value="${escapeHtml(v)}" ${v === value ? 'selected' : ''}>${escapeHtml(title)}</option>`).join('')}</select>${help ? `<small>${escapeHtml(help)}</small>` : ''}</label>`;
+}
+
+function badge(label, tone = 'neutral') {
+  return `<span class="badge badge-${tone}">${escapeHtml(label)}</span>`;
+}
+
+function button(action, label, { kind = 'secondary', iconName = '', id = '', extra = '', disabled = false } = {}) {
+  return `<button class="button button-${kind}" type="button" data-action="${escapeHtml(action)}" ${id ? `data-id="${escapeHtml(id)}"` : ''} ${extra} ${disabled ? 'disabled' : ''}>${iconName ? icon(iconName, 17) : ''}<span>${escapeHtml(label)}</span></button>`;
+}
+
+function pageHeader(title, description, actions = '') {
+  return `<div class="page-heading"><div><p class="eyebrow">PERSONAL LEARNING RPG</p><h1>${escapeHtml(title)}</h1><p class="page-description">${escapeHtml(description)}</p></div><div class="page-heading-actions">${actions}</div></div>`;
+}
+
+function skillProgress(skill, data, now) {
+  const activity = getActivityStatus(skill, data.profile, now);
+  const level = getLevel(skill.totalXp, data.profile.xpRules.levelStepXp);
+  const currentLevelXp = levelThreshold(level, data.profile.xpRules.levelStepXp);
+  const nextLevelXp = levelThreshold(level + 1, data.profile.xpRules.levelStepXp);
+  const progress = Math.max(0, Math.min(100, ((skill.totalXp - currentLevelXp) / Math.max(1, nextLevelXp - currentLevelXp)) * 100));
+  return { activity, level, progress, nextLevelXp };
+}
+
+function activityTone(status) {
+  return status === 'decaying' ? 'warning' : status === 'warning' ? 'caution' : 'success';
+}
+
+function renderSkillMini(skill, data, now, { clickable = false } = {}) {
+  const { activity, level } = skillProgress(skill, data, now);
+  const last = activity.inactiveDays === 0 ? '今天練習' : `${activity.inactiveDays} 天未練習`;
+  return `<div class="skill-mini ${clickable ? 'skill-mini-clickable' : ''}" ${clickable ? `data-action="skill-details" data-id="${escapeHtml(skill.id)}" role="button" tabindex="0"` : ''}>
+    <div class="skill-mini-top"><span class="skill-dot dot-${activityTone(activity.status)}"></span><strong>${escapeHtml(skill.name)}</strong><span class="skill-level">Lv. ${level}</span><b class="skill-score">${activity.score}<small>/100</small></b></div>
+    <div class="activity-meter"><span class="meter-${activityTone(activity.status)}" style="width:${activity.score}%"></span></div>
+    <div class="skill-mini-bottom"><span>${escapeHtml(last)}</span>${badge(activityLabels[activity.status], activityTone(activity.status))}</div>
+  </div>`;
+}
+
+function renderStatCard(iconName, label, value, note, tone = 'mint') {
+  return `<article class="stat-card"><div class="stat-icon stat-icon-${tone}">${icon(iconName, 20)}</div><div class="stat-copy"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(note)}</small></div></article>`;
+}
+
+function renderQuestCard(quest, data, index, { compact = false } = {}) {
+  const skill = data.skills.find((item) => item.id === quest.skillId);
+  const analogy = data.analogies.find((item) => item.id === quest.analogyId);
+  const title = index === 0 ? '優先行動' : `替代任務 ${String(index).padStart(2, '0')}`;
+  if (compact) {
+    return `<article class="quest-card quest-card-compact"><div class="quest-card-top"><span class="quest-number">${title}</span>${quest.dueAt ? badge('有截止日', 'neutral') : ''}</div><h3>${escapeHtml(quest.title)}</h3><p>${escapeHtml(quest.description || quest.reason || '')}</p><div class="quest-card-footer"><span>${escapeHtml(skill?.name || '未指定技能')} <i>·</i> ${quest.estimatedDurationMin} 分鐘</span><button type="button" class="icon-button" aria-label="開始練習：${escapeHtml(quest.title)}" data-action="start-quest" data-id="${escapeHtml(quest.id)}">${icon('arrow', 18)}</button></div></article>`;
+  }
+  return `<article class="quest-card quest-card-primary"><div class="quest-primary-heading"><div class="badge-row"><span class="badge badge-success">${icon('spark', 14)} ${title}</span>${quest.skill?.status === 'decaying' ? badge('技能需要回溫', 'caution') : ''}${quest.isBlocked ? badge('卡關任務', 'warning') : ''}</div><button class="icon-button subtle" aria-label="任務選項" data-action="edit-quest" data-id="${escapeHtml(quest.id)}">${icon('edit', 18)}</button></div><h2>${escapeHtml(quest.title)}</h2><p class="quest-description">${escapeHtml(quest.description || '安排一段專注練習，完成後記下成果。')}</p><div class="metadata-row"><span>${icon('skills', 15)} ${escapeHtml(skill?.name || '未指定技能')}</span><span>${icon('spark', 15)} ${escapeHtml(difficultyLabels[quest.difficulty] || '中等')}難度</span><span>${icon('clock', 15)} 預估 ${quest.estimatedDurationMin} 分鐘</span>${analogy ? `<span>${icon('book', 15)} ${escapeHtml(analogy.concept)}</span>` : ''}</div><div class="quest-reason"><div class="reason-icon">${icon(quest.skill?.status === 'decaying' || quest.isBlocked ? 'alert' : 'spark', 17)}</div><div><span>推薦原因</span><p>${escapeHtml(quest.reason || '這項任務符合目前的技能練習安排。')}</p></div><button class="button button-primary" data-action="start-quest" data-id="${escapeHtml(quest.id)}">開始練習 ${icon('arrow', 17)}</button></div></article>`;
+}
+
+function renderToday(data, now, reminderVisible = false) {
+  const stats = buildStats(data, now);
+  const recommendations = getRecommendations(data, now);
+  const today = dateKey(now, data.profile.timezone);
+  const todayCount = data.activityLogs.filter((log) => log.localDate === today).length;
+  const top = recommendations[0];
+  const alternatives = recommendations.slice(1, 3);
+  const skillRows = stats.activeSkills.slice().sort((a, b) => ({ decaying: 0, warning: 1, active: 2 }[a.status] - ({ decaying: 0, warning: 1, active: 2 }[b.status])) || a.score - b.score);
+  const recent = stats.lastSevenLogs.slice(0, 3);
+  return `${pageHeader(`早安，${data.profile.displayName}`, '今天也為一項能力留一點練習時間。', `<span class="today-count">${todayCount ? `今日已記錄 ${todayCount} 次練習` : `今日推薦 ${recommendations.length} 項`}</span>`)}${reminderVisible?`<section class="reminder-banner">${icon('clock',19)}<div><strong>今天的練習提醒</strong><p>現在可以回到今日任務，完成一小段練習。</p></div><button class="icon-button" data-action="dismiss-reminder" aria-label="關閉提醒">×</button></section>`:''}
+    <section class="stats-grid">${renderStatCard('history', '本週連續練習', `${stats.streakDays} 天`, stats.weekActiveDays ? `本週已練習 ${stats.weekActiveDays} 天` : '從今天開始累積', 'mint')}${renderStatCard('spark', '累積經驗值', `${stats.totalXp.toLocaleString()} XP`, `本週 +${stats.weekXp} XP`, 'gold')}${renderStatCard('check', '已驗證類比', `${stats.verifiedCount} 張`, `${stats.newVerifiedThisWeek} 張本週更新`, 'blue')}</section>
+    <div class="dashboard-grid"><section class="dashboard-main"><div class="section-heading"><div><h2>今天值得做什麼</h2><p>依技能狀態與任務安排提供可解釋的建議。</p></div><a class="text-link" href="#/tasks">查看全部任務 ${icon('arrow', 15)}</a></div>${top ? renderQuestCard(top, data, 0) : `<article class="empty-card"><div class="empty-symbol">${icon('tasks', 24)}</div><h3>還沒有待辦任務</h3><p>建立一項小任務，系統就能依技能狀態提供今日建議。</p>${button('new-quest','建立任務',{kind:'primary',iconName:'plus'})}</article>`}
+      <div class="alternatives-heading"><div><h2>其他適合今天的任務</h2><p>最多兩項替代選擇</p></div></div><div class="alternative-grid">${alternatives.length ? alternatives.map((quest,index)=>renderQuestCard(quest,data,index+1,{compact:true})).join('') : `<div class="empty-inline">目前沒有其他待辦任務。${button('new-quest','新增任務',{iconName:'plus'})}</div>`}</div>
+      <article class="panel recent-panel"><div class="panel-heading"><div><h2>最近活動</h2><p>每次有效練習都會記下 XP 明細。</p></div><a class="text-link" href="#/history">查看全部 ${icon('arrow',15)}</a></div>${recent.length ? `<div class="recent-list">${recent.map((log)=>renderRecentLog(log,data)).join('')}</div>` : `<p class="muted-empty">完成第一段練習後，紀錄會顯示在這裡。</p>`}</article>
+    </section><aside class="dashboard-side"><article class="panel skill-overview"><div class="panel-heading"><div><h2>技能狀態</h2><p>近期練習活躍度</p></div><span class="soft-count">${stats.activeSkills.length} 項技能</span></div>${skillRows.length ? `<div class="skill-mini-list">${skillRows.slice(0,5).map((skill)=>renderSkillMini(skill,data,now,{clickable:true})).join('')}</div>` : `<p class="muted-empty">先建立一項技能，開始追蹤你的練習。</p>`}<a class="panel-footer-link" href="#/skills">前往技能樹 ${icon('arrow',15)}</a></article>${renderAnalogySpotlight(data)}<article class="reminder-card"><div class="reminder-icon">${icon('clock',18)}</div><div><strong>每日站內提醒</strong><p>${data.profile.reminderEnabled ? `每天 ${escapeHtml(data.profile.reminderTime)} 提醒你回來查看今日任務。` : '目前已暫停每日提醒。'}</p><a href="#/settings">調整提醒時間</a></div></article></aside></div>`;
+}
+
+function renderRecentLog(log, data) {
+  const quest = data.quests.find((item) => item.id === log.questId);
+  const skill = data.skills.find((item) => item.id === log.skillId);
+  const when = formatDate(log.createdAt, data.profile.timezone, { year: undefined });
+  return `<button class="recent-item" data-action="show-log" data-id="${escapeHtml(log.id)}"><span class="recent-check">${icon('check',16)}</span><span class="recent-details"><strong>${escapeHtml(quest?.title || '練習紀錄')}</strong><small>${escapeHtml(skill?.name || '技能')} <i>·</i> ${log.durationMin} 分鐘 <i>·</i> ${escapeHtml(when)}</small></span><b>+${log.xpGained} XP</b></button>`;
+}
+
+function renderAnalogySpotlight(data) {
+  const card = data.analogies.find((item) => item.status === 'verified') || data.analogies.find((item) => item.status === 'organized');
+  if (!card) return `<article class="analogy-spotlight"><span class="spotlight-kicker">類比靈感</span><h3>建立第一張類比卡</h3><p>把抽象概念連到熟悉的情境，保存後也能連結練習。</p><a href="#/analogies">前往類比卡庫 ${icon('arrow',15)}</a></article>`;
+  const mapping = card.mapping?.[0];
+  return `<article class="analogy-spotlight"><div class="spotlight-top"><span class="spotlight-kicker">類比靈感</span>${badge(statusLabels[card.status],card.status === 'verified'?'success':'neutral')}</div><h3>${escapeHtml(card.concept)}</h3><p>${escapeHtml(card.analogyText)}</p>${mapping ? `<small>${escapeHtml(mapping.conceptElement)} ↔ ${escapeHtml(mapping.familiarElement)}</small>` : ''}<a href="#/analogies">查看類比卡 ${icon('arrow',15)}</a></article>`;
+}
+
+function renderSkillPage(data, now, includeArchived = false) {
+  const attributes = [...data.attributes].sort((a,b)=>a.sortOrder-b.sortOrder).filter((item)=>includeArchived || !item.archived);
+  const actions = `${button('new-attribute','新增領域',{kind:'secondary',iconName:'plus'})}${button('new-skill','新增技能',{kind:'primary',iconName:'plus'})}`;
+  return `${pageHeader('技能樹','把持續練習的能力，整理成看得見的成長。',actions)}<div class="toolbar-row"><label class="toggle-control"><input type="checkbox" data-setting="showArchivedSkills" ${includeArchived?'checked':''}/><span>顯示封存項目</span></label><span class="toolbar-note">XP 永久累積；活躍度只反映近期練習。</span></div><div class="attribute-list">${attributes.length ? attributes.map((attribute,index)=>{
+    const skills=data.skills.filter((item)=>item.attributeId===attribute.id && (includeArchived||!item.archived));
+    return `<section class="attribute-card panel ${attribute.archived?'is-archived':''}"><div class="attribute-heading"><div class="attribute-mark">${icon('skills',20)}</div><div class="attribute-title"><h2>${escapeHtml(attribute.name)} ${attribute.archived?badge('已封存','neutral'):''}</h2><p>${escapeHtml(attribute.description || '為這個領域累積可持續的練習。')}</p></div><div class="attribute-actions"><button class="icon-button" aria-label="向上排序" data-action="move-attribute" data-id="${attribute.id}" data-direction="-1" ${index===0?'disabled':''}>↑</button><button class="icon-button" aria-label="向下排序" data-action="move-attribute" data-id="${attribute.id}" data-direction="1" ${index===attributes.length-1?'disabled':''}>↓</button><button class="icon-button" aria-label="編輯領域" data-action="edit-attribute" data-id="${attribute.id}">${icon('edit',17)}</button><button class="icon-button" aria-label="${attribute.archived?'恢復':'封存'}領域" data-action="toggle-attribute" data-id="${attribute.id}" data-archived="${attribute.archived}">${icon(attribute.archived?'check':'archive',17)}</button></div></div><div class="skill-grid">${skills.length?skills.map((skill)=>renderSkillCard(skill,data,now)).join(''):`<div class="empty-inline">這個領域尚無技能。${button('new-skill','新增技能',{iconName:'plus',extra:`data-attribute-id="${attribute.id}"`})}</div>`}</div></section>`;
+  }).join(''):`<article class="panel empty-card"><h2>還沒有領域</h2><p>新增一個領域，開始整理技能。</p>${button('new-attribute','新增領域',{kind:'primary',iconName:'plus'})}</article>`}</div>`;
+}
+
+function renderSkillCard(skill,data,now){
+  const {activity,level,progress,nextLevelXp}=skillProgress(skill,data,now);
+  return `<article class="skill-card ${skill.archived?'is-archived':''}"><div class="skill-card-head"><div class="skill-card-glyph">${icon('spark',18)}</div><div class="skill-card-menu">${button('skill-details','詳情',{kind:'ghost',id:skill.id})}<button class="icon-button" aria-label="編輯技能" data-action="edit-skill" data-id="${skill.id}">${icon('edit',16)}</button><button class="icon-button" aria-label="${skill.archived?'恢復':'封存'}技能" data-action="toggle-skill" data-id="${skill.id}" data-archived="${skill.archived}">${icon(skill.archived?'check':'archive',16)}</button></div></div><h3>${escapeHtml(skill.name)}</h3><p>${escapeHtml(skill.description||'尚未新增技能描述。')}</p><div class="skill-card-metrics"><span>Lv. <b>${level}</b></span><span><b>${Number(skill.totalXp||0).toLocaleString()}</b> XP</span></div><div class="level-meter"><span style="width:${progress}%"></span></div><div class="skill-card-foot">${badge(activityLabels[activity.status],activityTone(activity.status))}<small>距下級 ${Math.max(0,nextLevelXp-skill.totalXp)} XP</small></div></article>`;
+}
+
+function renderAnalogyPage(data, filters) {
+  const skills=data.skills.filter((skill)=>!skill.archived);
+  const q=(filters.analogyQuery||'').trim().toLowerCase();
+  const list=data.analogies.filter((item)=>item.status!=='archived').filter((item)=>!filters.analogyStatus||item.status===filters.analogyStatus).filter((item)=>!filters.analogySkill||item.skillIds?.includes(filters.analogySkill)).filter((item)=>!q||[item.concept,item.summary,item.sourceContext,item.analogyText,...(item.tags||[]),...(item.mapping||[]).flatMap((m)=>[m.conceptElement,m.familiarElement])].join(' ').toLowerCase().includes(q));
+  const actions=`${button('new-analogy','手動建立',{iconName:'plus'})}${button('generate-analogy','AI 生成草稿',{kind:'primary',iconName:'spark'})}`;
+  return `${pageHeader('類比卡庫','用熟悉的情境建立理解，也記下比喻的邊界。',actions)}<section class="panel filter-panel"><div class="filter-search">${icon('search',18)}<input type="search" placeholder="搜尋概念、情境或標籤" value="${escapeHtml(filters.analogyQuery||'')}" data-filter="analogyQuery" /></div><div class="filter-selects">${selectField('狀態','status',filters.analogyStatus||'',[['','全部狀態'],['draft','草稿'],['organized','已整理'],['verified','已驗證']])}${selectField('技能','skill',filters.analogySkill||'',[['','全部技能'],...skills.map((skill)=>[skill.id,skill.name])])}</div></section><div class="result-count">${list.length} 張類比卡</div><div class="analogy-grid">${list.length?list.map((item)=>renderAnalogyCard(item,data)).join(''):`<article class="panel empty-card"><div class="empty-symbol">${icon('book',24)}</div><h3>${q?'找不到符合的類比卡':'還沒有類比卡'}</h3><p>${q?'試試其他關鍵字或清除篩選條件。':'手動建立一張卡，或產生 AI 草稿再自行確認。'}</p>${button('new-analogy','建立類比卡',{kind:'primary',iconName:'plus'})}</article>`}</div>`;
+}
+
+function renderAnalogyCard(item,data){
+  const skillNames=(item.skillIds||[]).map((id)=>data.skills.find((skill)=>skill.id===id)?.name).filter(Boolean);
+  const mapping=(item.mapping||[]).slice(0,2);
+  return `<article class="analogy-card panel"><div class="analogy-card-top"><div class="analogy-symbol">${icon('book',20)}</div>${badge(statusLabels[item.status]||'草稿',item.status==='verified'?'success':item.status==='draft'?'caution':'neutral')}</div><h2>${escapeHtml(item.concept)}</h2><p class="analogy-summary">${escapeHtml(item.summary||item.analogyText)}</p><div class="mapping-box"><span class="mapping-label">情境對應</span>${mapping.map((row)=>`<div class="mapping-row"><span>${escapeHtml(row.conceptElement)}</span>${icon('arrow',14)}<span>${escapeHtml(row.familiarElement)}</span></div>`).join('')}</div>${item.limitations?.length?`<div class="limitation-note"><strong>適用邊界</strong><p>${escapeHtml(item.limitations[0])}</p></div>`:''}<div class="analogy-card-meta">${skillNames.map((name)=>`<span>${escapeHtml(name)}</span>`).join('')||'<span>尚未連結技能</span>'}<small>${item.verifiedCount||0} 次驗證</small></div><div class="card-action-row">${item.status==='draft'?button('confirm-analogy','確認並整理',{kind:'primary',id:item.id}):button('verify-analogy','記錄驗證',{kind:'secondary',id:item.id})}${button('edit-analogy','編輯',{kind:'ghost',id:item.id})}<button class="icon-button" aria-label="封存類比卡" data-action="archive-analogy" data-id="${item.id}">${icon('archive',16)}</button></div></article>`;
+}
+
+function renderTaskPage(data,filters){
+  const skills=data.skills;
+  const scope=filters.taskScope||'open';
+  const q=(filters.taskQuery||'').trim().toLowerCase();
+  const list=data.quests.filter((item)=>{
+    if(scope==='open') return item.status==='todo'||item.status==='in_progress';
+    if(scope==='completed') return item.status==='completed';
+    if(scope==='archived') return item.status==='archived';
+    return true;
+  }).filter((item)=>!filters.taskSkill||item.skillId===filters.taskSkill).filter((item)=>!q||[item.title,item.description,data.skills.find((skill)=>skill.id===item.skillId)?.name].join(' ').toLowerCase().includes(q)).sort((a,b)=>Number(b.priority||0)-Number(a.priority||0));
+  return `${pageHeader('任務','安排一段今天真的做得到的練習。',button('new-quest','新增任務',{kind:'primary',iconName:'plus'}))}<section class="panel task-toolbar"><div class="task-tabs">${[['open','待辦'],['all','全部'],['completed','已完成'],['archived','封存']].map(([key,label])=>`<button class="task-tab ${scope===key?'active':''}" data-action="task-scope" data-scope="${key}">${label}</button>`).join('')}</div><div class="task-filter-controls"><div class="filter-search compact-search">${icon('search',17)}<input type="search" placeholder="搜尋任務或技能" value="${escapeHtml(filters.taskQuery||'')}" data-filter="taskQuery" /></div>${selectField('技能','taskSkill',filters.taskSkill||'',[['','全部技能'],...skills.map((skill)=>[skill.id,skill.name])])}</div></section><div class="task-list">${list.length?list.map((quest)=>renderTaskRow(quest,data)).join(''):`<article class="panel empty-card"><div class="empty-symbol">${icon('tasks',24)}</div><h3>目前沒有這類任務</h3><p>建立一項練習，或調整上方的任務篩選。</p>${scope==='open'?button('new-quest','新增任務',{kind:'primary',iconName:'plus'}):''}</article>`}</div>`;
+}
+
+function renderTaskRow(quest,data){
+  const skill=data.skills.find((item)=>item.id===quest.skillId);
+  const analogy=data.analogies.find((item)=>item.id===quest.analogyId);
+  const done=quest.status==='completed';
+  return `<article class="task-row panel ${done?'task-done':''}"><div class="task-check ${done?'checked':''}">${done?icon('check',16):icon('clock',16)}</div><div class="task-row-body"><div class="task-title-line"><h2>${escapeHtml(quest.title)}</h2>${badge(questStatusLabels[quest.status]||'待辦',done?'success':quest.status==='in_progress'?'neutral':'caution')}${quest.recurrence==='weekly'?badge('每週重複','neutral'):''}${quest.isBlocked?badge('卡關','warning'):''}</div><p>${escapeHtml(quest.description||'')}</p><div class="metadata-row task-metadata"><span>${icon('skills',14)} ${escapeHtml(skill?.name||'技能已封存')}</span><span>${icon('clock',14)} ${quest.estimatedDurationMin} 分鐘</span><span>${escapeHtml(difficultyLabels[quest.difficulty]||'中等')}</span>${quest.dueAt?`<span>截止 ${escapeHtml(quest.dueAt)}</span>`:''}${analogy?`<span>${icon('book',14)} ${escapeHtml(analogy.concept)}</span>`:''}</div></div><div class="task-row-actions">${!done&&quest.status!=='archived'?button('start-quest','記錄練習',{kind:'primary',id:quest.id}):''}${done?button('log-quest','再次練習',{kind:'secondary',id:quest.id}):''}${button('edit-quest','編輯',{kind:'ghost',id:quest.id})}${quest.status==='archived'?button('restore-quest','恢復',{kind:'ghost',id:quest.id}):button('archive-quest','封存',{kind:'ghost',id:quest.id,iconName:'archive'})}</div></article>`;
+}
+
+function renderHistory(data,now,filters={}){
+  const stats=buildStats(data,now);
+  const max=Math.max(30,...stats.activityDays.map((day)=>day.minutes));
+  const activeFilters=[filters.historyFrom,filters.historyTo,filters.historySkill,filters.historyQuest].some(Boolean);
+  const activityRows=[...data.activityLogs]
+    .filter((log)=>!filters.historyFrom||log.localDate>=filters.historyFrom)
+    .filter((log)=>!filters.historyTo||log.localDate<=filters.historyTo)
+    .filter((log)=>!filters.historySkill||log.skillId===filters.historySkill)
+    .filter((log)=>!filters.historyQuest||log.questId===filters.historyQuest)
+    .sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const historyFilters=`<div class="history-filter-bar">${field('開始日期','historyFrom',filters.historyFrom||'',{type:'date'})}${field('結束日期','historyTo',filters.historyTo||'',{type:'date'})}${selectField('技能','historySkill',filters.historySkill||'',[['','全部技能'],...data.skills.map((skill)=>[skill.id,skill.name])])}${selectField('任務','historyQuest',filters.historyQuest||'',[['','全部任務'],...data.quests.map((quest)=>[quest.id,quest.title])])}${activeFilters?`<button class="button button-ghost" type="button" data-action="clear-history-filters">清除篩選</button>`:''}</div>`;
+  return `${pageHeader('紀錄與覆盤','回顧練習、XP 與技能活躍趨勢。')}<section class="stats-grid history-stats">${renderStatCard('history','本週有效練習',`${stats.weekActiveDays} 天`,'每個有完成紀錄的日期計一天','mint')}${renderStatCard('clock','本週練習時間',`${Math.floor(stats.weekMinutes/60)} 小時 ${stats.weekMinutes%60} 分`,`${stats.activityDays.length} 天觀察區間`,'blue')}${renderStatCard('spark','本週獲得 XP',`${stats.weekXp} XP`,'依保存的結算明細加總','gold')}</section><div class="history-grid"><article class="panel chart-panel"><div class="panel-heading"><div><h2>近七日練習</h2><p>依使用者時區統計實際紀錄時間。</p></div><span class="soft-count">最近 7 天</span></div><div class="week-chart">${stats.activityDays.map((day)=>`<div class="chart-day"><div class="chart-track"><span style="height:${Math.max(day.minutes?8:0,Math.min(100,(day.minutes/max)*100))}%" title="${day.minutes} 分鐘"></span></div><b>${day.date.slice(5).replace('-','/')}</b><small>${day.minutes?`${day.minutes}分`:'—'}</small></div>`).join('')}</div></article><article class="panel balance-panel"><div class="panel-heading"><div><h2>技能活躍比例</h2><p>封存技能不列入計算。</p></div></div><div class="ratio-value">${Math.round(stats.activeRatio*100)}<small>%</small></div><div class="activity-meter large-meter"><span class="meter-success" style="width:${stats.activeRatio*100}%"></span></div><p>${stats.activeSkills.filter((skill)=>skill.status!=='active').length?`${stats.activeSkills.filter((skill)=>skill.status!=='active').length} 項技能需要留意。`:'目前啟用的技能都在活躍狀態。'}</p></article></div><article class="panel log-panel"><div class="panel-heading"><div><h2>練習紀錄</h2><p>每筆 XP 明細以建立當下規則計算。</p></div><span class="soft-count">${activityRows.length} 筆</span></div>${historyFilters}${activityRows.length?`<div class="log-list">${activityRows.map((log)=>renderLogRow(log,data)).join('')}</div>`:`<div class="empty-inline">${activeFilters?'沒有符合篩選條件的紀錄，請調整日期、技能或任務。':'完成一段練習後，活動紀錄會顯示在這裡。'}</div>`}</article>`;
+}
+
+function renderLogRow(log,data){
+  const task=data.quests.find((item)=>item.id===log.questId); const skill=data.skills.find((item)=>item.id===log.skillId); const analogy=data.analogies.find((item)=>item.id===log.analogyId);
+  return `<button class="log-row" data-action="show-log" data-id="${escapeHtml(log.id)}"><span class="recent-check">${icon('check',15)}</span><span class="log-row-main"><strong>${escapeHtml(task?.title||'練習活動')}</strong><small>${escapeHtml(skill?.name||'技能')} · ${escapeHtml(log.localDate)} · ${log.durationMin} 分鐘${analogy?` · 驗證「${escapeHtml(analogy.concept)}」`:''}</small></span><span class="log-xp">+${log.xpGained} XP</span>${icon('chevron',16,'muted-icon')}</button>`;
+}
+
+function renderSettings(data){
+  const p=data.profile; const rules=p.xpRules; const decay=p.decayDefaults;
+  const timezones=[['Asia/Taipei','台北（Asia/Taipei）'],['Asia/Tokyo','東京（Asia/Tokyo）'],['UTC','UTC'],['America/Los_Angeles','洛杉磯（America/Los_Angeles）']];
+  return `${pageHeader('設定','調整提醒、計分與個人偏好。')}<div class="settings-layout"><form class="panel settings-form" data-form="settings"><div class="panel-heading"><div><h2>個人偏好</h2><p>時間與日期會依你的時區呈現。</p></div></div><div class="form-grid">${selectField('時區','timezone',p.timezone,timezones,{required:true})}${field('每日提醒時間','reminderTime',p.reminderTime,{type:'time',required:true})}<label class="check-field full-width"><input type="checkbox" name="reminderEnabled" ${p.reminderEnabled?'checked':''}/><span><strong>啟用站內提醒</strong><small>只有開啟網站時才會顯示提醒。</small></span></label></div><hr/><div class="panel-heading compact-heading"><div><h2>XP 規則</h2><p>調整規則只影響新建立的練習紀錄。</p></div></div><div class="form-grid three-cols">${field('新任務預設 XP','baseXp',rules.baseXp,{type:'number',min:0,step:1,required:true})}${field('每幾分鐘加成','durationStepMinutes',rules.durationStepMinutes,{type:'number',min:1,step:1,required:true})}${field('每段時長 XP','durationStepXp',rules.durationStepXp,{type:'number',min:0,step:1,required:true})}${field('時長加成上限','durationCap',rules.durationCap,{type:'number',min:0,step:1,required:true})}${field('連續日每日加成','streakBonusPerDay',rules.streakBonusPerDay,{type:'number',min:0,step:1,required:true})}${field('連續加成上限','streakBonusCap',rules.streakBonusCap,{type:'number',min:0,step:1,required:true})}${field('首次類比驗證 XP','analogyVerificationXp',rules.analogyVerificationXp,{type:'number',min:0,step:1,required:true})}${field('每級 XP 步距','levelStepXp',rules.levelStepXp,{type:'number',min:1,step:1,required:true})}</div><div class="difficulty-settings"><strong>難度加成</strong><div class="form-grid three-cols">${field('簡單','easyBonus',rules.difficultyBonus.easy,{type:'number',min:0,step:1,required:true})}${field('中等','mediumBonus',rules.difficultyBonus.medium,{type:'number',min:0,step:1,required:true})}${field('困難','hardBonus',rules.difficultyBonus.hard,{type:'number',min:0,step:1,required:true})}</div></div><hr/><div class="panel-heading compact-heading"><div><h2>活躍度衰減</h2><p>各項技能也可設定個別衰減天數。</p></div></div><div class="form-grid three-cols">${field('衰減起點（天）','decayDays',decay.decayDays,{type:'number',min:1,step:1,required:true})}${field('預警提前（天）','warningDays',decay.warningDays,{type:'number',min:0,step:1,required:true})}${field('每日下降分數','dailyLoss',decay.dailyLoss,{type:'number',min:1,step:1,required:true})}${field('活躍度下限','floor',decay.floor,{type:'number',min:0,max:100,step:1,required:true})}</div><div class="form-actions"><button class="button button-primary" type="submit">儲存設定</button></div></form><aside class="settings-side"><article class="panel account-card"><div class="avatar large-avatar">${escapeHtml((p.displayName||'S').slice(0,1))}</div><h2>${escapeHtml(p.displayName)}</h2><p>${escapeHtml(p.email||'示範帳號')}</p><span class="demo-ribbon">示範模式 · 資料保存在此瀏覽器</span></article><article class="panel data-card"><h2>資料管理</h2><p>匯出、重設或清除此瀏覽器中的示範資料。</p><div class="stacked-actions">${button('export-data','匯出 JSON',{iconName:'download'})}${button('reset-data','重設示範資料',{iconName:'history'})}${button('delete-demo','清除示範帳號資料',{iconName:'trash',kind:'danger'})}</div></article><article class="info-note">${icon('alert',17)}<p>此版本使用本機模擬資料，未串接 Firebase、Google 登入或外部 AI。重新整理仍會保留此瀏覽器的資料。</p></article></aside></div>`;
+}
+
+export function renderLogin() {
+  return `<main class="login-screen"><div class="login-decoration decoration-one"></div><div class="login-decoration decoration-two"></div><section class="login-card"><div class="brand-lockup"><div class="brand-mark">${icon('spark',24)}</div><div><strong>類比 RPG</strong><small>個人成長工作台</small></div></div><p class="eyebrow">ANALOGY-DRIVEN SKILL RPG</p><h1>把理解，變成<br/><span>看得見的成長。</span></h1><p class="login-description">用熟悉的類比理解新概念，完成一段練習，累積自己的技能經驗。</p><button class="button google-button" data-action="demo-login"><span class="google-mark">G</span>使用 Google 登入（模擬）</button><p class="demo-copy">前端展示模式，不會連接 Google 或 Firebase。</p><div class="login-features"><span>${icon('book',16)} 概念類比</span><span>${icon('skills',16)} 技能成長</span><span>${icon('spark',16)} 每日建議</span></div></section><aside class="login-preview"><div class="preview-window"><div class="preview-top"><span></span><span></span><span></span><small>今日儀表板</small></div><div class="preview-stat-row"><div><small>累積經驗值</small><b>1,280 XP</b></div><div><small>連續練習</small><b>4 天</b></div></div><div class="preview-task"><span>今日首選</span><strong>完成登入流程資料模型</strong><small>系統分析 · 預估 25 分鐘</small><div class="preview-progress"><span></span></div></div><div class="preview-bottom"><div><small>技能活躍度</small><b>96 / 100</b></div><span class="preview-ring">Lv. 3</span></div></div><p>理解概念 → 執行任務 → 留下紀錄 → 看見成長</p></aside></main>`;
+}
+
+export function renderApp({ page, data, now = new Date(), filters = {}, mobileNavOpen = false, reminderVisible = false }) {
+  const [title, description] = pageMeta[page] || pageMeta.today;
+  const content = page === 'today' ? renderToday(data,now,reminderVisible)
+    : page === 'skills' ? renderSkillPage(data,now,filters.showArchivedSkills)
+    : page === 'analogies' ? renderAnalogyPage(data,filters)
+    : page === 'tasks' ? renderTaskPage(data,filters)
+    : page === 'history' ? renderHistory(data,now,filters)
+    : renderSettings(data);
+  const search = filters.searchQuery || '';
+  return `<div class="app-shell ${mobileNavOpen?'mobile-nav-open':''}"><div class="mobile-scrim" data-action="close-nav"></div><aside class="sidebar"><a class="brand" href="#/today"><span class="brand-mark">${icon('spark',21)}</span><span><strong>類比 RPG</strong><small>個人成長工作台</small></span></a><button class="profile-chip" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><span><strong>${escapeHtml(data.profile.displayName)}</strong><small>學習者 · 示範模式</small></span><span class="profile-chevron">${icon('chevronDown',15)}</span></button><nav class="main-nav" aria-label="主要導覽">${navItems.map(([key,label,iconName])=>`<a class="nav-link ${page===key?'active':''}" href="#/${key}">${icon(iconName,19)}<span>${label}</span>${key==='tasks'?`<small>${data.quests.filter((item)=>item.status==='todo'||item.status==='in_progress').length}</small>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a class="nav-link ${page==='settings'?'active':''}" href="#/settings">${icon('settings',19)}<span>設定</span></a><div class="sidebar-version">版本 1.0 <span>·</span> 個人空間</div><button class="sidebar-logout" data-action="logout">${icon('logout',16)}登出示範帳號</button></div></aside><main class="app-main"><header class="topbar"><button class="icon-button mobile-menu" data-action="toggle-nav" aria-label="開啟導覽">${icon('menu',21)}</button><div class="global-search">${icon('search',18)}<input type="search" value="${escapeHtml(search)}" placeholder="搜尋任務、技能或類比…" aria-label="搜尋任務、技能或類比" data-filter="searchQuery"/><div id="global-search-results" class="search-results" hidden></div></div><div class="topbar-right"><span class="date-chip">${escapeHtml(formatDate(now,data.profile.timezone,{year:'numeric'}))}</span><button class="topbar-user" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><strong>${escapeHtml(data.profile.displayName)}</strong></button></div></header><div class="content-wrap"><div class="mobile-page-context"><span>${escapeHtml(title)}</span><small>${escapeHtml(description)}</small></div>${content}<footer class="app-footer"><span>類比 RPG · 個人成長工作台</span><span>所有 XP 與活躍度規則皆可查看</span></footer></div></main><div id="modal-root"></div><div id="toast-region" class="toast-region" role="status" aria-live="polite"></div></div>`;
+}
+
+export function renderModal(modal, data) {
+  if (!modal) return '';
+  const close = `<button class="icon-button modal-close" type="button" data-action="close-modal" aria-label="關閉">×</button>`;
+  const wrap = (title,subtitle,body,form='')=>`<div class="modal-backdrop" data-action="backdrop-close"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-heading"><div><h2 id="modal-title">${escapeHtml(title)}</h2><p>${escapeHtml(subtitle||'')}</p></div>${close}</div>${form?`<form data-form="${form}">${body}</form>`:body}</section></div>`;
+  if(modal.type==='quest') return wrap(modal.item?'編輯任務':'建立任務','指定一項技能，讓每次練習都能回到成長紀錄。',questForm(modal.item,data),'quest');
+  if(modal.type==='skill') return wrap(modal.item?'編輯技能':'新增技能','技能會歸屬於一個領域，XP 會永久累積。',skillForm(modal.item,data,modal.attributeId),'skill');
+  if(modal.type==='attribute') return wrap(modal.item?'編輯領域':'新增領域','整理你的能力分類；封存不會刪除歷史紀錄。',attributeForm(modal.item),'attribute');
+  if(modal.type==='analogy') return wrap(modal.item?.id?'編輯類比卡':'建立類比卡',modal.item?.origin==='mock-ai'?'AI 模擬草稿，請檢查並編輯後再確認保存。':'保存概念、對應及比喻適用邊界。',analogyForm(modal.item,data),'analogy');
+  if(modal.type==='ai') return wrap('生成類比草稿','模擬 AI 將概念與熟悉情境整理成可編輯草稿。',aiForm(),'ai');
+  if(modal.type==='activity') return wrap(modal.markComplete?'記錄並完成任務':'記錄一次練習','輸入實際投入時間；系統會顯示 XP 分項並更新技能狀態。',activityForm(modal,data),'activity');
+  if(modal.type==='skill-detail') return wrap(modal.item?.name||'技能詳情','查看累積成長及關聯資料。',skillDetail(modal.item,data));
+  if(modal.type==='log-detail') return wrap('練習結算明細','這筆紀錄依當時保存的 XP 規則計算。',logDetail(modal.item,data));
+  if(modal.type==='confirm') return wrap(modal.title||'請確認操作',modal.message||'',`<div class="modal-actions"><button class="button button-secondary" data-action="close-modal">取消</button><button class="button button-danger" data-action="confirm-operation">確認</button></div>`);
+  return '';
+}
+
+function questForm(item,data){
+  const skills=data.skills.filter((skill)=>!skill.archived); const skillOptions=skills.map((skill)=>[skill.id,`${skill.name} · ${data.attributes.find((a)=>a.id===skill.attributeId)?.name||''}`]);
+  const analogies=data.analogies.filter((analogy)=>analogy.status!=='archived').map((analogy)=>[analogy.id,analogy.concept]);
+  return `<div class="form-grid">${field('任務標題','title',item?.title||'',{required:true,placeholder:'例如：整理一張類比卡'})}${selectField('關聯技能','skillId',item?.skillId||skills[0]?.id||'',skillOptions,{required:true})}${field('任務說明','description',item?.description||'',{type:'textarea',placeholder:'這項練習希望完成什麼？'})}${selectField('任務類型','type',item?.type||'practice',[['practice','一般練習'],['review','複習'],['milestone','里程碑']])}${selectField('難度','difficulty',item?.difficulty||'medium',[['easy','簡單'],['medium','中等'],['hard','困難']],{required:true})}${field('預估時間（分鐘）','estimatedDurationMin',item?.estimatedDurationMin||20,{type:'number',min:1,step:1,required:true})}${field('基礎 XP','baseXp',item?.baseXp??data.profile.xpRules.baseXp,{type:'number',min:0,step:1,required:true})}${selectField('優先級','priority',String(item?.priority??3),[['1','低'],['2','一般'],['3','中'],['4','高'],['5','最高']])}${field('截止日期','dueAt',item?.dueAt||'',{type:'date'})}${selectField('重複方式','recurrence',item?.recurrence||'none',[['none','單次'],['weekly','每週']])}${selectField('關聯類比卡','analogyId',item?.analogyId||'',[['','不指定'],...analogies])}<label class="check-field full-width"><input type="checkbox" name="isBlocked" ${item?.isBlocked?'checked':''}/><span><strong>標記為卡關</strong><small>推薦時會優先提示可拆解的小步驟。</small></span></label></div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" class="button button-primary">${item?'儲存變更':'建立任務'}</button></div><input type="hidden" name="id" value="${escapeHtml(item?.id||'')}"/>`;
+}
+
+function skillForm(item,data,attributeId=''){
+  const attrs=data.attributes.filter((attribute)=>!attribute.archived).map((attribute)=>[attribute.id,attribute.name]);
+  return `<div class="form-grid">${field('技能名稱','name',item?.name||'',{required:true,placeholder:'例如：資料建模'})}${selectField('所屬領域','attributeId',item?.attributeId||attributeId||attrs[0]?.[0]||'',attrs,{required:true})}${field('技能描述','description',item?.description||'',{type:'textarea'})}${field('衰減起點（天）','decayDays',item?.decayDays||data.profile.decayDefaults.decayDays,{type:'number',min:1,step:1,required:true,help:'預警會依全域設定提前顯示。'})}</div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" class="button button-primary">${item?'儲存變更':'新增技能'}</button></div><input type="hidden" name="id" value="${escapeHtml(item?.id||'')}"/>`;
+}
+
+function attributeForm(item){return `<div class="form-grid">${field('領域名稱','name',item?.name||'',{required:true})}${field('領域描述','description',item?.description||'',{type:'textarea'})}</div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" class="button button-primary">${item?'儲存變更':'新增領域'}</button></div><input type="hidden" name="id" value="${escapeHtml(item?.id||'')}"/>`;}
+
+function aiForm(){return `<div class="form-grid">${field('想理解的概念','concept','',{required:true,placeholder:'例如：非同步程式設計'})}${field('熟悉的生活或實務情境','sourceContext','',{required:true,placeholder:'例如：餐廳點餐後等待出餐'})}</div><div class="privacy-hint">${icon('alert',16)}<span>此為本機模擬服務，不會將內容送到外部 AI。</span></div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" class="button button-primary">${icon('spark',16)} 生成草稿</button></div>`;}
+
+function analogyForm(item,data){
+  const mapText=(item?.mapping||[]).map((row)=>`${row.conceptElement} → ${row.familiarElement}：${row.relationship}`).join('\n');
+  const skills=data.skills.filter((skill)=>!skill.archived);
+  return `<div class="ai-draft-alert">${icon('spark',16)}<span>${item?.origin==='mock-ai'?'這是模擬生成的 AI 草稿，請確認正確性與失效邊界。':'整理對應點，並記下比喻不適用的地方。'}</span></div><div class="form-grid">${field('概念','concept',item?.concept||'',{required:true})}${field('來源情境','sourceContext',item?.sourceContext||'')}${field('概念摘要','summary',item?.summary||'',{type:'textarea'})}${field('類比說明','analogyText',item?.analogyText||'',{type:'textarea',required:true})}${field('要素對應（每行一組）','mappingText',mapText,{type:'textarea',placeholder:'概念要素 → 熟悉要素：對應關係'})}${field('類比限制（每行一項）','limitationsText',(item?.limitations||[]).join('\n'),{type:'textarea'})}${field('易混淆點（每行一項）','confusionPointsText',(item?.confusionPoints||[]).join('\n'),{type:'textarea'})}${field('標籤（以逗號分隔）','tagsText',(item?.tags||[]).join('，'))}<label class="field"><span>關聯技能</span><select name="skillIds" multiple size="3">${skills.map((skill)=>`<option value="${skill.id}" ${(item?.skillIds||[]).includes(skill.id)?'selected':''}>${escapeHtml(skill.name)}</option>`).join('')}</select><small>可按住 Ctrl 或 Command 選擇多項。</small></label></div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" name="intent" value="draft" class="button button-secondary">儲存草稿</button><button type="submit" name="intent" value="confirm" class="button button-primary">確認並保存</button></div><input type="hidden" name="id" value="${escapeHtml(item?.id||'')}"/><input type="hidden" name="status" value="${escapeHtml(item?.status||'draft')}"/><input type="hidden" name="origin" value="${escapeHtml(item?.origin||'manual')}"/>`;
+}
+
+function activityForm(modal,data){
+  const activeQuests=data.quests.filter((quest)=>quest.status!=='archived'&&data.skills.some((skill)=>skill.id===quest.skillId&&!skill.archived));
+  const questOptions=activeQuests.map((quest)=>[quest.id,quest.title]);
+  const analogyOptions=data.analogies.filter((item)=>item.status!=='archived').map((item)=>[item.id,item.concept]);
+  const analogy=modal.analogyId||'';
+  const verifying=Boolean(analogy);
+  return `<div class="form-grid">${selectField('任務','questId',modal.questId||activeQuests[0]?.id||'',questOptions,{required:true})}${field('實際練習時間（分鐘）','durationMin','',{type:'number',min:1,step:1,required:true,placeholder:'例如：25'})}${field('練習結果（選填）','result','',{placeholder:'可以簡短記下完成內容。'})}${selectField('類比驗證方式','verificationType',verifying?'explanation':'',[['','尚未驗證'],['problem-solving','解題'],['implementation','實作'],['explanation','講解'],['quiz','測驗'],['other','自訂方式']])}<label class="field" data-verification-custom hidden><span>自訂驗證方式<b class="required-mark">*</b></span><input name="verificationTypeOther" value="" placeholder="例如：口頭演示" disabled /></label>${selectField('關聯類比卡','analogyId',analogy,[['','不關聯類比'],...analogyOptions],{required:verifying,help:'選擇驗證方式後，類比卡與證據摘要為必填。'})}${field('驗證證據摘要','verificationEvidence','',{type:'textarea',required:verifying,placeholder:'驗證時需簡短說明如何運用類比。'})}${field('心得（選填）','reflection','',{type:'textarea',placeholder:'可以記下困難、收穫或下一步。'})}</div><div class="xp-preview-note">XP 會依任務基礎分、時長、難度、連續練習與首次類比驗證計算。</div><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">取消</button><button type="submit" class="button button-primary">${modal.markComplete?'保存紀錄並完成任務':'保存練習紀錄'}</button></div><input type="hidden" name="markComplete" value="${modal.markComplete?'true':'false'}"/>`;
+}
+
+function skillDetail(skill,data){
+  if(!skill)return '<p>找不到這項技能。</p>';
+  const linkedQuests=data.quests.filter((quest)=>quest.skillId===skill.id&&!quest.archived);
+  const linkedAnalogy=data.analogies.filter((item)=>item.skillIds?.includes(skill.id)&&item.status!=='archived');
+  const status=getActivityStatus(skill,data.profile);
+  return `<div class="detail-summary"><div class="detail-level">Lv. ${getLevel(skill.totalXp,data.profile.xpRules.levelStepXp)}</div><div><strong>${Number(skill.totalXp||0).toLocaleString()} XP</strong><small>累積 XP 永久保留</small></div>${badge(activityLabels[status.status],activityTone(status.status))}</div><p>${escapeHtml(skill.description||'尚未新增技能描述。')}</p><div class="detail-section"><h3>活躍度</h3><p>${status.score} / 100 · ${status.inactiveDays} 天未練習 · 衰減起點 ${status.decayDays} 天</p><div class="activity-meter large-meter"><span class="meter-${activityTone(status.status)}" style="width:${status.score}%"></span></div></div><div class="detail-section"><h3>關聯任務</h3>${linkedQuests.length?linkedQuests.map((quest)=>`<p class="detail-list-item">${icon('tasks',15)} ${escapeHtml(quest.title)} ${badge(questStatusLabels[quest.status]||quest.status,'neutral')}</p>`).join(''):'<p class="muted-empty">尚無關聯任務。</p>'}</div><div class="detail-section"><h3>關聯類比</h3>${linkedAnalogy.length?linkedAnalogy.map((item)=>`<p class="detail-list-item">${icon('book',15)} ${escapeHtml(item.concept)} ${badge(statusLabels[item.status],'neutral')}</p>`).join(''):'<p class="muted-empty">尚無關聯類比。</p>'}</div>`;
+}
+
+function logDetail(log,data){
+  if(!log)return '<p>找不到這筆活動。</p>';
+  const breakdown=log.xpBreakdown||{};
+  const lines=[['任務基礎 XP',breakdown.baseXp],['時長加成',breakdown.durationBonus],['難度加成',breakdown.difficultyBonus],['連續練習加成',breakdown.streakBonus],['首次類比驗證',breakdown.analogyBonus]];
+  const task=data.quests.find((item)=>item.id===log.questId); const skill=data.skills.find((item)=>item.id===log.skillId); const analogy=data.analogies.find((item)=>item.id===log.analogyId);
+  return `<div class="detail-summary"><div class="detail-level">+${log.xpGained}</div><div><strong>XP</strong><small>${escapeHtml(log.localDate)} · ${log.durationMin} 分鐘</small></div></div><div class="detail-section"><h3>練習內容</h3><p><b>${escapeHtml(task?.title||'練習活動')}</b><br/>${escapeHtml(skill?.name||'技能')}</p><p>${escapeHtml(log.result||'')}</p>${log.reflection?`<blockquote>${escapeHtml(log.reflection)}</blockquote>`:''}${analogy?`<p>驗證類比：${escapeHtml(analogy.concept)} · ${escapeHtml(log.verificationType)}</p><small>${escapeHtml(log.verificationEvidence||'')}</small>`:''}</div><div class="detail-section"><h3>XP 結算明細</h3><div class="xp-breakdown">${lines.map(([label,value])=>`<div><span>${label}</span><b>+${Number(value||0)} XP</b></div>`).join('')}<div class="xp-total"><span>本次合計</span><b>+${log.xpGained} XP</b></div></div></div>`;
+}
+
+export function renderSearchResults(query,data){
+  const q=query.trim().toLowerCase(); if(q.length<2)return '';
+  const matches=[];
+  data.quests.filter((item)=>`${item.title} ${item.description}`.toLowerCase().includes(q)).slice(0,3).forEach((item)=>matches.push({kind:'任務',title:item.title,page:'tasks'}));
+  data.skills.filter((item)=>item.name.toLowerCase().includes(q)).slice(0,3).forEach((item)=>matches.push({kind:'技能',title:item.name,page:'skills'}));
+  data.analogies.filter((item)=>`${item.concept} ${item.sourceContext} ${item.analogyText}`.toLowerCase().includes(q)).slice(0,3).forEach((item)=>matches.push({kind:'類比卡',title:item.concept,page:'analogies'}));
+  return matches.length?matches.map((item)=>`<a href="#/${item.page}" class="search-result">${icon(item.page==='tasks'?'tasks':item.page==='skills'?'skills':'book',16)}<span>${escapeHtml(item.title)}</span><small>${item.kind}</small></a>`).join(''):'<div class="search-no-results">沒有找到符合的任務、技能或類比。</div>';
+}

@@ -1,0 +1,103 @@
+import { dateKey, daysSince, shiftDateKey } from './date.js';
+
+export const DEFAULT_XP_RULES = Object.freeze({
+  baseXp: 10,
+  durationStepMinutes: 15,
+  durationStepXp: 2,
+  durationCap: 8,
+  difficultyBonus: { easy: 0, medium: 3, hard: 6 },
+  streakBonusPerDay: 2,
+  streakBonusCap: 6,
+  analogyVerificationXp: 5,
+  levelStepXp: 100,
+});
+
+export const DEFAULT_DECAY_RULES = Object.freeze({
+  decayDays: 14,
+  warningDays: 3,
+  dailyLoss: 4,
+  floor: 20,
+});
+
+export function getLevel(totalXp, levelStepXp = 100) {
+  const xp = Math.max(0, Number(totalXp) || 0);
+  const level = Math.floor((1 + Math.sqrt(1 + (8 * xp) / levelStepXp)) / 2);
+  return Math.max(1, level);
+}
+
+export function levelThreshold(level, levelStepXp = 100) {
+  const n = Math.max(1, Math.floor(level));
+  return (levelStepXp * (n - 1) * n) / 2;
+}
+
+export function getDailyStreak(logs = [], timeZone = 'Asia/Taipei', now = new Date()) {
+  const days = new Set(logs.map((log) => log.localDate || dateKey(new Date(log.createdAt), timeZone)));
+  const today = dateKey(now, timeZone);
+  let cursor = days.has(today) ? today : shiftDateKey(today, -1);
+  if (!days.has(cursor)) return 0;
+  let streak = 0;
+  while (days.has(cursor)) {
+    streak += 1;
+    cursor = shiftDateKey(cursor, -1);
+  }
+  return streak;
+}
+
+export function getActivityStatus(skill, preferences = {}, now = new Date()) {
+  const rules = { ...DEFAULT_DECAY_RULES, ...(preferences.decayDefaults || {}) };
+  const decayDays = Math.max(1, Number(skill.decayDays) || rules.decayDays);
+  const inactiveDays = daysSince(skill.lastActiveAt, now, preferences.timezone || 'Asia/Taipei');
+  if (!skill.lastActiveAt || inactiveDays < decayDays - rules.warningDays) {
+    return { inactiveDays, score: 100, status: 'active', decayDays };
+  }
+  if (inactiveDays < decayDays) {
+    return { inactiveDays, score: 100, status: 'warning', decayDays };
+  }
+  const score = Math.max(rules.floor, 100 - rules.dailyLoss * (inactiveDays - decayDays + 1));
+  return { inactiveDays, score, status: 'decaying', decayDays };
+}
+
+export function calculateXp({
+  quest,
+  durationMinutes,
+  logs = [],
+  analogy,
+  verificationType = '',
+  preferences = {},
+  now = new Date(),
+}) {
+  const rules = { ...DEFAULT_XP_RULES, ...(preferences.xpRules || {}) };
+  const difficulty = { ...DEFAULT_XP_RULES.difficultyBonus, ...(rules.difficultyBonus || {}) };
+  const localDate = dateKey(now, preferences.timezone || 'Asia/Taipei');
+  const alreadyPracticedToday = logs.some((log) => (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone)) === localDate);
+  const durationBonus = Math.min(
+    Math.floor(Math.max(0, Number(durationMinutes) || 0) / rules.durationStepMinutes) * rules.durationStepXp,
+    rules.durationCap,
+  );
+  const difficultyBonus = Number(difficulty[quest.difficulty]) || 0;
+  const priorStreak = alreadyPracticedToday ? 0 : getDailyStreak(logs, preferences.timezone, now);
+  const streakDays = alreadyPracticedToday ? 0 : priorStreak + 1;
+  const streakBonus = alreadyPracticedToday
+    ? 0
+    : Math.min(streakDays * rules.streakBonusPerDay, rules.streakBonusCap);
+  const analogyBonus = verificationType && analogy && !analogy.verificationRewardGranted
+    ? rules.analogyVerificationXp
+    : 0;
+  const baseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
+  const breakdown = {
+    baseXp,
+    durationBonus,
+    difficultyBonus,
+    streakBonus,
+    analogyBonus,
+    streakDays,
+  };
+  return {
+    totalXp: Object.entries(breakdown)
+      .filter(([key]) => key !== 'streakDays')
+      .reduce((sum, [, value]) => sum + value, 0),
+    breakdown,
+    localDate,
+    xpRuleSnapshot: structuredClone({ ...rules, difficultyBonus: difficulty }),
+  };
+}

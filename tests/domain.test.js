@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dateKey, dayDifference, shiftDateKey } from '../src/domain/date.js';
+import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src/domain/xpEngine.js';
+import { getRecommendations } from '../src/services/questService.js';
+
+const now = new Date('2026-12-04T05:00:00.000Z');
+
+test('Taipei date keys and day arithmetic stay calendar based', () => {
+  assert.equal(dateKey(now, 'Asia/Taipei'), '2026-12-04');
+  assert.equal(shiftDateKey('2026-12-01', 3), '2026-12-04');
+  assert.equal(dayDifference('2026-11-30', '2026-12-04'), 4);
+});
+
+test('level thresholds preserve XP and use the configured triangular curve', () => {
+  assert.equal(getLevel(0), 1);
+  assert.equal(getLevel(99), 1);
+  assert.equal(getLevel(100), 2);
+  assert.equal(getLevel(299), 2);
+  assert.equal(getLevel(300), 3);
+});
+
+test('activity warning begins 3 days before decay and activity score respects its floor', () => {
+  const preferences = { timezone: 'Asia/Taipei', decayDefaults: { decayDays: 14, warningDays: 3, dailyLoss: 4, floor: 20 } };
+  const atDays = (days) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  assert.equal(getActivityStatus({ lastActiveAt: atDays(10), decayDays: 14 }, preferences, now).status, 'active');
+  assert.equal(getActivityStatus({ lastActiveAt: atDays(11), decayDays: 14 }, preferences, now).status, 'warning');
+  assert.equal(getActivityStatus({ lastActiveAt: atDays(13), decayDays: 14 }, preferences, now).score, 100);
+  assert.equal(getActivityStatus({ lastActiveAt: atDays(14), decayDays: 14 }, preferences, now).score, 96);
+  assert.equal(getActivityStatus({ lastActiveAt: atDays(50), decayDays: 14 }, preferences, now).score, 20);
+});
+
+test('streak counts consecutive local dates ending today or yesterday', () => {
+  const logs = ['2026-12-01', '2026-12-02', '2026-12-03'].map((localDate) => ({ localDate }));
+  assert.equal(getDailyStreak(logs, 'Asia/Taipei', now), 3);
+  assert.equal(getDailyStreak([...logs, { localDate: '2026-12-04' }], 'Asia/Taipei', now), 4);
+  assert.equal(getDailyStreak([{ localDate: '2026-11-30' }], 'Asia/Taipei', now), 0);
+});
+
+test('XP formula applies time, difficulty, first-day streak and first analogy verification bonuses', () => {
+  const result = calculateXp({ quest: { baseXp: 10, difficulty: 'medium' }, durationMinutes: 30, logs: [], analogy: { verificationRewardGranted: false }, verificationType: 'explanation', preferences: { timezone: 'Asia/Taipei' }, now });
+  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, streakDays: 1 });
+  assert.equal(result.totalXp, 24);
+  assert.equal(result.localDate, '2026-12-04');
+});
+
+test('same-day additional activity does not receive another streak or analogy reward', () => {
+  const result = calculateXp({ quest: { baseXp: 10, difficulty: 'easy' }, durationMinutes: 15, logs: [{ localDate: '2026-12-04' }], analogy: { verificationRewardGranted: true }, verificationType: 'quiz', preferences: { timezone: 'Asia/Taipei' }, now });
+  assert.equal(result.breakdown.streakBonus, 0);
+  assert.equal(result.breakdown.analogyBonus, 0);
+  assert.equal(result.totalXp, 12);
+});
+
+test('recommendations prioritize decaying skills and return up to three open tasks', () => {
+  const data = {
+    profile: { timezone: 'Asia/Taipei', decayDefaults: { decayDays: 14, warningDays: 3, dailyLoss: 4, floor: 20 } },
+    skills: [
+      { id: 'active', name: '程式設計', lastActiveAt: '2026-12-02T05:00:00Z', decayDays: 14 },
+      { id: 'decaying', name: '系統分析', lastActiveAt: '2026-11-20T05:00:00Z', decayDays: 14 },
+    ],
+    quests: [
+      { id: 'routine', skillId: 'active', title: '一般練習', priority: 5, estimatedDurationMin: 15, status: 'todo', updatedAt: '2026-12-03' },
+      { id: 'risk', skillId: 'decaying', title: '回溫練習', priority: 1, estimatedDurationMin: 15, status: 'todo', updatedAt: '2026-12-02' },
+    ],
+  };
+  const list = getRecommendations(data, now);
+  assert.equal(list[0].id, 'risk');
+  assert.match(list[0].reason, /未練習/);
+  assert.equal(list.length, 2);
+});

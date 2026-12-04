@@ -1,0 +1,100 @@
+import { dateKey, daysAgoIso } from '../domain/date.js';
+import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+
+const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
+const SESSION_KEY = 'analogy-rpg.mock-session.v1';
+
+function createSeedData(now = new Date()) {
+  const timezone = 'Asia/Taipei';
+  const attributes = [
+    { id: 'attr-programming', name: '程式設計', description: '用程式將想法轉成可執行的作品。', sortOrder: 0, archived: false },
+    { id: 'attr-analysis', name: '系統分析', description: '理解問題、需求與系統之間的關係。', sortOrder: 1, archived: false },
+    { id: 'attr-communication', name: '溝通', description: '清楚說明想法並理解他人。', sortOrder: 2, archived: false },
+    { id: 'attr-fitness', name: '體能', description: '建立可持續的身體練習。', sortOrder: 3, archived: false },
+  ];
+  const skills = [
+    { id: 'skill-js', attributeId: 'attr-programming', name: 'JavaScript', description: '以 JavaScript 實作互動式網頁。', totalXp: 360, lastActiveAt: daysAgoIso(3, now), decayDays: 14, archived: false },
+    { id: 'skill-data-structures', attributeId: 'attr-programming', name: '資料結構', description: '理解常用資料結構及其取捨。', totalXp: 220, lastActiveAt: daysAgoIso(7, now), decayDays: 14, archived: false },
+    { id: 'skill-system-analysis', attributeId: 'attr-analysis', name: '系統分析', description: '將使用者問題整理成可驗收的系統需求。', totalXp: 280, lastActiveAt: daysAgoIso(14, now), decayDays: 14, archived: false },
+    { id: 'skill-speaking', attributeId: 'attr-communication', name: '口語表達', description: '用簡明結構說明複雜概念。', totalXp: 120, lastActiveAt: daysAgoIso(6, now), decayDays: 14, archived: false },
+    { id: 'skill-strength', attributeId: 'attr-fitness', name: '肌力訓練', description: '維持規律的基礎肌力練習。', totalXp: 80, lastActiveAt: daysAgoIso(10, now), decayDays: 14, archived: false },
+  ];
+  const analogies = [
+    { id: 'analogy-queue', concept: '佇列（Queue）', summary: '依照先進先出的順序處理資料。', sourceContext: '咖啡店取餐隊伍', analogyText: '像咖啡店的取餐隊伍：先到的人先拿到餐點。', mapping: [{ conceptElement: '資料項目', familiarElement: '排隊顧客', relationship: '依加入順序等待處理' }, { conceptElement: '出隊', familiarElement: '取餐離開', relationship: '最早加入的項目先離開' }], limitations: ['緊急插隊需要額外的優先規則。'], confusionPoints: ['佇列不同於後進先出的堆疊。'], tags: ['資料結構', '先進先出'], skillIds: ['skill-data-structures'], status: 'verified', verifiedCount: 2, verificationNote: '曾用於講解列印工作如何排隊。', verificationRewardGranted: true, createdAt: daysAgoIso(9, now), updatedAt: daysAgoIso(1, now) },
+    { id: 'analogy-http', concept: 'HTTP 請求與回應', summary: '用戶端提出請求，伺服器回傳結果。', sourceContext: '郵局寄送包裹', analogyText: '瀏覽器像寄件人送出包裹，伺服器像收件單位處理後回覆。', mapping: [{ conceptElement: 'Request', familiarElement: '寄件單', relationship: '描述希望伺服器處理的內容' }, { conceptElement: 'Response', familiarElement: '回郵或收件結果', relationship: '回傳狀態與資料' }], limitations: ['網路請求不一定同步完成，也可能逾時或失敗。'], confusionPoints: ['HTTP 狀態碼不是回應本文本身。'], tags: ['網路', 'Web'], skillIds: ['skill-system-analysis', 'skill-js'], status: 'verified', verifiedCount: 1, verificationNote: '用於說明前後端資料交換。', verificationRewardGranted: true, createdAt: daysAgoIso(13, now), updatedAt: daysAgoIso(2, now) },
+    { id: 'analogy-firestore', concept: 'Firestore 文件資料庫', summary: '把相關欄位收在文件中，再放進集合管理。', sourceContext: '有標籤的個人資料夾', analogyText: '像把一個人的資料放進有名稱的資料夾，再依使用者分區。', mapping: [{ conceptElement: 'Document', familiarElement: '單一資料夾', relationship: '保存一筆結構化資料' }], limitations: ['文件資料庫的查詢與關聯方式不同於傳統 SQL。'], confusionPoints: ['資料夾比喻不代表文件可以無限巢狀。'], tags: ['Firebase', '資料庫'], skillIds: ['skill-system-analysis'], status: 'organized', verifiedCount: 0, verificationNote: '', verificationRewardGranted: false, createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
+  ];
+  const today = dateKey(now, timezone);
+  const quests = [
+    { id: 'quest-login-model', title: '完成登入流程資料模型', description: '釐清 Google 登入後個人資料如何建立與同步。', skillId: 'skill-system-analysis', analogyId: 'analogy-firestore', type: 'practice', difficulty: 'medium', estimatedDurationMin: 25, baseXp: 10, priority: 5, dueAt: today, recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(1, now), updatedAt: daysAgoIso(1, now) },
+    { id: 'quest-queue-card', title: '整理演算法類比卡', description: '補完整佇列類比的對應點與限制。', skillId: 'skill-data-structures', analogyId: 'analogy-queue', type: 'practice', difficulty: 'easy', estimatedDurationMin: 20, baseXp: 10, priority: 3, dueAt: '', recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
+    { id: 'quest-speaking-weekly', title: '完成每週溝通練習', description: '用三分鐘講解一個本週學到的概念。', skillId: 'skill-speaking', analogyId: '', type: 'practice', difficulty: 'medium', estimatedDurationMin: 15, baseXp: 10, priority: 2, dueAt: today, recurrence: 'weekly', isBlocked: false, status: 'todo', createdAt: daysAgoIso(4, now), updatedAt: daysAgoIso(4, now) },
+    { id: 'quest-js-example', title: '為陣列方法補一個實作例子', description: '用一個小範例檢查自己對 map 與 filter 的理解。', skillId: 'skill-js', analogyId: '', type: 'practice', difficulty: 'easy', estimatedDurationMin: 20, baseXp: 10, priority: 2, dueAt: '', recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
+    { id: 'quest-strength', title: '完成短版肌力練習', description: '依自己的安全範圍完成一次基礎練習。', skillId: 'skill-strength', analogyId: '', type: 'practice', difficulty: 'easy', estimatedDurationMin: 15, baseXp: 10, priority: 1, dueAt: '', recurrence: 'weekly', isBlocked: false, status: 'todo', createdAt: daysAgoIso(8, now), updatedAt: daysAgoIso(8, now) },
+  ];
+  const activityLogs = [1, 2, 3, 4].map((days, index) => {
+    const timestamp = daysAgoIso(days, now);
+    const quest = index % 2 ? quests[1] : quests[3];
+    const streakBonus = [6, 6, 4, 2][index];
+    const analogyBonus = index === 1 ? 5 : 0;
+    const xpBreakdown = { baseXp: 10, durationBonus: 2, difficultyBonus: 0, streakBonus, analogyBonus };
+    return { id: `seed-log-${index + 1}`, questId: quest.id, skillId: quest.skillId, analogyId: index === 1 ? 'analogy-queue' : '', durationMin: 20, result: '完成一段練習並整理重點。', reflection: '', verificationType: index === 1 ? 'explanation' : '', verificationEvidence: index === 1 ? '口頭說明先進先出規則。' : '', xpGained: Object.values(xpBreakdown).reduce((sum,value)=>sum+value,0), xpBreakdown, xpRuleSnapshot: structuredClone(DEFAULT_XP_RULES), localDate: dateKey(new Date(timestamp), timezone), createdAt: timestamp };
+  });
+  return {
+    profile: { uid: 'demo-steven', displayName: 'Steven', email: 'steven@example.test', timezone, reminderTime: '20:00', reminderEnabled: true, weeklyGoalDays: 0, xpRules: structuredClone(DEFAULT_XP_RULES), decayDefaults: structuredClone(DEFAULT_DECAY_RULES), createdAt: now.toISOString() },
+    attributes,
+    skills,
+    analogies,
+    quests,
+    activityLogs,
+    dailyProgress: {},
+    schemaVersion: 1,
+  };
+}
+
+export class MockRepository {
+  constructor(storage = globalThis.localStorage, now = () => new Date()) {
+    this.storage = storage;
+    this.now = now;
+    this.memory = null;
+  }
+
+  load() {
+    try {
+      const saved = this.storage?.getItem(STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // The in-memory adapter keeps the prototype usable when storage is blocked.
+    }
+    if (!this.memory) this.memory = createSeedData(this.now());
+    return structuredClone(this.memory);
+  }
+
+  save(state) {
+    this.memory = structuredClone(state);
+    try { this.storage?.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* memory fallback */ }
+    return this.load();
+  }
+
+  transact(mutator) {
+    const draft = this.load();
+    const result = mutator(draft);
+    this.save(draft);
+    return { state: this.load(), result };
+  }
+
+  reset() {
+    try { this.storage?.removeItem(STORAGE_KEY); } catch { /* memory fallback */ }
+    this.memory = createSeedData(this.now());
+    return this.load();
+  }
+
+  clear() {
+    try { this.storage?.removeItem(STORAGE_KEY); } catch { /* memory fallback */ }
+    this.memory = null;
+  }
+}
+
+export const repository = new MockRepository();
+export const DEMO_SESSION_KEY = SESSION_KEY;
+export const MOCK_DATA_KEY = STORAGE_KEY;
