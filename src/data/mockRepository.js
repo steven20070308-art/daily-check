@@ -3,6 +3,81 @@ import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
+const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
+const SEEDED_SKILL_XP = new Map([
+  ['skill-js', 360],
+  ['skill-data-structures', 220],
+  ['skill-system-analysis', 280],
+  ['skill-speaking', 120],
+  ['skill-strength', 80],
+]);
+const SEEDED_ANALOGY_IDS = new Set(['analogy-queue', 'analogy-http', 'analogy-firestore']);
+const SEEDED_QUEST_IDS = new Set(['quest-login-model', 'quest-queue-card', 'quest-speaking-weekly', 'quest-js-example', 'quest-strength']);
+
+function createProfile(now, identity = {}) {
+  return {
+    uid: identity.uid || '',
+    displayName: identity.displayName || '',
+    email: identity.email || '',
+    photoURL: identity.photoURL || '',
+    timezone: 'Asia/Taipei',
+    reminderTime: '20:00',
+    reminderEnabled: true,
+    weeklyGoalDays: 0,
+    xpRules: structuredClone(DEFAULT_XP_RULES),
+    decayDefaults: structuredClone(DEFAULT_DECAY_RULES),
+    createdAt: now.toISOString(),
+  };
+}
+
+function createEmptyUserData(now = new Date()) {
+  return {
+    profile: createProfile(now),
+    attributes: [],
+    skills: [],
+    analogies: [],
+    quests: [],
+    activityLogs: [],
+    dailyProgress: {},
+    schemaVersion: 1,
+    userSeedCleanupVersion: 1,
+  };
+}
+
+function removeDemoSeedContent(state) {
+  const before = JSON.stringify(state);
+  state.attributes = Array.isArray(state.attributes) ? state.attributes : [];
+  state.skills = Array.isArray(state.skills) ? state.skills : [];
+  state.analogies = Array.isArray(state.analogies) ? state.analogies : [];
+  state.quests = Array.isArray(state.quests) ? state.quests : [];
+  state.activityLogs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+
+  // The seed activity records are always examples. Keep real practice logs and
+  // any seed records they reference so existing personal work remains intact.
+  state.activityLogs = state.activityLogs.filter((log) => !String(log.id || '').startsWith('seed-log-'));
+  const referencedQuestIds = new Set(state.activityLogs.map((log) => log.questId).filter(Boolean));
+  state.quests = state.quests.filter((quest) => !SEEDED_QUEST_IDS.has(quest.id) || referencedQuestIds.has(quest.id));
+
+  const referencedSkillIds = new Set([
+    ...state.quests.map((quest) => quest.skillId),
+    ...state.activityLogs.map((log) => log.skillId),
+  ].filter(Boolean));
+  state.skills = state.skills.filter((skill) => !SEEDED_SKILL_XP.has(skill.id) || referencedSkillIds.has(skill.id));
+  state.skills.forEach((skill) => {
+    const seedXp = SEEDED_SKILL_XP.get(skill.id);
+    if (seedXp) skill.totalXp = Math.max(0, Number(skill.totalXp || 0) - seedXp);
+  });
+
+  const referencedAttributeIds = new Set(state.skills.map((skill) => skill.attributeId).filter(Boolean));
+  state.attributes = state.attributes.filter((attribute) => !SEEDED_ATTRIBUTE_IDS.has(attribute.id) || referencedAttributeIds.has(attribute.id));
+
+  const referencedAnalogyIds = new Set([
+    ...state.quests.map((quest) => quest.analogyId),
+    ...state.activityLogs.map((log) => log.analogyId),
+  ].filter(Boolean));
+  state.analogies = state.analogies.filter((analogy) => !SEEDED_ANALOGY_IDS.has(analogy.id) || referencedAnalogyIds.has(analogy.id));
+  return before !== JSON.stringify(state);
+}
 
 function createSeedData(now = new Date()) {
   const timezone = 'Asia/Taipei';
@@ -41,7 +116,7 @@ function createSeedData(now = new Date()) {
     return { id: `seed-log-${index + 1}`, questId: quest.id, skillId: quest.skillId, analogyId: index === 1 ? 'analogy-queue' : '', durationMin: 20, result: '完成一段練習並整理重點。', reflection: '', verificationType: index === 1 ? 'explanation' : '', verificationEvidence: index === 1 ? '口頭說明先進先出規則。' : '', xpGained: Object.values(xpBreakdown).reduce((sum,value)=>sum+value,0), xpBreakdown, xpRuleSnapshot: structuredClone(DEFAULT_XP_RULES), localDate: dateKey(new Date(timestamp), timezone), createdAt: timestamp };
   });
   return {
-    profile: { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test', timezone, reminderTime: '20:00', reminderEnabled: true, weeklyGoalDays: 0, xpRules: structuredClone(DEFAULT_XP_RULES), decayDefaults: structuredClone(DEFAULT_DECAY_RULES), createdAt: now.toISOString() },
+    profile: createProfile(now, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' }),
     attributes,
     skills,
     analogies,
@@ -71,23 +146,33 @@ export class MockRepository {
   }
 
   load() {
-    try {
-      const saved = this.storage?.getItem(this.storageKey);
-      if (saved) {
+    const isDemoNamespace = this.storageKey === STORAGE_KEY;
+    let saved = null;
+    try { saved = this.storage?.getItem(this.storageKey); } catch { /* use the in-memory adapter when storage is blocked */ }
+    if (saved) {
+      try {
         const state = JSON.parse(saved);
-        if (this.storageKey === STORAGE_KEY && state.profile) {
-          const needsDemoIdentity = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
+        let changed = false;
+        if (isDemoNamespace && state.profile) {
+          changed = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
           state.profile.uid = 'demo-user';
           state.profile.displayName = '測試者';
           state.profile.email = 'demo@example.test';
-          if (needsDemoIdentity) this.storage?.setItem(this.storageKey, JSON.stringify(state));
+        } else if (!isDemoNamespace && state.userSeedCleanupVersion !== 1) {
+          changed = removeDemoSeedContent(state);
+          state.userSeedCleanupVersion = 1;
+          changed = true;
         }
+        if (changed) {
+          try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* keep the cleaned account data in memory */ }
+        }
+        this.memory = structuredClone(state);
         return state;
+      } catch {
+        // Fall through to a fresh namespace if saved data is invalid.
       }
-    } catch {
-      // The in-memory adapter keeps the prototype usable when storage is blocked.
     }
-    if (!this.memory) this.memory = createSeedData(this.now());
+    if (!this.memory) this.memory = isDemoNamespace ? createSeedData(this.now()) : createEmptyUserData(this.now());
     return structuredClone(this.memory);
   }
 
@@ -106,7 +191,7 @@ export class MockRepository {
 
   reset() {
     try { this.storage?.removeItem(this.storageKey); } catch { /* memory fallback */ }
-    this.memory = createSeedData(this.now());
+    this.memory = this.storageKey === STORAGE_KEY ? createSeedData(this.now()) : createEmptyUserData(this.now());
     return this.load();
   }
 

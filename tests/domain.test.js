@@ -30,6 +30,42 @@ test('Google user namespaces keep local learning data separate from demo data an
   assert.equal(repo.load().profile.displayName, 'Google learner A');
 });
 
+test('new Google user namespaces start with empty learning collections while demo mode stays populated', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const repo = new MockRepository(storage, () => now);
+  repo.setNamespace('google-user-empty');
+  const account = repo.load();
+  assert.deepEqual(account.attributes, []);
+  assert.deepEqual(account.skills, []);
+  assert.deepEqual(account.analogies, []);
+  assert.deepEqual(account.quests, []);
+  assert.deepEqual(account.activityLogs, []);
+  repo.setNamespace('demo');
+  assert.ok(repo.load().attributes.length > 0);
+  assert.ok(repo.load().quests.length > 0);
+});
+
+test('Google namespace migration removes bundled samples once and preserves personal records and XP', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const legacy = new MockRepository(storage, () => now).load();
+  legacy.skills.find((skill) => skill.id === 'skill-js').totalXp += 25;
+  legacy.quests.push({ id: 'quest-personal', title: '我的 JavaScript 練習', skillId: 'skill-js', analogyId: '', status: 'todo' });
+  legacy.activityLogs.push({ id: 'log-personal', questId: 'quest-personal', skillId: 'skill-js', analogyId: '', xpGained: 25 });
+  values.set('analogy-rpg.mock-data.v1.user.google-user-legacy', JSON.stringify(legacy));
+
+  const repo = new MockRepository(storage, () => now);
+  repo.setNamespace('google-user-legacy');
+  const migrated = repo.load();
+  assert.deepEqual(migrated.quests.map((quest) => quest.id), ['quest-personal']);
+  assert.deepEqual(migrated.activityLogs.map((log) => log.id), ['log-personal']);
+  assert.deepEqual(migrated.skills.map((skill) => skill.id), ['skill-js']);
+  assert.deepEqual(migrated.analogies, []);
+  assert.equal(migrated.skills[0].totalXp, 25);
+  assert.equal(repo.load().skills[0].totalXp, 25);
+});
+
 test('demo profile always uses the neutral tester identity, including saved legacy data', () => {
   const values = new Map([['analogy-rpg.mock-data.v1', JSON.stringify({
     profile: { uid: 'demo-steven', displayName: 'Steven', email: 'steven@example.test' },
