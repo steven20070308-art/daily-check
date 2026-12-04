@@ -222,8 +222,11 @@ async function handleSubmit(event) {
       } catch (error) {
         form.removeAttribute('aria-busy');
         if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
-        if (status) status.textContent = error.message || '產生草稿失敗，請檢查連線後重試。';
-        toast(error.message || '產生草稿失敗，請稍後再試。', 'error');
+        const errorMessage = /timeout|timed out/i.test(error.message || '')
+          ? 'Gemini 回應逾時，請稍後再試。'
+          : error.message || '產生草稿失敗，請檢查連線後重試。';
+        if (status) status.textContent = errorMessage;
+        toast(errorMessage, 'error');
       }
       return;
     }

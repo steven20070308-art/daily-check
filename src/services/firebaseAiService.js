@@ -59,6 +59,7 @@ async function initializeModel() {
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: schema,
+      thinkingConfig: { thinkingLevel: aiSdk.ThinkingLevel.LOW },
       maxOutputTokens: 2600,
     },
   });
