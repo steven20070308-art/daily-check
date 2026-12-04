@@ -58,3 +58,9 @@ test('time-based greetings and rolling seven-day labels are localized', () => {
   assert.match(translateText('連續練習', 'de'), /Übungsserie/);
   assert.match(translateText('近 7 日有效練習', 'pt-BR'), /últimos 7 dias/);
 });
+
+test('Spanish translates newly verified cards as verified, not analyzed', () => {
+  const translated = translateText('2 張本週新驗證', 'es');
+  assert.match(translated, /verificadas/);
+  assert.doesNotMatch(translated, /analizadas/);
+});

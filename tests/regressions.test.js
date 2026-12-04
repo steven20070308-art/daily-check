@@ -18,8 +18,13 @@ class MemoryStorage {
 
 const now = new Date('2026-12-04T12:15:00.000Z');
 
-test('JSON import validates the backup, replaces collections, and preserves the current account identity', () => {
-  const repository = new MockRepository(new MemoryStorage(), () => now);
+test('demo JSON import preserves seed skills, XP, and logs in Google data while keeping the current identity', () => {
+  const storage = new MemoryStorage();
+  const repository = new MockRepository(storage, () => now);
+  repository.setNamespace('demo');
+  const demoBackup = repository.load();
+  const contents = exportUserData(demoBackup);
+
   repository.setNamespace('google-learner');
   repository.transact((state) => {
     state.profile.uid = 'uid-current';
@@ -27,21 +32,26 @@ test('JSON import validates the backup, replaces collections, and preserves the 
     state.profile.email = 'current@example.com';
   });
   const current = repository.load();
-  const backup = structuredClone(current);
-  backup.profile.uid = 'uid-from-other-file';
-  backup.profile.displayName = 'Wrong Identity';
-  backup.profile.email = 'wrong@example.com';
-  backup.skills.push({ id: 'skill-imported', name: 'Imported skill', totalXp: 20 });
-  const contents = exportUserData(backup);
   const restored = importUserData(contents, current, repository);
   assert.equal(restored.profile.uid, 'uid-current');
   assert.equal(restored.profile.displayName, 'Current Learner');
   assert.equal(restored.profile.email, 'current@example.com');
-  assert.ok(repository.load().skills.some((skill) => skill.id === 'skill-imported'));
+  assert.equal(restored.skills.length, 5);
+  assert.equal(restored.skills.reduce((sum, skill) => sum + skill.totalXp, 0), 1060);
+  assert.equal(restored.activityLogs.length, 4);
+  assert.equal(restored.userSeedCleanupVersion, 1);
+
+  const reloadedGoogleRepo = new MockRepository(storage, () => now);
+  reloadedGoogleRepo.setNamespace('google-learner');
+  const reloaded = reloadedGoogleRepo.load();
+  assert.equal(reloaded.skills.length, 5);
+  assert.equal(reloaded.skills.reduce((sum, skill) => sum + skill.totalXp, 0), 1060);
+  assert.equal(reloaded.activityLogs.length, 4);
+
   assert.throws(() => prepareUserDataImport('{bad json', current), /JSON 檔案格式/);
-  assert.throws(() => prepareUserDataImport(JSON.stringify({ formatVersion: 99, data: backup }), current), /支援/);
+  assert.throws(() => prepareUserDataImport(JSON.stringify({ formatVersion: 99, data: demoBackup }), current), /支援/);
   assert.throws(() => prepareUserDataImport(JSON.stringify({ formatVersion: 1, data: { profile: {} } }), current), /資料結構不完整/);
-  assert.ok(repository.load().skills.some((skill) => skill.id === 'skill-imported'), 'invalid imports do not alter saved data');
+  assert.equal(reloadedGoogleRepo.load().skills.length, 5, 'invalid imports do not alter saved data');
 });
 
 test('confirming edits to an already verified analogy preserves its status and count', () => {

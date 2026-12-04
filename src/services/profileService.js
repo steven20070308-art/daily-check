@@ -68,6 +68,10 @@ export function prepareUserDataImport(contents, currentState) {
     photoURL: identity.photoURL || '',
   };
   safeData.dailyProgress ||= {};
+  // Imported backups may intentionally contain demo seed records. Mark the
+  // current cleanup migration as complete so MockRepository.load() does not
+  // mistake those imported records for disposable starter content.
+  safeData.userSeedCleanupVersion = 1;
   return safeData;
 }
 

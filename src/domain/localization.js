@@ -279,7 +279,7 @@ const additionalPhrases = {
   '連續練習': { es: 'Racha de práctica', 'pt-BR': 'Sequência de práticas' },
   '近 7 日已練習': { es: 'Práctica de los últimos 7 días', 'pt-BR': 'Prática nos últimos 7 dias' },
   '近 7 日 +': { es: 'Últimos 7 días +', 'pt-BR': 'Últimos 7 dias +' },
-  '張本週新驗證': { es: ' analizadas por primera vez esta semana', 'pt-BR': ' verificadas pela primeira vez nesta semana' },
+  '張本週新驗證': { es: ' verificadas por primera vez esta semana', 'pt-BR': ' verificadas pela primeira vez nesta semana' },
   '近 7 日有效練習': { es: 'Días de práctica activa (últimos 7 días)', 'pt-BR': 'Dias de prática ativa (últimos 7 dias)' },
   '近 7 日練習時間': { es: 'Tiempo de práctica (últimos 7 días)', 'pt-BR': 'Tempo de prática (últimos 7 dias)' },
   '近 7 日獲得 XP': { es: 'XP obtenida (últimos 7 días)', 'pt-BR': 'XP obtido (últimos 7 dias)' },
