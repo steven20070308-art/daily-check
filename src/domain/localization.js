@@ -491,6 +491,15 @@ const additionalPhrases = {
   '標籤': { es: 'Etiqueta', 'pt-BR': 'Etiqueta' },
   '看參考答案': { es: 'Ver respuesta de referencia', 'pt-BR': 'Ver resposta de referência' },
   '類比卡關聯技能': { es: 'Habilidad vinculada a la analogía', 'pt-BR': 'Habilidade vinculada à analogia' },
+  '記錄類比驗證': { en: 'Log analogy verification', de: 'Analogieverifizierung erfassen', ja: '類比の検証を記録', ko: '비유 검증 기록', fr: 'Consigner la vérification de l’analogie', id: 'Catat verifikasi analogi', es: 'Registrar verificación de analogía', 'pt-BR': 'Registrar verificação de analogia' },
+  '先記錄這張類比卡的驗證方式與證據；任務可選填。': { en: 'Record how you verified this card and the evidence. Linking a task is optional.', de: 'Halte die Prüfmethode und den Beleg für diese Karte fest. Eine Aufgabe ist optional.', ja: 'このカードの検証方法と根拠を記録します。タスクの関連付けは任意です。', ko: '이 카드의 검증 방법과 근거를 기록합니다. 작업 연결은 선택 사항입니다.', fr: 'Consignez la méthode et la preuve de vérification de cette carte. Lier une tâche est facultatif.', id: 'Catat metode dan bukti verifikasi kartu ini. Mengaitkan tugas bersifat opsional.', es: 'Registra el método y la evidencia de verificación de esta tarjeta. La tarea es opcional.', 'pt-BR': 'Registre o método e a evidência de verificação deste cartão. A tarefa é opcional.' },
+  '關聯任務（選填）': { en: 'Related task (optional)', de: 'Zugehörige Aufgabe (optional)', ja: '関連タスク（任意）', ko: '관련 작업(선택 사항)', fr: 'Tâche associée (facultatif)', id: 'Tugas terkait (opsional)', es: 'Tarea vinculada (opcional)', 'pt-BR': 'Tarefa vinculada (opcional)' },
+  '不關聯任務': { en: 'No task linked', de: 'Keine Aufgabe verknüpfen', ja: 'タスクを関連付けない', ko: '작업 연결 안 함', fr: 'Aucune tâche associée', id: 'Tanpa tugas terkait', es: 'Sin tarea vinculada', 'pt-BR': 'Sem tarefa vinculada' },
+  '今日 XP': { en: 'XP today', de: 'XP heute', ja: '今日のXP', ko: '오늘의 XP', fr: 'XP du jour', id: 'XP hari ini', es: 'XP de hoy', 'pt-BR': 'XP de hoje' },
+  '今日 XP 進度': { en: 'Today’s XP progress', de: 'XP-Fortschritt heute', ja: '今日のXP進捗', ko: '오늘의 XP 진행률', fr: 'Progression XP du jour', id: 'Progres XP hari ini', es: 'Progreso de XP de hoy', 'pt-BR': 'Progresso de XP de hoje' },
+  '已解鎖的成就永久保留；選擇一個稱號佩戴在名字旁。': { en: 'Unlocked achievements are permanent. Choose a title to display beside your name.', de: 'Freigeschaltete Erfolge bleiben dauerhaft erhalten. Wähle einen Titel neben deinem Namen.', ja: '解除した実績は保持されます。名前の横に表示する称号を選択できます。', ko: '해제한 업적은 영구적으로 유지됩니다. 이름 옆에 표시할 칭호를 선택하세요.', fr: 'Les succès débloqués sont conservés. Choisissez un titre à afficher à côté de votre nom.', id: 'Pencapaian yang terbuka akan tersimpan permanen. Pilih gelar untuk ditampilkan di samping nama Anda.', es: 'Los logros desbloqueados son permanentes. Elige un título para mostrar junto a tu nombre.', 'pt-BR': 'As conquistas desbloqueadas são permanentes. Escolha um título para exibir ao lado do seu nome.' },
+  '查看稱號與成就': { en: 'View titles & achievements', de: 'Titel und Erfolge ansehen', ja: '称号と実績を見る', ko: '칭호 및 업적 보기', fr: 'Voir les titres et succès', id: 'Lihat gelar & pencapaian', es: 'Ver títulos y logros', 'pt-BR': 'Ver títulos e conquistas' },
+  '你的學習里程碑與佩戴稱號都在獨立頁面查看。': { en: 'View your learning milestones and equipped title on their own page.', de: 'Lernmeilensteine und ausgewählte Titel findest du auf einer eigenen Seite.', ja: '学習の達成状況と装備中の称号を専用ページで確認できます。', ko: '학습 이정표와 장착한 칭호를 별도 페이지에서 확인할 수 있습니다.', fr: 'Consultez vos étapes d’apprentissage et votre titre sur une page dédiée.', id: 'Lihat pencapaian belajar dan gelar terpasang di halaman khusus.', es: 'Consulta tus hitos de aprendizaje y títulos equipados en su propia página.', 'pt-BR': 'Consulte seus marcos de aprendizagem e títulos equipados em uma página própria.' },
   '不建立任務，直接把閱讀或講解驗證記到這張卡所屬技能。': { es: 'Registra la lectura o explicación en la habilidad vinculada a esta tarjeta, sin crear una tarea.', 'pt-BR': 'Registre a leitura ou explicação na habilidade vinculada a este cartão, sem criar uma tarefa.' },
   '基礎 XP 每段分鐘': { es: 'Minutos por bloque de XP base', 'pt-BR': 'Minutos por bloco de XP base' },
   '時長加成上限 XP': { es: 'Límite de bonificación por duración (XP)', 'pt-BR': 'Limite do bônus de duração (XP)' },
@@ -534,6 +543,7 @@ const additionalPhrases = {
   '安排一段今天真的做得到的練習。': { es: 'Planifica una práctica que sí puedas completar hoy.', 'pt-BR': 'Planeje uma prática que você consiga concluir hoje.' },
   '回顧練習、XP 與技能活躍趨勢。': { es: 'Revisa tus prácticas, XP y la actividad de tus habilidades.', 'pt-BR': 'Revise suas práticas, XP e a atividade das habilidades.' },
   '調整提醒、計分與個人偏好。': { es: 'Ajusta los recordatorios, la puntuación y tus preferencias.', 'pt-BR': 'Ajuste os lembretes, a pontuação e suas preferências.' },
+  '查看已解鎖的成長足跡，並選擇佩戴稱號。': { en: 'Review your achievements and choose a title to wear.', de: 'Sieh dir deine Erfolge an und wähle einen Titel aus.', ja: '実績を確認し、表示する称号を選択できます。', ko: '업적을 확인하고 표시할 칭호를 선택하세요.', fr: 'Consultez vos succès et choisissez un titre à afficher.', id: 'Lihat pencapaian dan pilih gelar untuk ditampilkan.', es: 'Revisa tus logros y elige un título para mostrar.', 'pt-BR': 'Confira suas conquistas e escolha um título para exibir.' },
   '本頁教學指引': { es: 'Guía de esta página', 'pt-BR': 'Guia desta página' },
   '查看操作步驟': { es: 'Ver los pasos', 'pt-BR': 'Ver as etapas' },
   '從今日建議開始，完成一小段練習即可累積技能經驗。': { es: 'Empieza con la recomendación de hoy. Completa una práctica breve para ganar experiencia.', 'pt-BR': 'Comece pela sugestão de hoje. Conclua uma prática curta para ganhar experiência.' },
@@ -649,10 +659,36 @@ const additionalPhrases = {
   '確認': { es: 'Confirmar', 'pt-BR': 'Confirmar' },
   '編輯': { es: 'Editar', 'pt-BR': 'Editar' },
   '詳情': { es: 'Detalles', 'pt-BR': 'Detalhes' },
+  '優先行動': { en: 'Top action', de: 'Wichtigster Schritt', ja: '今日の優先事項', ko: '우선 실행', fr: 'Action prioritaire', id: 'Prioritas utama', es: 'Prioridad de hoy', 'pt-BR': 'Prioridade de hoje' },
+  '推薦原因': { en: 'Why this is recommended', de: 'Warum diese Aufgabe empfohlen wird', ja: 'おすすめの理由', ko: '추천 이유', fr: 'Pourquoi cette tâche est recommandée', id: 'Alasan rekomendasi', es: 'Motivo de la recomendación', 'pt-BR': 'Motivo da recomendação' },
+  '有截止日': { en: 'Due date set', de: 'Mit Fälligkeitsdatum', ja: '期限あり', ko: '마감일 설정됨', fr: 'Échéance définie', id: 'Ada tenggat', es: 'Con fecha límite', 'pt-BR': 'Com prazo definido' },
+  '近期練習活躍度': { en: 'Recent practice activity', de: 'Aktuelle Übungsaktivität', ja: '最近の練習状況', ko: '최근 연습 활동', fr: 'Activité de pratique récente', id: 'Aktivitas latihan terbaru', es: 'Actividad de práctica reciente', 'pt-BR': 'Atividade de prática recente' },
+  '衰減中': { en: 'Decaying', de: 'Lässt nach', ja: '低下中', ko: '감소 중', fr: 'En baisse', id: 'Menurun', es: 'En descenso', 'pt-BR': 'Em declínio' },
+  '記錄驗證': { en: 'Log verification', de: 'Überprüfung erfassen', ja: '検証を記録', ko: '검증 기록', fr: 'Consigner la vérification', id: 'Catat verifikasi', es: 'Registrar verificación', 'pt-BR': 'Registrar verificação' },
+  '全部': { en: 'All', de: 'Alle', ja: 'すべて', ko: '전체', fr: 'Tout', id: 'Semua', es: 'Todo', 'pt-BR': 'Todos' },
+  '時區': { en: 'Time zone', de: 'Zeitzone', ja: 'タイムゾーン', ko: '시간대', fr: 'Fuseau horaire', id: 'Zona waktu', es: 'Zona horaria', 'pt-BR': 'Fuso horário' },
+  '時區選單依地區分組，並顯示 UTC 時差。': { en: 'Time zones are grouped by region and show their UTC offsets.', de: 'Zeitzonen sind nach Regionen gruppiert und zeigen den UTC-Versatz.', ja: 'タイムゾーンは地域別に分かれ、UTCとの差を表示します。', ko: '시간대는 지역별로 분류되며 UTC 오프셋을 표시합니다.', fr: 'Les fuseaux sont regroupés par région avec leur décalage UTC.', id: 'Zona waktu dikelompokkan berdasarkan wilayah dan menampilkan selisih UTC.', es: 'Las zonas horarias se agrupan por región e indican su diferencia con UTC.', 'pt-BR': 'Os fusos horários são agrupados por região e mostram o deslocamento UTC.' },
+  'Saved setting': { en: 'Saved setting', de: 'Gespeicherte Einstellung', ja: '保存済みの設定', ko: '저장된 설정', fr: 'Réglage enregistré', id: 'Pengaturan tersimpan', es: 'Configuración guardada', 'pt-BR': 'Configuração salva' },
+  '每週重複': { en: 'Repeats weekly', de: 'Wiederholt sich wöchentlich', ja: '毎週繰り返し', ko: '매주 반복', fr: 'Répétition hebdomadaire', id: 'Berulang mingguan', es: 'Se repite cada semana', 'pt-BR': 'Repete semanalmente' },
+  '中等難度': { en: 'Medium difficulty', de: 'Mittlerer Schwierigkeitsgrad', ja: '中程度の難易度', ko: '보통 난이도', fr: 'Difficulté moyenne', id: 'Kesulitan sedang', es: 'Dificultad media', 'pt-BR': 'Dificuldade média' },
+  '每個有完成紀錄的日期計一天': { en: 'Each date with a completed practice record counts as one day.', de: 'Jeder Tag mit einer abgeschlossenen Übung zählt als ein Tag.', ja: '練習記録がある日を1日として数えます。', ko: '연습 기록이 있는 날짜를 하루로 계산합니다.', fr: 'Chaque date comportant une séance terminée compte pour un jour.', id: 'Setiap tanggal dengan catatan latihan yang selesai dihitung sebagai satu hari.', es: 'Cada fecha con una práctica registrada cuenta como un día.', 'pt-BR': 'Cada data com uma prática registrada conta como um dia.' },
+  '最近練習：今天': { en: 'Last practiced today', de: 'Zuletzt heute geübt', ja: '最後の練習：今日', ko: '마지막 연습: 오늘', fr: 'Dernière pratique : aujourd’hui', id: 'Terakhir berlatih hari ini', es: 'Última práctica: hoy', 'pt-BR': 'Última prática: hoje' },
+  '目前裝置': { en: 'This device', de: 'Dieses Gerät', ja: 'このデバイス', ko: '이 기기', fr: 'Cet appareil', id: 'Perangkat ini', es: 'Este dispositivo', 'pt-BR': 'Este dispositivo' },
+  '常用時區': { en: 'Common time zones', de: 'Häufige Zeitzonen', ja: 'よく使うタイムゾーン', ko: '자주 사용하는 시간대', fr: 'Fuseaux horaires courants', id: 'Zona waktu umum', es: 'Zonas horarias habituales', 'pt-BR': 'Fusos horários comuns' },
+  '其他時區': { en: 'Other time zones', de: 'Weitere Zeitzonen', ja: 'その他のタイムゾーン', ko: '기타 시간대', fr: 'Autres fuseaux horaires', id: 'Zona waktu lainnya', es: 'Otras zonas horarias', 'pt-BR': 'Outros fusos horários' },
+  'Africa': { en: 'Africa', de: 'Afrika', ja: 'アフリカ', ko: '아프리카', fr: 'Afrique', id: 'Afrika', es: 'África', 'pt-BR': 'África' },
+  'America': { en: 'Americas', de: 'Amerika', ja: '南北アメリカ', ko: '아메리카', fr: 'Amériques', id: 'Amerika', es: 'América', 'pt-BR': 'Américas' },
+  'Antarctica': { en: 'Antarctica', de: 'Antarktis', ja: '南極', ko: '남극', fr: 'Antarctique', id: 'Antarktika', es: 'Antártida', 'pt-BR': 'Antártida' },
+  'Asia': { en: 'Asia', de: 'Asien', ja: 'アジア', ko: '아시아', fr: 'Asie', id: 'Asia', es: 'Asia', 'pt-BR': 'Ásia' },
+  'Atlantic': { en: 'Atlantic', de: 'Atlantik', ja: '大西洋', ko: '대서양', fr: 'Atlantique', id: 'Atlantik', es: 'Atlántico', 'pt-BR': 'Atlântico' },
+  'Australia': { en: 'Australia', de: 'Australien', ja: 'オーストラリア', ko: '오스트레일리아', fr: 'Australie', id: 'Australia', es: 'Australia', 'pt-BR': 'Austrália' },
+  'Europe': { en: 'Europe', de: 'Europa', ja: 'ヨーロッパ', ko: '유럽', fr: 'Europe', id: 'Eropa', es: 'Europa', 'pt-BR': 'Europa' },
+  'Indian': { en: 'Indian Ocean', de: 'Indischer Ozean', ja: 'インド洋', ko: '인도양', fr: 'Océan Indien', id: 'Samudra Hindia', es: 'Océano Índico', 'pt-BR': 'Oceano Índico' },
+  'Pacific': { en: 'Pacific', de: 'Pazifik', ja: '太平洋', ko: '태평양', fr: 'Pacifique', id: 'Pasifik', es: 'Pacífico', 'pt-BR': 'Pacífico' },
   '關閉': { es: 'Cerrar', 'pt-BR': 'Fechar' },
   '學習者 · 示範模式': { es: 'Estudiante · Modo de demostración', 'pt-BR': 'Estudante · Modo de demonstração' },
   '登出示範帳號': { es: 'Salir de la cuenta de demostración', 'pt-BR': 'Sair da conta de demonstração' },
-  '喻見 · 用你熟悉的世界，遇見新知識。': { es: 'Yujian · Descubre nuevos conocimientos a través de un mundo conocido.', 'pt-BR': 'Yujian · Descubra novos conhecimentos por meio de um mundo familiar.' },
+  '喻見 · 用你熟悉的世界，遇見新知識。': { en: 'LEARN BY WHAT YOU KNOW', de: 'Lerne mit dem, was du kennst', ja: '知っていることから学ぼう', ko: '아는 것으로부터 배우기', fr: 'APPRENDRE PAR LE FAMILIER', id: 'BELAJAR DARI YANG DIKENAL', es: 'APRENDE DESDE LO QUE CONOCES', 'pt-BR': 'APRENDA A PARTIR DO QUE VOCÊ CONHECE' },
   '用你熟悉的世界，遇見新知識。': { es: 'Descubre nuevos conocimientos a través de un mundo conocido.', 'pt-BR': 'Descubra novos conhecimentos por meio de um mundo familiar.' },
   '所有 XP 與活躍度規則皆可查看': { es: 'Todas las reglas de XP y actividad están disponibles', 'pt-BR': 'Todas as regras de XP e atividade estão disponíveis' },
   '玩家等級': { es: 'Nivel del jugador', 'pt-BR': 'Nível do jogador' },
@@ -785,7 +821,92 @@ const additionalPhrases = {
   '無限成長者': { es: 'Crecimiento infinito', 'pt-BR': 'Crescimento infinito' },
 };
 
+const messageTemplates = {
+  'item-count': { zh: '{n} 項', en: '{n} items', de: '{n} Einträge', ja: '{n} 件', ko: '{n}개', fr: '{n} éléments', id: '{n} item', es: '{n} elementos', 'pt-BR': '{n} itens' },
+  'skill-count': { zh: '{n} 項技能', en: '{n} skills', de: '{n} Fähigkeiten', ja: '{n} 個のスキル', ko: '기술 {n}개', fr: '{n} compétences', id: '{n} keterampilan', es: '{n} habilidades', 'pt-BR': '{n} habilidades' },
+  'day-count': { zh: '{n} 天', en: '{n} days', de: '{n} Tage', ja: '{n} 日', ko: '{n}일', fr: '{n} jours', id: '{n} hari', es: '{n} días', 'pt-BR': '{n} dias' },
+  'card-count': { zh: '{n} 張類比卡', en: '{n} analogy cards', de: '{n} Analogiekarten', ja: '類比カード {n} 枚', ko: '비유 카드 {n}장', fr: '{n} cartes d’analogie', id: '{n} kartu analogi', es: '{n} tarjetas de analogía', 'pt-BR': '{n} cartões de analogia' },
+  'verification-count': { zh: '{n} 次驗證', en: '{n} verifications', de: '{n} Überprüfungen', ja: '{n} 回検証', ko: '검증 {n}회', fr: '{n} vérifications', id: '{n} verifikasi', es: '{n} verificaciones', 'pt-BR': '{n} verificações' },
+  'log-count': { zh: '{n} 筆', en: '{n} entries', de: '{n} Einträge', ja: '{n} 件', ko: '{n}건', fr: '{n} entrées', id: '{n} catatan', es: '{n} registros', 'pt-BR': '{n} registros' },
+  'today-practice-count': { zh: '今日已記錄 {n} 次練習', en: '{n} practice sessions logged today', de: 'Heute {n} Übungseinheiten erfasst', ja: '今日の練習記録 {n} 回', ko: '오늘 연습 {n}회 기록', fr: '{n} séances consignées aujourd’hui', id: '{n} sesi latihan dicatat hari ini', es: '{n} sesiones registradas hoy', 'pt-BR': '{n} sessões registradas hoje' },
+  'today-practice-note': { zh: '今天已練習 {n} 次', en: '{n} practice sessions today', de: 'Heute {n} Übungseinheiten', ja: '今日の練習 {n} 回', ko: '오늘 연습 {n}회', fr: '{n} séances aujourd’hui', id: '{n} sesi latihan hari ini', es: '{n} sesiones de práctica hoy', 'pt-BR': '{n} sessões de prática hoje' },
+  'today-recommendations': { zh: '今日推薦 {n} 項', en: '{n} recommendations today', de: '{n} Empfehlungen heute', ja: '今日のおすすめ {n} 件', ko: '오늘의 추천 {n}개', fr: '{n} recommandations aujourd’hui', id: '{n} rekomendasi hari ini', es: '{n} recomendaciones para hoy', 'pt-BR': '{n} recomendações para hoje' },
+  'streak-reminder': { zh: '今天練一次，就能維持 {n} 天連續', en: 'Practice today to keep a {n}-day streak', de: 'Übe heute, um deine Serie von {n} Tagen zu halten', ja: '今日練習すると {n} 日連続を維持できます', ko: '오늘 연습하면 {n}일 연속 기록을 유지할 수 있어요', fr: 'Pratiquez aujourd’hui pour maintenir une série de {n} jours', id: 'Berlatih hari ini untuk mempertahankan {n} hari beruntun', es: 'Practica hoy para mantener una racha de {n} días', 'pt-BR': 'Pratique hoje para manter uma sequência de {n} dias' },
+  'practice-recent-days': { zh: '最近練習：{n} 天前', en: 'Last practiced {n} days ago', de: 'Zuletzt vor {n} Tagen geübt', ja: '最後の練習：{n} 日前', ko: '마지막 연습: {n}일 전', fr: 'Dernière pratique : il y a {n} jours', id: 'Terakhir berlatih {n} hari lalu', es: 'Última práctica: hace {n} días', 'pt-BR': 'Última prática: há {n} dias' },
+  'alternative-task': { zh: '替代任務 {n}', en: 'Alternative task {n}', de: 'Alternative Aufgabe {n}', ja: '代替タスク {n}', ko: '대체 작업 {n}', fr: 'Tâche alternative {n}', id: 'Tugas alternatif {n}', es: 'Tarea alternativa {n}', 'pt-BR': 'Tarefa alternativa {n}' },
+  'estimated-minutes': { zh: '預估 {n} 分鐘', en: 'Estimated {n} min', de: 'Geschätzt {n} Min.', ja: '予想 {n} 分', ko: '예상 {n}분', fr: 'Estimé : {n} min', id: 'Perkiraan {n} mnt', es: 'Estimado: {n} min', 'pt-BR': 'Estimativa: {n} min' },
+  'minutes': { zh: '{n} 分鐘', en: '{n} min', de: '{n} Min.', ja: '{n} 分', ko: '{n}분', fr: '{n} min', id: '{n} mnt', es: '{n} min', 'pt-BR': '{n} min' },
+  'duration-hours-minutes': { zh: '{h} 小時 {m} 分', en: '{h} hr {m} min', de: '{h} Std. {m} Min.', ja: '{h} 時間 {m} 分', ko: '{h}시간 {m}분', fr: '{h} h {m} min', id: '{h} jam {m} mnt', es: '{h} h {m} min', 'pt-BR': '{h} h {m} min' },
+  'next-level-xp': { zh: '距下級 {n} XP', en: '{n} XP to next level', de: '{n} XP bis zur nächsten Stufe', ja: '次のレベルまで {n} XP', ko: '다음 레벨까지 {n} XP', fr: '{n} XP avant le niveau suivant', id: '{n} XP ke level berikutnya', es: '{n} XP para el siguiente nivel', 'pt-BR': '{n} XP para o próximo nível' },
+  'observation-window': { zh: '{n} 天觀察區間', en: '{n}-day observation window', de: '{n}-Tage-Beobachtungszeitraum', ja: '{n} 日間の観察期間', ko: '{n}일 관찰 기간', fr: 'Période d’observation de {n} jours', id: 'Periode pengamatan {n} hari', es: 'Periodo de observación de {n} días', 'pt-BR': 'Período de observação de {n} dias' },
+  'due-date': { zh: '截止 {date}', en: 'Due {date}', de: 'Fällig am {date}', ja: '期限 {date}', ko: '마감일 {date}', fr: 'Échéance : {date}', id: 'Tenggat {date}', es: 'Vence el {date}', 'pt-BR': 'Prazo: {date}' },
+  'overdue-date': { zh: '已逾期 · 截止 {date}', en: 'Overdue · Due {date}', de: 'Überfällig · Fällig am {date}', ja: '期限超過 · 期限 {date}', ko: '기한 초과 · 마감일 {date}', fr: 'En retard · Échéance : {date}', id: 'Terlambat · Tenggat {date}', es: 'Atrasada · Vence el {date}', 'pt-BR': 'Atrasada · Prazo: {date}' },
+  'verified-this-week': { zh: '{n} 張本週新驗證', en: '{n} newly verified this week', de: 'Diese Woche {n} neu verifiziert', ja: '今週新たに検証 {n} 枚', ko: '이번 주 새로 검증 {n}장', fr: '{n} nouvelles vérifications cette semaine', id: '{n} verifikasi baru minggu ini', es: '{n} verificadas esta semana', 'pt-BR': '{n} verificadas nesta semana' },
+  'difficulty-label': { zh: '{difficulty}難度', en: '{difficulty} difficulty', de: 'Schwierigkeit: {difficulty}', ja: '難易度：{difficulty}', ko: '{difficulty} 난이도', fr: 'Difficulté : {difficulty}', id: 'Kesulitan {difficulty}', es: 'Dificultad {difficulty}', 'pt-BR': 'Dificuldade {difficulty}' },
+  'reason-overdue': { zh: '任務已逾期（截止 {date}），可調整安排後完成。', en: 'This task is overdue (due {date}). Adjust the plan and complete it when you can.', de: 'Diese Aufgabe ist überfällig (fällig am {date}). Passe den Plan an und schließe sie ab.', ja: 'このタスクは期限（{date}）を過ぎています。予定を調整して完了しましょう。', ko: '이 작업은 마감일({date})이 지났습니다. 일정을 조정해 완료해 보세요.', fr: 'Cette tâche est en retard (échéance : {date}). Réorganisez votre planning pour la terminer.', id: 'Tugas ini terlambat (tenggat {date}). Sesuaikan rencana lalu selesaikan.', es: 'Esta tarea está atrasada (vence el {date}). Ajusta el plan y complétala.', 'pt-BR': 'Esta tarefa está atrasada (prazo: {date}). Ajuste o plano e conclua.' },
+  'reason-skill-decaying': { zh: '{skill} 已 {n} 天未練習，安排短練習可恢復手感。', en: '{skill} has not been practiced for {n} days. A short session can help rebuild momentum.', de: '{skill} wurde seit {n} Tagen nicht geübt. Eine kurze Übung hilft beim Wiedereinstieg.', ja: '{skill} は {n} 日間練習していません。短い練習で感覚を取り戻しましょう。', ko: '{skill}을(를) {n}일 동안 연습하지 않았습니다. 짧게 연습하며 감각을 되찾아 보세요.', fr: '{skill} n’a pas été pratiquée depuis {n} jours. Une courte séance aidera à reprendre.', id: '{skill} belum dilatih selama {n} hari. Sesi singkat dapat membantu membangun kembali kebiasaan.', es: 'No has practicado {skill} en {n} días. Una sesión breve puede ayudarte a recuperar el ritmo.', 'pt-BR': 'Você não praticou {skill} há {n} dias. Uma sessão curta pode ajudar a retomar o ritmo.' },
+  'reason-skill-warning': { zh: '{skill} 接近預警門檻，適合今天安排練習。', en: '{skill} is nearing its activity reminder threshold. Today is a good time to practice.', de: '{skill} nähert sich der Aktivitätsschwelle. Heute ist ein guter Zeitpunkt zum Üben.', ja: '{skill} は注意の目安に近づいています。今日は練習に適した日です。', ko: '{skill}이(가) 활동 알림 기준에 가까워지고 있습니다. 오늘 연습하기 좋습니다.', fr: '{skill} approche du seuil d’inactivité. Le moment est bien choisi pour pratiquer.', id: '{skill} mendekati batas pengingat aktivitas. Hari ini waktu yang baik untuk berlatih.', es: '{skill} se acerca al umbral de actividad. Hoy es un buen día para practicar.', 'pt-BR': '{skill} está perto do limite de inatividade. Hoje é um bom dia para praticar.' },
+  'reason-blocked': { zh: '這項任務標記為卡關，可先拆成一小步。', en: 'This task is marked as blocked. Try breaking it into a smaller step.', de: 'Diese Aufgabe ist als blockiert markiert. Teile sie in einen kleineren Schritt auf.', ja: 'このタスクは行き詰まりとして登録されています。小さな手順に分けてみましょう。', ko: '이 작업은 막힘으로 표시되어 있습니다. 더 작은 단계로 나눠 보세요.', fr: 'Cette tâche est bloquée. Essayez de la diviser en une étape plus petite.', id: 'Tugas ini ditandai terhambat. Coba pecah menjadi langkah yang lebih kecil.', es: 'Esta tarea está marcada como bloqueada. Prueba a dividirla en un paso más pequeño.', 'pt-BR': 'Esta tarefa está marcada como bloqueada. Tente dividi-la em uma etapa menor.' },
+  'reason-due': { zh: '這項任務已有截止日，今天完成有助於按時推進。', en: 'This task has a deadline. Completing it today will help you stay on track.', de: 'Diese Aufgabe hat eine Frist. Wenn du sie heute abschließt, bleibst du im Zeitplan.', ja: 'このタスクには期限があります。今日完了すると予定どおり進められます。', ko: '이 작업에는 마감일이 있습니다. 오늘 완료하면 일정에 맞출 수 있습니다.', fr: 'Cette tâche a une échéance. La terminer aujourd’hui vous aidera à respecter le planning.', id: 'Tugas ini memiliki tenggat. Menyelesaikannya hari ini membantu Anda tetap sesuai rencana.', es: 'Esta tarea tiene una fecha límite. Completarla hoy te ayudará a seguir el plan.', 'pt-BR': 'Esta tarefa tem um prazo. Concluí-la hoje ajudará você a manter o planejamento.' },
+  'reason-priority': { zh: '這是你設定的高優先級任務。', en: 'You marked this task as a high priority.', de: 'Du hast diese Aufgabe als sehr wichtig eingestuft.', ja: 'このタスクは優先度が高く設定されています。', ko: '이 작업은 높은 우선순위로 설정되어 있습니다.', fr: 'Vous avez défini cette tâche comme prioritaire.', id: 'Anda menetapkan tugas ini sebagai prioritas tinggi.', es: 'Marcaste esta tarea como de alta prioridad.', 'pt-BR': 'Você definiu esta tarefa como prioridade alta.' },
+  'reason-estimated': { zh: '預估 {n} 分鐘，可用一小段時間完成。', en: 'Estimated at {n} minutes. You can make progress in a short session.', de: 'Geschätzte Dauer: {n} Minuten. Eine kurze Übung bringt dich voran.', ja: '目安は {n} 分です。短い時間でも進められます。', ko: '예상 시간은 {n}분입니다. 짧은 연습으로도 진행할 수 있습니다.', fr: 'Durée estimée : {n} min. Une courte séance vous fera avancer.', id: 'Perkiraan {n} menit. Sesi singkat dapat membantu Anda membuat kemajuan.', es: 'Duración estimada: {n} min. Puedes avanzar en una sesión breve.', 'pt-BR': 'Duração estimada: {n} min. Você pode avançar em uma sessão curta.' },
+};
+
 const localeIndex = Object.fromEntries(LANGUAGE_OPTIONS.map(([code], index) => [code, index - 1]));
+export function t(key, params = {}, language = 'zh-TW') {
+  const message = messageTemplates[key];
+  if (!message) return key;
+  const source = message[language] || message.zh;
+  return source.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''));
+}
+
+const englishDemoText = {
+  '程式設計': 'Programming', '用程式將想法轉成可執行的作品。': 'Turn ideas into working projects with code.',
+  '系統分析': 'Systems Analysis', '理解問題、需求與系統之間的關係。': 'Understand how problems, requirements, and systems relate.',
+  '溝通': 'Communication', '清楚說明想法並理解他人。': 'Explain ideas clearly and understand others.',
+  '體能': 'Fitness', '建立可持續的身體練習。': 'Build sustainable physical practice.',
+  '資料結構': 'Data Structures', '理解常用資料結構及其取捨。': 'Understand common data structures and their trade-offs.',
+  '口語表達': 'Public Speaking', '用簡明結構說明複雜概念。': 'Explain complex ideas with a clear structure.',
+  '肌力訓練': 'Strength Training', '維持規律的基礎肌力練習。': 'Maintain a regular strength-training routine.',
+  '以 JavaScript 實作互動式網頁。': 'Build interactive websites with JavaScript.',
+  '將使用者問題整理成可驗收的系統需求。': 'Turn user problems into clear, testable system requirements.',
+  '佇列（Queue）': 'Queue (FIFO)', '依照先進先出的順序處理資料。': 'Process data in first-in, first-out order.',
+  '咖啡店取餐隊伍': 'Coffee shop pickup line', '像咖啡店的取餐隊伍：先到的人先拿到餐點。': 'Like a coffee shop pickup line: the first person in line gets their order first.',
+  '資料項目': 'Data item', '排隊顧客': 'Customer in line', '依加入順序等待處理': 'Wait to be processed in the order added',
+  '出隊': 'Dequeue', '取餐離開': 'Pick up the order and leave', '最早加入的項目先離開': 'The item added earliest leaves first',
+  '緊急插隊需要額外的優先規則。': 'Allowing urgent items to jump the queue requires an additional priority rule.',
+  '佇列不同於後進先出的堆疊。': 'A queue differs from a last-in, first-out stack.', '曾用於講解列印工作如何排隊。': 'Used to explain how print jobs wait in a queue.',
+  '資料結構': 'Data Structures', '先進先出': 'First in, first out',
+  'HTTP 請求與回應': 'HTTP Requests and Responses', '用戶端提出請求，伺服器回傳結果。': 'A client sends a request and the server returns a result.',
+  '郵局寄送包裹': 'Sending a package through the mail', '瀏覽器像寄件人送出包裹，伺服器像收件單位處理後回覆。': 'The browser sends a package like a sender; the server processes it and replies like the receiving office.',
+  'Request': 'Request', '寄件單': 'Shipping form', '描述希望伺服器處理的內容': 'Describes what the server should process',
+  'Response': 'Response', '回郵或收件結果': 'Return receipt or delivery result', '回傳狀態與資料': 'Returns a status and data',
+  '網路請求不一定同步完成，也可能逾時或失敗。': 'Network requests may finish asynchronously, time out, or fail.',
+  'HTTP 狀態碼不是回應本文本身。': 'An HTTP status code is not the response body itself.', '用於說明前後端資料交換。': 'Used to explain data exchange between a frontend and a backend.',
+  'Firestore 文件資料庫': 'Firestore Document Database', '把相關欄位收在文件中，再放進集合管理。': 'Group related fields into documents and organize them in collections.',
+  '有標籤的個人資料夾': 'Labeled personal folders', '像把一個人的資料放進有名稱的資料夾，再依使用者分區。': 'Like placing a person’s data in a named folder, organized by user.',
+  'Document': 'Document', '單一資料夾': 'A single folder', '保存一筆結構化資料': 'Stores one structured record',
+  '文件資料庫的查詢與關聯方式不同於傳統 SQL。': 'Queries and relationships in a document database differ from traditional SQL.',
+  '資料夾比喻不代表文件可以無限巢狀。': 'The folder analogy does not mean documents can be nested without limits.',
+  '完成登入流程資料模型': 'Complete the sign-in data model', '釐清 Google 登入後個人資料如何建立與同步。': 'Define how profile data is created and synchronized after Google sign-in.',
+  '整理演算法類比卡': 'Refine the algorithm analogy card', '補完整佇列類比的對應點與限制。': 'Complete the queue analogy mappings and limitations.',
+  '完成每週溝通練習': 'Complete the weekly speaking practice', '用三分鐘講解一個本週學到的概念。': 'Explain one concept you learned this week in three minutes.',
+  '為陣列方法補一個實作例子': 'Add a practical example for array methods', '用一個小範例檢查自己對 map 與 filter 的理解。': 'Check your understanding of map and filter with a small example.',
+  '完成短版肌力練習': 'Complete a short strength session', '依自己的安全範圍完成一次基礎練習。': 'Complete a basic session within your safe limits.',
+  '完成一段練習並整理重點。': 'Complete a practice session and summarize the key points.', '口頭說明先進先出規則。': 'Explain the first-in, first-out rule aloud.',
+};
+
+export function localizeDemoData(data, language = 'zh-TW') {
+  if (language !== 'en' || !data) return data;
+  const visit = (value) => {
+    if (typeof value === 'string') return englishDemoText[value] || value;
+    if (Array.isArray(value)) return value.map(visit);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item)]));
+    return value;
+  };
+  return visit(data);
+}
+
 const phraseSources = new Set([...Object.keys(phrases), ...Object.keys(additionalPhrases)]);
 const sortedPhrases = [...phraseSources].sort((a, b) => b.length - a.length).map((source) => [source, phrases[source] || []]);
 

@@ -1,6 +1,7 @@
 import { repository } from '../data/mockRepository.js';
 import { getActivityStatus } from '../domain/xpEngine.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
+import { t } from '../domain/localization.js';
 
 export function nextWeeklyDueDate(originalDueAt, today) {
   let next = originalDueAt || shiftDateKey(today, 7);
@@ -16,7 +17,7 @@ function sortDue(a, b) {
   return String(a.dueAt || '').localeCompare(String(b.dueAt || ''));
 }
 
-export function getRecommendations(data, now = new Date()) {
+export function getRecommendations(data, now = new Date(), language = 'zh-TW') {
   const activeSkills = data.skills.filter((skill) => !skill.archived);
   const skillMap = new Map(activeSkills.map((skill) => [skill.id, { ...skill, ...getActivityStatus(skill, data.profile, now) }]));
   const candidates = data.quests
@@ -32,18 +33,18 @@ export function getRecommendations(data, now = new Date()) {
       || Number(a.estimatedDurationMin || 0) - Number(b.estimatedDurationMin || 0)
       || String(a.updatedAt).localeCompare(String(b.updatedAt));
   });
-  return candidates.slice(0, 3).map((quest, index) => ({ ...quest, slot: index, reason: recommendationReason(quest, now, data.profile.timezone) }));
+  return candidates.slice(0, 3).map((quest, index) => ({ ...quest, slot: index, reason: recommendationReason(quest, now, data.profile.timezone, language) }));
 }
 
-export function recommendationReason(quest, now = new Date(), timezone = 'Asia/Taipei') {
-  if (quest.dueAt && quest.dueAt < dateKey(now, timezone)) return `任務已逾期（截止 ${quest.dueAt}），可調整安排後完成。`;
+export function recommendationReason(quest, now = new Date(), timezone = 'Asia/Taipei', language = 'zh-TW') {
+  if (quest.dueAt && quest.dueAt < dateKey(now, timezone)) return t('reason-overdue', { date: quest.dueAt }, language);
   const days = quest.skill?.inactiveDays || 0;
-  if (quest.skill?.status === 'decaying') return `${quest.skill.name} 已 ${days} 天未練習，安排短練習可恢復手感。`;
-  if (quest.skill?.status === 'warning') return `${quest.skill.name} 接近預警門檻，適合今天安排練習。`;
-  if (quest.isBlocked) return '這項任務標記為卡關，可先拆成一小步。';
-  if (quest.dueAt) return '這項任務已有截止日，今天完成有助於按時推進。';
-  if (quest.priority >= 4) return '這是你設定的高優先級任務。';
-  return `預估 ${quest.estimatedDurationMin || 15} 分鐘，可用一小段時間完成。`;
+  if (quest.skill?.status === 'decaying') return t('reason-skill-decaying', { skill: quest.skill.name, n: days }, language);
+  if (quest.skill?.status === 'warning') return t('reason-skill-warning', { skill: quest.skill.name }, language);
+  if (quest.isBlocked) return t('reason-blocked', {}, language);
+  if (quest.dueAt) return t('reason-due', {}, language);
+  if (quest.priority >= 4) return t('reason-priority', {}, language);
+  return t('reason-estimated', { n: quest.estimatedDurationMin || 15 }, language);
 }
 
 export function saveQuest(values) {
