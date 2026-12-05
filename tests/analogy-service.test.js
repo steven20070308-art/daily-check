@@ -14,6 +14,7 @@ const generated = {
   workedExample: '帶著情境走一次：\n1. 球員依位置選擇傳球或投籃。\n2. 固定隊友與對手的選擇後，檢查自己單獨改變會不會得分更多。\n3. 若單獨改變都沒有更好的結果，便像奈許均衡的穩定條件。',
   confusionPoints: ['均衡不代表每個人的結果都最好。'],
   selfCheckQuestion: '若只有一名球員改變選擇，其他人的策略固定，什麼條件下目前狀態才符合均衡？',
+  selfCheckAnswer: '若有人能單方面改變策略而改善結果，目前狀態就不是均衡。',
   memoryHook: '別人不動時，自己單改也占不到便宜。',
   limitations: ['真實籃球包含團隊配合、機率與訊息不完整，不一定符合簡化賽局模型。'],
   tags: ['賽局理論', '策略'],
@@ -45,6 +46,7 @@ test('AI input validation rejects missing and oversized user input', () => {
 test('AI output validation rejects weak mappings or incomplete teaching drafts', () => {
   assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, mapping: [] } }), /對照不足/);
   assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, memoryHook: '' } }), /草稿不完整/);
+  assert.throws(() => createAnalogyDraft({ concept: '概念', sourceContext: '情境', generated: { ...generated, selfCheckAnswer: '' } }), /草稿不完整/);
 });
 
 test('structured Gemini responses accept JSON fences and surrounding prose', () => {

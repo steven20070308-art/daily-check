@@ -3,6 +3,7 @@ import { dateKey, daysSince, shiftDateKey } from './date.js';
 export const DEFAULT_XP_RULES = Object.freeze({
   baseXp: 10,
   baseXpBlockMinutes: 25,
+  baseXpBlockCap: 4,
   durationStepMinutes: 15,
   durationStepXp: 2,
   durationCap: 16,
@@ -78,7 +79,7 @@ export function calculateXp({
     Math.floor(Math.max(0, Number(durationMinutes) || 0) / rules.durationStepMinutes) * rules.durationStepXp,
     rules.durationCap,
   );
-  const difficultyBonus = Number(difficulty[quest.difficulty]) || 0;
+  const configuredDifficultyBonus = Number(difficulty[quest.difficulty]) || 0;
   const sameQuestCount = quest.id
     ? logs.filter((log) => log.questId === quest.id
       && (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate).length
@@ -97,7 +98,10 @@ export function calculateXp({
     : 0;
   const requestedBaseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
   const blockMinutes = Math.max(1, Number(rules.baseXpBlockMinutes) || 25);
-  const baseXp = requestedBaseXp * Math.floor(Math.max(0, Number(durationMinutes) || 0) / blockMinutes);
+  const difficultyBonus = Math.max(0, Number(durationMinutes) || 0) >= blockMinutes ? configuredDifficultyBonus : 0;
+  const baseXpBlockCap = Math.max(1, Number(rules.baseXpBlockCap) || DEFAULT_XP_RULES.baseXpBlockCap);
+  const baseXpBlocks = Math.min(Math.max(0, Number(durationMinutes) || 0) / blockMinutes, baseXpBlockCap);
+  const baseXp = Math.floor(requestedBaseXp * baseXpBlocks);
   const awardedTaskXp = Math.floor((baseXp + difficultyBonus) * taskXpMultiplier);
   const awardedDifficultyBonus = difficultyBonus;
   const repeatTaskReduction = awardedTaskXp - baseXp - awardedDifficultyBonus;

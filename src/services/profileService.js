@@ -1,16 +1,23 @@
 import { repository, DEMO_SESSION_KEY } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
 import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+import { getAchievementCatalog } from '../domain/achievements.js';
 
 export function updateProfile(values) {
   return repository.transact((state) => {
     if (values.timezone && !isValidTimeZone(values.timezone)) throw new Error('請選擇有效的時區。');
     if (values.reminderTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.reminderTime)) throw new Error('提醒時間格式不正確。');
+    if (Object.hasOwn(values, 'equippedAchievementId')) {
+      const owned = getAchievementCatalog(state).specialty.some((item) => item.id === values.equippedAchievementId && item.unlocked);
+      if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的專精稱號。');
+    }
     state.profile = {
       ...state.profile,
       timezone: values.timezone || state.profile.timezone,
       reminderTime: values.reminderTime ?? state.profile.reminderTime,
       reminderEnabled: values.reminderEnabled ?? state.profile.reminderEnabled,
+      ...(Object.hasOwn(values, 'equippedAchievementId') ? { equippedAchievementId: values.equippedAchievementId || '' } : {}),
+      ...(Object.hasOwn(values, 'onboardingDismissedAt') ? { onboardingDismissedAt: values.onboardingDismissedAt || '' } : {}),
       xpRules: {
         ...state.profile.xpRules,
         ...(values.xpRules || {}),
@@ -50,6 +57,7 @@ export function prepareUserDataImport(contents, currentState) {
     || !/^([01]\d|2[0-3]):[0-5]\d$/.test(imported.profile.reminderTime || '')
     || !rules || typeof rules !== 'object'
     || (rules.baseXpBlockMinutes !== undefined && !Number.isFinite(Number(rules.baseXpBlockMinutes)))
+    || (rules.baseXpBlockCap !== undefined && !Number.isFinite(Number(rules.baseXpBlockCap)))
     || xpFields.some((key) => !Number.isFinite(Number(rules[key])))
     || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => Number.isFinite(Number(rules.difficultyBonus[key])))
     || !decay || typeof decay !== 'object'
@@ -61,6 +69,9 @@ export function prepareUserDataImport(contents, currentState) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
   if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
+    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
+  }
+  if (rules.baseXpBlockCap !== undefined && Number(rules.baseXpBlockCap) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
   const identity = currentState?.profile || {};

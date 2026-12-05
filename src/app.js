@@ -1,10 +1,10 @@
 import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
 import { dateKey } from './domain/date.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
-import { getUnlockedAchievements } from './domain/achievements.js';
+import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
-import { archiveAnalogy, parseAnalogyMapping, saveAnalogy } from './services/analogyService.js';
+import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy } from './services/firebaseAiService.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
@@ -16,7 +16,7 @@ import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/f
 import { reminderIsDue } from './services/reminderService.js';
 
 const app = document.querySelector('#app');
-const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', searchQuery: '', showArchivedSkills: false };
+const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', searchQuery: '', showArchivedSkills: false };
 let modal = null;
 let mobileNavOpen = false;
 let toastTimer = 0;
@@ -37,6 +37,17 @@ function reminderDismissalKey() {
 
 function getDismissedReminderDate() {
   try { return localStorage.getItem(reminderDismissalKey()) || ''; } catch { return ''; }
+}
+
+function newlyUnlockedSpecialtyTitles(before, after) {
+  const oldIds = new Set(getAchievementCatalog(before).specialty.filter((item) => item.unlocked).map((item) => item.id));
+  return getAchievementCatalog(after).specialty.filter((item) => item.unlocked && !oldIds.has(item.id));
+}
+
+function achievementToast(before, after) {
+  const unlocked = newlyUnlockedSpecialtyTitles(before, after);
+  if (!unlocked.length) return '';
+  return ` · ${translateText('成就解鎖：', uiPreferences.language)}${unlocked.map((item) => translateText(item.title, uiPreferences.language)).join('、')}`;
 }
 
 function dismissReminder(today) {
@@ -86,7 +97,9 @@ function render() {
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
-  updateActivityXpPreview(data);
+  const activityForm = app.querySelector('form[data-form="activity"]');
+  if (activityForm) syncActivityVerificationFields(activityForm);
+  else updateActivityXpPreview(data);
 }
 
 function handleAuthUser(user) {
@@ -164,14 +177,15 @@ function updateActivityXpPreview(data = null) {
   data ||= repository.load();
   const durationMinutes = Number(form.elements.durationMin?.value);
   const quest = data.quests.find((item) => item.id === form.elements.questId?.value);
-  if (!quest || !Number.isInteger(durationMinutes) || durationMinutes <= 0) {
+  const analogy = data.analogies.find((item) => item.id === form.elements.analogyId?.value);
+  if ((!quest && !analogy) || !Number.isInteger(durationMinutes) || durationMinutes <= 0) {
     preview.innerHTML = `<span>${escapeHtml(translateText('填入分鐘數後，這裡會即時顯示 XP 預估。', uiPreferences.language))}</span>`;
     return;
   }
-  const analogy = data.analogies.find((item) => item.id === form.elements.analogyId?.value);
+  const xpQuest = quest || { baseXp: 0, difficulty: 'easy' };
   let verificationType = form.elements.verificationType?.value || '';
   if (verificationType === 'other') verificationType = form.elements.verificationTypeOther?.value?.trim() || '';
-  const result = calculateXp({ quest, durationMinutes, logs: data.activityLogs, analogy, verificationType, preferences: data.profile, now: new Date() });
+  const result = calculateXp({ quest: xpQuest, durationMinutes, logs: data.activityLogs, analogy, verificationType, preferences: data.profile, now: new Date() });
   const { breakdown } = result;
   const rows = [
     ['任務基礎 XP', breakdown.baseXp],
@@ -187,9 +201,10 @@ function updateActivityXpPreview(data = null) {
     ? `<span class="xp-preview-repeat">${escapeHtml(translateText('同任務當日', uiPreferences.language))} #${breakdown.sameQuestCount + 1} · ×${Math.round(breakdown.taskXpMultiplier * 100)}%</span>`
     : '';
   const blockMinutes = Math.max(1, Number(data.profile.xpRules?.baseXpBlockMinutes) || 25);
-  const baseBlockNote = durationMinutes < blockMinutes
-    ? `<span>${escapeHtml(translateText('任務基礎 XP 尚未達到一段', uiPreferences.language))}（${blockMinutes} 分鐘）</span>`
-    : '';
+  const maxBlocks = Math.max(1, Number(data.profile.xpRules?.baseXpBlockCap) || 4);
+  const baseBlockNote = !quest
+    ? `<span>${escapeHtml(translateText('直接驗證類比，不使用任務基礎 XP', uiPreferences.language))}</span>`
+    : `<span>${escapeHtml(translateText('基礎 XP 按投入時間比例計算；最多計', uiPreferences.language))} ${maxBlocks} ${escapeHtml(translateText('段', uiPreferences.language))}（${blockMinutes * maxBlocks} 分鐘）</span>`;
   preview.innerHTML = `<strong>${escapeHtml(translateText('預計獲得', uiPreferences.language))} +${result.totalXp} XP</strong>${repeatNote}${baseBlockNote}<div class="xp-preview-breakdown">${rows}</div>`;
 }
 
@@ -198,15 +213,10 @@ function findItem(collection, id) {
 }
 
 function openActivity({ questId = '', analogyId = '', markComplete = false } = {}) {
-  if (analogyId && !questId) {
-    const data = repository.load();
-    const analogy = data.analogies.find((item) => item.id === analogyId);
-    const activeQuests = data.quests.filter((quest) => quest.status !== 'archived' && data.skills.some((skill) => skill.id === quest.skillId && !skill.archived));
-    const related = activeQuests.find((quest) => quest.analogyId === analogyId)
-      || activeQuests.find((quest) => analogy?.skillIds?.includes(quest.skillId));
-    questId = related?.id || '';
-  }
-  modal = { type: 'activity', questId, analogyId, markComplete };
+  const data = repository.load();
+  const analogy = data.analogies.find((item) => item.id === analogyId);
+  const skillId = analogy?.skillIds?.find((id) => data.skills.some((skill) => skill.id === id && !skill.archived)) || '';
+  modal = { type: 'activity', questId, analogyId, skillId, markComplete };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
 }
@@ -236,6 +246,7 @@ function handleClick(event) {
     void logOut(); return;
   }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
+    if (action === 'backdrop-close' && ['ai', 'analogy'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
     modal = null; render(); return;
@@ -243,10 +254,26 @@ function handleClick(event) {
   if (action === 'toggle-nav') { mobileNavOpen = !mobileNavOpen; render(); return; }
   if (action === 'close-nav') { mobileNavOpen = false; render(); return; }
   if (action === 'dismiss-reminder') { dismissReminder(dateKey(new Date(),repository.load().profile.timezone)); render(); return; }
+  if (action === 'dismiss-onboarding') { updateProfile({ onboardingDismissedAt: new Date().toISOString() }); render(); return; }
+  if (action === 'onboarding-create-skill') {
+    const firstAttribute = data.attributes.find((item) => !item.archived);
+    modal = firstAttribute
+      ? { type: 'skill', item: null, attributeId: firstAttribute.id }
+      : { type: 'attribute', item: null, continueOnboarding: true };
+    render(); return;
+  }
+  if (action === 'onboarding-create-task') { modal = { type: 'quest', item: null }; render(); return; }
+  if (action === 'onboarding-first-practice') {
+    const firstQuest = data.quests.find((quest) => quest.status !== 'archived' && data.skills.some((skill) => skill.id === quest.skillId && !skill.archived));
+    if (firstQuest) openActivity({ questId: firstQuest.id });
+    else toast('請先建立一項任務。', 'error');
+    return;
+  }
   if (action === 'go-settings') { location.hash = '#/settings'; mobileNavOpen = false; render(); return; }
   if (action === 'new-quest') { modal = { type: 'quest', item: null, attributeId: actionButton.dataset.attributeId || '' }; render(); return; }
   if (action === 'edit-quest') { modal = { type: 'quest', item: data.quests.find((item) => item.id === id) }; render(); return; }
-  if (action === 'start-quest') { openActivity({ questId: id, markComplete: true }); return; }
+  if (action === 'start-quest') { openActivity({ questId: id }); return; }
+  if (action === 'complete-quest') { openActivity({ questId: id, markComplete: true }); return; }
   if (action === 'log-quest') { openActivity({ questId: id }); return; }
   if (action === 'archive-quest') { openConfirmation('封存這項任務？','封存後任務不會出現在今日推薦，既有練習紀錄會保留。',{type:'archive-quest',id}); return; }
   if (action === 'restore-quest') { setQuestStatus(id,'todo'); render(); toast('任務已恢復到待辦清單。'); return; }
@@ -271,8 +298,10 @@ function handleClick(event) {
   if (action === 'generate-analogy') { modal = { type: 'ai' }; render(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
-  if (action === 'confirm-analogy') { const item=data.analogies.find((row)=>row.id===id); if(item){saveAnalogy({...item,status:'organized'},{confirm:true});render();toast('類比卡已整理保存。');} return; }
+  if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
+  if (action === 'confirm-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'verify-analogy') { openActivity({ analogyId:id }); return; }
+  if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }
   if (action === 'archive-analogy') { openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return; }
   if (action === 'show-log') { modal = { type: 'log-detail', item: data.activityLogs.find((item) => item.id === id) }; render(); return; }
   if (action === 'undo-log') { openConfirmation('撤銷這筆練習紀錄？','這會退回 XP，並還原技能活躍時間、類比驗證次數、每日進度與任務完成狀態。只能撤銷最新一筆紀錄。',{type:'undo-activity',id}); return; }
@@ -307,6 +336,7 @@ function downloadExport() {
 function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
+  const beforeOperation = operation.type === 'undo-activity' ? repository.load() : null;
   if (operation.type === 'archive-quest') archiveQuest(operation.id);
   if (operation.type === 'archive-skill') setSkillArchived(operation.id,true);
   if (operation.type === 'archive-attribute') archiveAttribute(operation.id,true);
@@ -338,7 +368,8 @@ function runConfirmation() {
   modal = null;
   if (!hasAppSession()) location.hash = '#/today';
   render();
-  toast(operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。');
+  const undoAchievementMessage = operation.type === 'undo-activity' && beforeOperation ? achievementToast(beforeOperation, repository.load()) : '';
+  toast(`${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
 }
 
 async function handleSubmit(event) {
@@ -352,17 +383,26 @@ async function handleSubmit(event) {
     if (formType === 'quest') {
       values.isBlocked = form.elements.isBlocked.checked;
       values.id = values.id || undefined;
+      const before = repository.load();
       saveQuest(values);
-      modal = null; render(); toast(values.id ? '任務已更新。' : '任務已建立。'); return;
+      const after = repository.load();
+      modal = null; render(); toast(`${values.id ? '任務已更新。' : '任務已建立。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'skill') {
       values.id = values.id || undefined;
+      const before = repository.load();
       saveSkill(values);
-      modal = null; render(); toast(values.id ? '技能已更新。' : '技能已建立。'); return;
+      const after = repository.load();
+      modal = null; render(); toast(`${values.id ? '技能已更新。' : '技能已建立。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'attribute') {
       values.id = values.id || undefined;
       saveAttribute(values);
+      const onboardingAttribute = modal?.continueOnboarding ? repository.load().attributes.find((attribute) => !attribute.archived) : null;
+      if (onboardingAttribute && !repository.load().skills.some((skill) => !skill.archived)) {
+        modal = { type: 'skill', item: null, attributeId: onboardingAttribute.id };
+        render(); toast('學習領域已建立，接著新增第一項技能。'); return;
+      }
       modal = null; render(); toast(values.id ? '領域已更新。' : '領域已建立。'); return;
     }
     if (formType === 'ai') {
@@ -382,9 +422,11 @@ async function handleSubmit(event) {
       try {
         const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal });
         if (controller.signal.aborted || modal !== requestModal) return;
-        modal = { type: 'analogy', item: draft };
+        saveAnalogy(draft);
+        const savedDraft = repository.load().analogies.find((item) => item.id === draft.id) || draft;
+        modal = { type: 'analogy', item: savedDraft };
         render();
-        toast('Gemini 已生成教學草稿，請檢查內容後再保存。');
+        toast('Gemini 草稿已自動保存，請檢查內容後再整理。');
       } catch (error) {
         if (modal !== requestModal) return;
         form.removeAttribute('aria-busy');
@@ -406,8 +448,10 @@ async function handleSubmit(event) {
     if (formType === 'analogy') {
       const mapping = parseAnalogyMapping(values.mappingText || '');
       const confirm = event.submitter?.value === 'confirm';
+      const before = repository.load();
       saveAnalogy({ ...values, mapping, limitations:String(values.limitationsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), confusionPoints:String(values.confusionPointsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), tags:String(values.tagsText||'').split(/[，,]/).map((v)=>v.trim()).filter(Boolean), skillIds:formData.getAll('skillIds'), status:values.status||'draft', origin:values.origin||'manual' },{confirm});
-      modal = null; render(); toast(confirm?'類比卡已確認並保存。':'草稿已保存。'); return;
+      const after = repository.load();
+      modal = null; render(); toast(`${confirm?'類比卡已確認並保存。':'草稿已保存。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'activity') {
       if (values.verificationType === 'other') values.verificationType = String(values.verificationTypeOther || '').trim();
@@ -415,7 +459,7 @@ async function handleSubmit(event) {
       const before = repository.load();
       const previousLevel = buildStats(before).playerLevel;
       const previousSkillLevels = new Map(before.skills.map((skill) => [skill.id, getSkillLevel(skill, before.profile.xpRules.levelStepXp)]));
-      const log = createActivity({ ...values, markComplete:values.markComplete==='true' });
+      const log = createActivity({ ...values, markComplete:form.elements.markComplete?.checked === true });
       const after = repository.load();
       const nextLevel = buildStats(after).playerLevel;
       const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));
@@ -423,24 +467,29 @@ async function handleSubmit(event) {
       const skillMessage = skillUpgrades.length
         ? ` · 技能升級：${skillUpgrades.map((skill) => `${skill.name} Lv. ${getSkillLevel(skill, after.profile.xpRules.levelStepXp)}`).join('、')}`
         : '';
+      const specialtyMessage = achievementToast(before,after);
       if (nextLevel > previousLevel) {
         const newlyUnlocked = getUnlockedAchievements(nextLevel).filter((achievement) => achievement.level > previousLevel);
         const unlockMessage = newlyUnlocked.length
           ? ` · ${translateText('解鎖新封號', uiPreferences.language)}：${newlyUnlocked.map((achievement) => `${translateText(achievement.title, uiPreferences.language)} (Lv. ${achievement.level})`).join('、')}`
           : '';
-        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}${skillMessage}`);
+        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}${specialtyMessage}${skillMessage}`);
       }
-      else toast(`練習已記錄，獲得 ${log.xpGained} XP。${skillMessage}`);
+      else toast(`練習已記錄，獲得 ${log.xpGained} XP。${specialtyMessage}${skillMessage}`);
       return;
     }
-    if (formType === 'settings') {
+    if (formType === 'equip-title') {
+      updateProfile({ equippedAchievementId: values.equippedAchievementId || '' });
+      render(); toast('專精稱號已更新。'); return;
+    }
+      if (formType === 'settings') {
       const current=repository.load().profile.xpRules;
       const nextLevelStepXp = Number(values.levelStepXp);
       updateProfile({
         timezone:values.timezone,
         reminderTime:values.reminderTime,
         reminderEnabled:form.elements.reminderEnabled.checked,
-        xpRules:{ baseXp:Number(values.baseXp),baseXpBlockMinutes:Number(values.baseXpBlockMinutes),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
+        xpRules:{ baseXp:Number(values.baseXp),baseXpBlockMinutes:Number(values.baseXpBlockMinutes),baseXpBlockCap:Number(values.baseXpBlockCap),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
         decayDefaults:{decayDays:Number(values.decayDays),warningDays:Number(values.warningDays),dailyLoss:Number(values.dailyLoss),floor:Number(values.floor)},
       });
       render(); toast(nextLevelStepXp !== current.levelStepXp
@@ -486,6 +535,45 @@ function setFieldRequired(input, required) {
   } else if (!required) marker?.remove();
 }
 
+function syncActivityVerificationFields(form) {
+  const data = repository.load();
+  const questId = form.elements.questId?.value || '';
+  const analogyId = form.elements.analogyId?.value || '';
+  const analogyToggle = form.elements.useAnalogy;
+  const analogyPanel = form.querySelector('[data-analogy-options]');
+  if (analogyToggle && analogyId) analogyToggle.checked = true;
+  if (analogyPanel) analogyPanel.hidden = !(analogyToggle?.checked || analogyId);
+  const skillWrap = form.querySelector('[data-no-task-skill]');
+  const skillSelect = form.elements.skillId;
+  const needsSkill = !questId && Boolean(analogyId);
+  if (skillWrap) skillWrap.hidden = !needsSkill;
+  if (skillSelect) {
+    const analogy = data.analogies.find((item) => item.id === analogyId);
+    const skills = data.skills.filter((skill) => !skill.archived && (!analogy || analogy.skillIds?.includes(skill.id)));
+    const previous = skillSelect.value;
+    skillSelect.replaceChildren(new Option('請選擇關聯技能', ''));
+    skills.forEach((skill) => skillSelect.add(new Option(skill.name, skill.id)));
+    skillSelect.value = skills.some((skill) => skill.id === previous) ? previous : (skills[0]?.id || '');
+    setFieldRequired(skillSelect, needsSkill);
+  }
+  const verificationType = form.elements.verificationType;
+  const evidence = form.elements.verificationEvidence;
+  const analogySelect = form.elements.analogyId;
+  setFieldRequired(analogySelect, Boolean(analogyToggle?.checked));
+  setFieldRequired(verificationType, Boolean(analogyId));
+  setFieldRequired(evidence, Boolean(analogyId));
+  const customField = form.querySelector('[data-verification-custom]');
+  const customInput = customField?.querySelector('input');
+  const customRequired = Boolean(analogyId && verificationType?.value === 'other');
+  if (customField) customField.hidden = !customRequired;
+  if (customInput) {
+    customInput.disabled = !customRequired;
+    setFieldRequired(customInput, customRequired);
+    if (!customRequired) customInput.value = '';
+  }
+  updateActivityXpPreview(data);
+}
+
 async function handleChange(event) {
   const target=event.target;
   if (target.matches('[data-import-file]')) {
@@ -515,28 +603,31 @@ async function handleChange(event) {
   }
   if(target.name==='verificationType') {
     const form=target.closest('form');
-    const customField=form?.querySelector('[data-verification-custom]');
-    const customInput=customField?.querySelector('input');
-    const isCustom=target.value==='other';
-    if(customField) customField.hidden=!isCustom;
-    if(customInput) { customInput.disabled=!isCustom; setFieldRequired(customInput,isCustom); if(!isCustom) customInput.value=''; }
+    if(form) syncActivityVerificationFields(form);
     return;
   }
   if(target.name==='analogyId') {
     const form=target.closest('form');
-    const isVerifying=Boolean(target.value);
-    const verificationType=form?.querySelector('[name="verificationType"]');
-    const analogyInput=form?.querySelector('[name="analogyId"]');
-    const evidenceInput=form?.querySelector('[name="verificationEvidence"]');
-    setFieldRequired(verificationType,isVerifying);
-    setFieldRequired(analogyInput,isVerifying);
-    setFieldRequired(evidenceInput,isVerifying);
+    if (form) syncActivityVerificationFields(form);
+    return;
+  }
+  if(target.name==='useAnalogy') {
+    const form=target.closest('form[data-form="activity"]');
+    if (form) {
+      if (!target.checked && form.elements.analogyId) form.elements.analogyId.value = '';
+      syncActivityVerificationFields(form);
+    }
+    return;
+  }
+  if(target.name==='questId'&&target.closest('form[data-form="activity"]')) {
+    syncActivityVerificationFields(target.closest('form'));
     return;
   }
   if(['taskSkill','historySkill','historyQuest','historyFrom','historyTo'].includes(target.name)) { filters[target.name]=target.value; render(); return; }
   if(target.dataset.setting==='showArchivedSkills') { filters.showArchivedSkills=target.checked; render(); return; }
   if(target.name==='status'&&currentPage()==='analogies') { filters.analogyStatus=target.value; render(); return; }
   if(target.name==='skill'&&currentPage()==='analogies') { filters.analogySkill=target.value; render(); }
+  if(target.name==='tag'&&currentPage()==='analogies') { filters.analogyTag=target.value; render(); }
 }
 
 function rerenderKeepingFocus(target) {

@@ -125,8 +125,8 @@ test('streak counts consecutive local dates ending today or yesterday', () => {
 
 test('XP formula applies time, difficulty, first-day streak and first analogy verification bonuses', () => {
   const result = calculateXp({ quest: { baseXp: 10, difficulty: 'medium' }, durationMinutes: 30, logs: [], analogy: { verificationRewardGranted: false }, verificationType: 'explanation', preferences: { timezone: 'Asia/Taipei' }, now });
-  assert.deepEqual(result.breakdown, { baseXp: 10, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1 });
-  assert.equal(result.totalXp, 24);
+  assert.deepEqual(result.breakdown, { baseXp: 12, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1 });
+  assert.equal(result.totalXp, 26);
   assert.equal(result.localDate, '2026-12-04');
 });
 
@@ -141,8 +141,10 @@ test('deep practice earns more than dividing the same time into many short disti
   }
   assert.equal(deep.breakdown.baseXp, 40);
   assert.equal(deep.breakdown.durationBonus, 12);
-  assert.equal(splitTotal, 32);
+  assert.equal(splitTotal, 42);
   assert.ok(deep.totalXp > splitTotal);
+  assert.equal(calculateXp({ quest: { id: '15-min', baseXp: 10, difficulty: 'hard' }, durationMinutes: 15, preferences: {}, now }).breakdown.baseXp, 6);
+  assert.equal(calculateXp({ quest: { id: 'capped', baseXp: 10, difficulty: 'hard' }, durationMinutes: 600, preferences: {}, now }).breakdown.baseXp, 40);
   assert.equal(calculateXp({ quest: { id: 'long', difficulty: 'easy' }, durationMinutes: 180, preferences: {}, now }).breakdown.durationBonus, 16);
 });
 
@@ -150,7 +152,7 @@ test('same-day additional activity does not receive another streak or analogy re
   const result = calculateXp({ quest: { baseXp: 10, difficulty: 'easy' }, durationMinutes: 30, logs: [{ localDate: '2026-12-04' }], analogy: { verificationRewardGranted: true }, verificationType: 'quiz', preferences: { timezone: 'Asia/Taipei' }, now });
   assert.equal(result.breakdown.streakBonus, 0);
   assert.equal(result.breakdown.analogyBonus, 0);
-  assert.equal(result.totalXp, 14);
+  assert.equal(result.totalXp, 16);
 });
 
 test('task XP accrues per 25-minute block and falls to 50%, then 25%, on same-day repeats', () => {
@@ -198,8 +200,8 @@ test('repeated one-minute medium sessions stop earning task XP after the repeat 
   const second = calculateXp({ quest, durationMinutes: 1, logs: sameDayLogs, preferences: {}, now });
   const third = calculateXp({ quest, durationMinutes: 1, logs: [...sameDayLogs, ...sameDayLogs], preferences: {}, now });
   assert.equal(first.breakdown.baseXp, 0);
-  assert.equal(first.totalXp, 5); // 3 difficulty XP + 2 first-practice streak XP
-  assert.equal(second.totalXp, 1);
+  assert.equal(first.totalXp, 2); // Only the streak bonus applies below 25 minutes.
+  assert.equal(second.totalXp, 0);
   assert.equal(third.totalXp, 0);
 });
 

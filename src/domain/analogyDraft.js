@@ -32,7 +32,7 @@ export function createAnalogyDraft({ concept, sourceContext, generated, now = ne
 
   if (mapping.length < 2) throw new Error('這次生成的概念對照不足，請調整情境描述後再試一次。');
 
-  const requiredFields = ['summary', 'analogyText', 'workedExample', 'memoryHook', 'selfCheckQuestion'];
+  const requiredFields = ['summary', 'analogyText', 'workedExample', 'memoryHook', 'selfCheckQuestion', 'selfCheckAnswer'];
   const missingField = requiredFields.find((key) => !cleanString(generated[key]));
   if (missingField) throw new Error('這次生成的教學草稿不完整，請再試一次。');
 
@@ -47,6 +47,7 @@ export function createAnalogyDraft({ concept, sourceContext, generated, now = ne
     workedExample: cleanString(generated.workedExample),
     confusionPoints: cleanList(generated.confusionPoints, 5),
     selfCheckQuestion: cleanString(generated.selfCheckQuestion),
+    selfCheckAnswer: cleanString(generated.selfCheckAnswer),
     memoryHook: cleanString(generated.memoryHook),
     limitations: cleanList(generated.limitations, 5),
     tags: cleanList(generated.tags, 6),

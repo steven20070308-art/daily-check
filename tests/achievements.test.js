@@ -1,19 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements } from '../src/domain/achievements.js';
+import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements } from '../src/domain/achievements.js';
 
-test('player titles unlock at each five-level milestone', () => {
-  assert.equal(getPlayerAchievement(4), null);
-  assert.equal(getPlayerAchievement(5).title, '冒險新星');
-  assert.equal(getPlayerAchievement(9).level, 5);
-  assert.equal(getPlayerAchievement(10).title, '知識探索者');
-  assert.equal(getNextPlayerAchievement(4).level, 5);
-  assert.equal(getNextPlayerAchievement(5).level, 10);
-  assert.deepEqual(getUnlockedAchievements(12).map(({ level }) => level), [5, 10]);
+test('player level titles use the supplied fixed milestones without cycling', () => {
+  assert.equal(getPlayerAchievement(1).title, '見習冒險者');
+  assert.equal(getPlayerAchievement(4).title, '見習冒險者');
+  assert.equal(getPlayerAchievement(5).title, '初階探索者');
+  assert.equal(getPlayerAchievement(10).title, '技能追尋者');
+  assert.equal(getPlayerAchievement(18).title, '成長旅行家');
+  assert.equal(getPlayerAchievement(55).title, '類比賢者');
+  assert.equal(getNextPlayerAchievement(55).level, 60);
+  assert.equal(getNextPlayerAchievement(100), null);
+  assert.deepEqual(getUnlockedAchievements(12).map(({ level }) => level), [1, 5, 10]);
 });
 
-test('title milestones continue above the initial title set', () => {
-  const title = getPlayerAchievement(55);
-  assert.equal(title.level, 55);
-  assert.equal(title.title, '冒險新星 II');
+test('specialty achievements count distinct verified analogy cards and expose unlock progress', () => {
+  const analogies = Array.from({ length: 10 }, (_, index) => ({ id: `a${index}`, status: index < 3 ? 'verified' : 'organized' }));
+  const data = {
+    profile: { timezone: 'Asia/Taipei', xpRules: { levelStepXp: 100 }, undoCount: 0 },
+    skills: [{ id: 's1', totalXp: 100 }],
+    analogies,
+    quests: [],
+    activityLogs: [
+      { id: 'l1', analogyId: 'a0', verificationType: 'teach-back', localDate: '2026-12-01', createdAt: '2026-12-01T12:00:00.000Z' },
+      { id: 'l2', analogyId: 'a0', verificationType: 'teach-back', localDate: '2026-12-02', createdAt: '2026-12-02T12:00:00.000Z' },
+      { id: 'l3', analogyId: 'a1', verificationType: 'teach-back', localDate: '2026-12-03', createdAt: '2026-12-03T12:00:00.000Z' },
+      { id: 'l4', analogyId: 'a2', verificationType: 'teach-back', localDate: '2026-12-04', createdAt: '2026-12-04T12:00:00.000Z' },
+    ],
+  };
+  const catalog = getAchievementCatalog(data, new Date('2026-12-04T12:00:00.000Z'));
+  assert.equal(catalog.specialty.find((item) => item.id === 'first_skill').unlocked, true);
+  assert.equal(catalog.specialty.find((item) => item.id === 'analogy_created_10').unlocked, true);
+  assert.equal(catalog.specialty.find((item) => item.id === 'analogy_verified_20').unlocked, false);
+  assert.equal(catalog.specialty.find((item) => item.id === 'analogy_created_10').progress, 100);
+  assert.equal(getEquippedAchievement(data, new Date('2026-12-04T12:00:00.000Z')).id, 'analogy_created_10');
+});
+
+test('unlocked specialty titles remain available in the profile unlock history', () => {
+  const data = {
+    profile: { timezone: 'Asia/Taipei', xpRules: { levelStepXp: 100 }, achievementUnlockIds: ['first_skill', 'player-level-5'] },
+    skills: [], analogies: [], quests: [], activityLogs: [],
+  };
+  const catalog = getAchievementCatalog(data, new Date('2026-12-04T12:00:00.000Z'));
+  assert.equal(catalog.specialty.find((item) => item.id === 'first_skill').unlocked, true);
+  assert.equal(catalog.level.find((item) => item.id === 'player-level-5').unlocked, true);
 });

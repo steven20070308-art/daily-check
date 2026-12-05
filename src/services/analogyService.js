@@ -43,11 +43,24 @@ export function parseAnalogyMapping(text = '') {
   }).filter((row) => row.conceptElement || row.familiarElement || row.relationship);
 }
 
-export function archiveAnalogy(id) {
-  return repository.transact((state) => {
+export function archiveAnalogy(id, dataRepository = repository) {
+  return dataRepository.transact((state) => {
     const item = state.analogies.find((analogy) => analogy.id === id);
     if (!item) throw new Error('找不到這張類比卡。');
+    if (item.status !== 'archived') item.archivedFromStatus = item.status;
     item.status = 'archived';
+    item.updatedAt = new Date().toISOString();
+  }).state;
+}
+
+export function restoreAnalogy(id, dataRepository = repository) {
+  return dataRepository.transact((state) => {
+    const item = state.analogies.find((analogy) => analogy.id === id);
+    if (!item) throw new Error('找不到這張類比卡。');
+    item.status = ['draft', 'organized', 'verified'].includes(item.archivedFromStatus)
+      ? item.archivedFromStatus
+      : item.verifiedCount > 0 ? 'verified' : 'organized';
+    delete item.archivedFromStatus;
     item.updatedAt = new Date().toISOString();
   }).state;
 }

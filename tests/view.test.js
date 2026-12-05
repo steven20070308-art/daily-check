@@ -42,10 +42,30 @@ test('signed-out view and all six application routes render complete shells', ()
   assert.doesNotMatch(googleApp, /class="demo-guide"/);
   assert.match(googleApp, /class="player-level-card"/);
   assert.match(googleApp, /player-achievement-next/);
-  assert.match(googleApp, /下一封號 Lv\. 10/);
+  assert.match(googleApp, /下一等級稱號 Lv\. 10/);
   assert.match(googleApp, /player-title-icon/);
   assert.match(googleApp, /role="progressbar"/);
   assert.match(renderApp({ page: 'settings', data, now, isGoogleUser: true }), /尚未同步到 Firestore/);
+});
+
+test('new Google accounts get a three-step onboarding while demo accounts keep their page guide', () => {
+  const emptyGoogle = {
+    ...structuredClone(data),
+    profile: { ...data.profile, onboardingDismissedAt: '' },
+    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [], dailyProgress: {},
+  };
+  const onboarding = renderApp({ page: 'today', data: emptyGoogle, now, isGoogleUser: true });
+  assert.match(onboarding, /class="onboarding-card/);
+  assert.match(onboarding, /建立第一項技能/);
+  assert.match(onboarding, /建立第一個任務/);
+  assert.match(onboarding, /完成練習，獲得 XP/);
+  assert.match(onboarding, /data-action="onboarding-create-skill"/);
+  assert.match(onboarding, /先完成前一步/);
+  assert.doesNotMatch(onboarding, /class="demo-guide"/);
+  assert.doesNotMatch(renderApp({ page: 'today', data: emptyGoogle, now }), /class="onboarding-card/);
+
+  const dismissed = { ...emptyGoogle, profile: { ...emptyGoogle.profile, onboardingDismissedAt: now.toISOString() } };
+  assert.doesNotMatch(renderApp({ page: 'today', data: dismissed, now, isGoogleUser: true }), /class="onboarding-card/);
 });
 
 test('modal views cover task, skill, attribute, AI, analogy, activity and record details', () => {
@@ -87,14 +107,27 @@ test('activity form follows required-field rules and supports a custom verificat
   assert.match(html, /填入分鐘數後，這裡會即時顯示 XP 預估/);
   assert.match(html, /name="result"/);
   assert.doesNotMatch(html, /name="result"[^>]*required/);
+  assert.match(html, /name="useAnalogy"/);
+  assert.match(html, /data-analogy-options hidden/);
   assert.match(html, /data-verification-custom hidden/);
   assert.match(html, /name="verificationTypeOther"[^>]*disabled/);
   assert.match(html, /name="verificationEvidence"/);
-  assert.match(html, /驗證方式（選填）/);
-  assert.match(html, /關聯類比卡（選填）/);
-  assert.match(html, /日常任務不必選/);
+  assert.match(html, /驗證方式/);
+  assert.match(html, /關聯類比卡/);
+  assert.match(html, /這次完成了這項任務/);
+  assert.match(html, /name="markComplete" value="true"/);
+  const completionOption = html.match(/<input type="checkbox" name="markComplete"[^>]*>/)?.[0] || '';
+  assert.ok(completionOption);
+  assert.doesNotMatch(completionOption, /checked/);
   assert.doesNotMatch(html, /name="analogyId" required/);
   assert.doesNotMatch(html, /name="verificationEvidence"[^>]*required/);
+  assert.doesNotMatch(html, /記錄並完成任務/);
+});
+
+test('open tasks provide distinct actions for logging a session and completing the task', () => {
+  const html = renderApp({ page: 'tasks', data, now });
+  assert.match(html, /data-action="start-quest"[^>]*data-id="quest-login-model"[^>]*>.*?記錄練習/);
+  assert.match(html, /data-action="complete-quest"[^>]*data-id="quest-login-model"[^>]*>.*?完成任務/);
 });
 
 test('latest activity details offer safe undo and show repeat-task XP reductions', () => {
@@ -110,7 +143,12 @@ test('latest activity details offer safe undo and show repeat-task XP reductions
 test('settings expose the base XP time block and explain repeat-task reductions', () => {
   const html = renderApp({ page: 'settings', data, now });
   assert.match(html, /name="baseXpBlockMinutes"/);
-  assert.match(html, /任務基礎 XP 每滿設定分鐘累積一段/);
+  assert.match(html, /單筆基礎 XP 上限段數/);
+  assert.match(html, /難度加成從 25 分鐘起計/);
+  assert.match(html, /50 分鐘、中等難度/);
+  assert.match(html, /29 XP/);
+  assert.match(html, /<details class="advanced-settings">/);
+  assert.match(html, /Africa\/Abidjan/);
 });
 
 test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {
@@ -118,7 +156,7 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   assert.match(input, /想學習的知識點/);
   assert.match(input, /熟悉的情境與其中元素/);
   assert.match(input, /Firebase AI Logic 傳給 Gemini/);
-  assert.match(input, /不會自動保存或確認/);
+  assert.match(input, /完成後會自動保存，請先檢視再確認/);
 
   const draft = createAnalogyDraft({
     concept: '奈許均衡',
@@ -133,6 +171,7 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
       workedExample: '帶著情境走一次：\n1. 球員依局勢選擇傳球或投籃。\n2. 隊友與對手固定時，檢查自己改變是否更好。',
       confusionPoints: ['均衡不表示結果最好。'],
       selfCheckQuestion: '其他策略固定時，什麼情況下單獨改變會更好？',
+      selfCheckAnswer: '如果單獨改變策略能提高自己的結果，原策略組合就不是穩定狀態。',
       memoryHook: '別人不動時，自己單改也沒有好處。',
       limitations: ['真實比賽的規則比簡化模型複雜。'],
       tags: ['賽局理論'],
@@ -145,6 +184,7 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   assert.match(editor, /逐項對照/);
   assert.match(editor, /帶例子走一次/);
   assert.match(editor, /換你想想/);
+  assert.match(editor, /參考答案（閱讀時預設收合）/);
   assert.match(editor, /一句話記住/);
   assert.match(editor, /類比限制/);
   assert.match(editor, /知識點與情境元素對應/);
@@ -153,6 +193,10 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   analogyData.analogies.push(draft);
   const cardList = renderApp({ page: 'analogies', data: analogyData, now, filters: {} });
   assert.match(cardList, /帶例子練習與記憶提示/);
+  assert.match(cardList, /data-action="view-analogy"/);
+  const readOnly = renderModal({ type: 'analogy-view', item: draft }, analogyData);
+  assert.match(readOnly, /看參考答案/);
+  assert.doesNotMatch(readOnly, /name="selfCheckAnswer"/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

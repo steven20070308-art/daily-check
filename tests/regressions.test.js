@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dateKey, getGreeting } from '../src/domain/date.js';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { saveAnalogy, parseAnalogyMapping } from '../src/services/analogyService.js';
+import { archiveAnalogy, restoreAnalogy, saveAnalogy, parseAnalogyMapping } from '../src/services/analogyService.js';
 import { nextWeeklyDueDate } from '../src/services/questService.js';
 import { buildStats } from '../src/services/statsService.js';
 import { reminderIsDue } from '../src/services/reminderService.js';
@@ -118,7 +118,7 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   data.quests.find((item) => item.id === 'quest-login-model').analogyId = '';
   const form = renderModal({ type: 'activity', analogyId: 'analogy-firestore' }, data);
   assert.doesNotMatch(form, /option value="draft-card"/);
-  assert.match(form, /option value="" selected>請選擇關聯任務/);
+  assert.match(form, /option value="" selected>請選擇關聯任務（也可留空直接驗證類比卡）/);
   assert.doesNotMatch(form, /option value="quest-login-model" selected/);
   const relatedForm = renderModal({ type: 'activity', analogyId: 'analogy-firestore', questId: 'quest-login-model' }, data);
   assert.match(relatedForm, /option value="quest-login-model" selected/);
@@ -129,6 +129,18 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   assert.match(settings, /所有技能與玩家等級會依新步距重新計算/);
   assert.match(settings, /本機資料使用量估算/);
   assert.match(settings, /<progress value="[0-9.]+" max="100"/);
+});
+
+test('archived analogies can be found, restored, and retain their prior state', () => {
+  const repo = new MockRepository(new MemoryStorage(), () => now);
+  const before = repo.load().analogies.find((item) => item.id === 'analogy-firestore');
+  archiveAnalogy(before.id, repo);
+  const archived = structuredClone(repo.load());
+  const archivePage = renderApp({ page: 'analogies', data: archived, now, filters: { analogyStatus: 'archived' } });
+  assert.match(archivePage, /已封存/);
+  assert.match(archivePage, /data-action="restore-analogy"/);
+  restoreAnalogy(before.id, repo);
+  assert.equal(repo.load().analogies.find((item) => item.id === before.id).status, before.status);
 });
 
 test('task list marks overdue items explicitly and dashboard uses rolling seven-day labels', () => {

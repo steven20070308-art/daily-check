@@ -16,7 +16,7 @@ test('activity creation snapshots XP, updates skill, and awards analogy XP once'
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
   const first = createActivity({ questId: 'quest-login-model', durationMin: 15, result: '整理登入流程', verificationType: 'explanation', analogyId: 'analogy-firestore', verificationEvidence: '用資料夾類比解釋文件路徑。' }, fixedNow(), repo);
   const afterFirst = repo.load();
-  assert.equal(first.xpGained, 16); // 15 minutes is below one 25-minute base XP block
+  assert.equal(first.xpGained, 19); // Short sessions receive prorated base XP.
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').verifiedCount, 1);
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').status, 'verified');
   assert.equal(afterFirst.analogies.find((item) => item.id === 'analogy-firestore').firstVerifiedAt, fixedNow().toISOString());
@@ -87,6 +87,18 @@ test('daily practice can record a verification method without linking an analogy
   assert.equal(log.verificationType, 'implementation');
   assert.equal(log.analogyId, '');
   assert.equal(log.xpBreakdown.analogyBonus, 0);
+});
+
+test('analogy verification can be recorded directly to its linked skill without a task', () => {
+  const repo = new MockRepository(new MemoryStorage(), fixedNow);
+  repo.transact((state) => {
+    state.analogies.find((item) => item.id === 'analogy-firestore').skillIds = ['skill-system-analysis'];
+  });
+  const log = createActivity({ analogyId: 'analogy-firestore', skillId: 'skill-system-analysis', durationMin: 15, verificationType: 'explanation', verificationEvidence: '讀完後能說明文件如何放在集合內。' }, fixedNow(), repo);
+  assert.equal(log.questId, '');
+  assert.equal(log.skillId, 'skill-system-analysis');
+  assert.equal(log.taskCompleted, false);
+  assert.equal(repo.load().analogies.find((item) => item.id === 'analogy-firestore').verifiedCount, 1);
 });
 
 test('linking an analogy requires a verification method and evidence, but ordinary results remain optional', () => {

@@ -1,5 +1,6 @@
 import { dateKey, daysAgoIso } from '../domain/date.js';
 import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+import { getAchievementCatalog } from '../domain/achievements.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -16,15 +17,20 @@ const SEEDED_ANALOGY_IDS = new Set(['analogy-queue', 'analogy-http', 'analogy-fi
 const SEEDED_QUEST_IDS = new Set(['quest-login-model', 'quest-queue-card', 'quest-speaking-weekly', 'quest-js-example', 'quest-strength']);
 
 function createProfile(now, identity = {}) {
+  const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
   return {
     uid: identity.uid || '',
     displayName: identity.displayName || '',
     email: identity.email || '',
     photoURL: identity.photoURL || '',
-    timezone: 'Asia/Taipei',
+    timezone: detectedTimezone,
     reminderTime: '20:00',
     reminderEnabled: true,
     weeklyGoalDays: 0,
+    equippedAchievementId: '',
+    undoCount: 0,
+    achievementUnlockIds: [],
+    onboardingDismissedAt: '',
     xpRules: structuredClone(DEFAULT_XP_RULES),
     xpRulesVersion: XP_RULES_VERSION,
     decayDefaults: structuredClone(DEFAULT_DECAY_RULES),
@@ -199,6 +205,12 @@ export class MockRepository {
   }
 
   save(state) {
+    state.profile ||= createProfile(this.now());
+    state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
+    const catalog = getAchievementCatalog(state, this.now());
+    const unlockedIds = new Set(state.profile.achievementUnlockIds);
+    [...catalog.level, ...catalog.specialty].filter((item) => item.unlocked).forEach((item) => unlockedIds.add(item.id));
+    state.profile.achievementUnlockIds = [...unlockedIds];
     this.memory = structuredClone(state);
     try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* memory fallback */ }
     return this.load();
