@@ -11,6 +11,8 @@ export const DEFAULT_XP_RULES = Object.freeze({
   streakBonusPerDay: 2,
   streakBonusCap: 6,
   analogyVerificationXp: 5,
+  dailyXpSoftCap: 150,
+  dailyXpOverCapMultiplier: 0.5,
   levelStepXp: 100,
   sameQuestDailyMultipliers: [1, 0.5, 0.25],
 });
@@ -116,10 +118,23 @@ export function calculateXp({
     sameQuestCount,
     streakDays,
   };
+  const rawTotalXp = Object.entries(breakdown)
+    .filter(([key]) => !['streakDays', 'taskXpMultiplier', 'sameQuestCount'].includes(key))
+    .reduce((sum, [, value]) => sum + value, 0);
+  const dailyXpSoftCap = Math.max(0, Number(rules.dailyXpSoftCap ?? DEFAULT_XP_RULES.dailyXpSoftCap));
+  const dailyXpOverCapMultiplier = Math.max(0, Math.min(1, Number(rules.dailyXpOverCapMultiplier ?? DEFAULT_XP_RULES.dailyXpOverCapMultiplier)));
+  const dailyXpBefore = logs
+    .filter((log) => (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate)
+    .reduce((sum, log) => sum + Math.max(0, Number(log.xpGained) || 0), 0);
+  const fullRateRoom = Math.max(0, dailyXpSoftCap - dailyXpBefore);
+  const totalXp = Math.min(rawTotalXp, fullRateRoom)
+    + Math.floor(Math.max(0, rawTotalXp - fullRateRoom) * dailyXpOverCapMultiplier);
+  breakdown.dailySoftCapReduction = totalXp - rawTotalXp;
+  breakdown.dailyXpBefore = dailyXpBefore;
+  breakdown.dailyXpSoftCap = dailyXpSoftCap;
+  breakdown.dailyXpOverCapMultiplier = dailyXpOverCapMultiplier;
   return {
-    totalXp: Object.entries(breakdown)
-      .filter(([key]) => !['streakDays', 'taskXpMultiplier', 'sameQuestCount'].includes(key))
-      .reduce((sum, [, value]) => sum + value, 0),
+    totalXp,
     breakdown,
     localDate,
     xpRuleSnapshot: structuredClone({ ...rules, difficultyBonus: difficulty }),

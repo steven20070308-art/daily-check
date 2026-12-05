@@ -4,7 +4,7 @@ import { getAchievementCatalog } from '../domain/achievements.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
-const XP_RULES_VERSION = 2;
+const XP_RULES_VERSION = 3;
 const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
 const SEEDED_SKILL_XP = new Map([
   ['skill-js', 360],
@@ -95,6 +95,8 @@ function migrateXpRules(profile) {
   if (Number(profile.xpRules.durationCap) === 8) profile.xpRules.durationCap = 16;
   profile.xpRules.baseXpBlockMinutes ||= DEFAULT_XP_RULES.baseXpBlockMinutes;
   profile.xpRules.sameQuestDailyMultipliers ||= [...DEFAULT_XP_RULES.sameQuestDailyMultipliers];
+  profile.xpRules.dailyXpSoftCap ??= DEFAULT_XP_RULES.dailyXpSoftCap;
+  profile.xpRules.dailyXpOverCapMultiplier ??= DEFAULT_XP_RULES.dailyXpOverCapMultiplier;
   delete profile.xpRules.minimumBaseXpMinutes;
   profile.xpRulesVersion = XP_RULES_VERSION;
   return true;

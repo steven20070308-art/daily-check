@@ -118,7 +118,9 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   data.quests.find((item) => item.id === 'quest-login-model').analogyId = '';
   const form = renderModal({ type: 'activity', analogyId: 'analogy-firestore' }, data);
   assert.doesNotMatch(form, /option value="draft-card"/);
-  assert.match(form, /option value="" selected>請選擇關聯任務（也可留空直接驗證類比卡）/);
+  assert.match(form, /option value="" selected>選擇任務/);
+  assert.match(form, /name="directAnalogy"/);
+  assert.match(form, /不選任務，直接記錄類比驗證/);
   assert.doesNotMatch(form, /option value="quest-login-model" selected/);
   const relatedForm = renderModal({ type: 'activity', analogyId: 'analogy-firestore', questId: 'quest-login-model' }, data);
   assert.match(relatedForm, /option value="quest-login-model" selected/);

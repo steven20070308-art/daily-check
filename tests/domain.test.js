@@ -74,7 +74,7 @@ test('demo profile always uses the neutral tester identity, including saved lega
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   const profile = new MockRepository(storage, () => now).load().profile;
   assert.deepEqual({ uid: profile.uid, displayName: profile.displayName, email: profile.email }, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' });
-  assert.equal(profile.xpRulesVersion, 2);
+  assert.equal(profile.xpRulesVersion, 3);
   assert.deepEqual(JSON.parse(values.get('analogy-rpg.mock-data.v1')).profile, profile);
 });
 
@@ -125,7 +125,7 @@ test('streak counts consecutive local dates ending today or yesterday', () => {
 
 test('XP formula applies time, difficulty, first-day streak and first analogy verification bonuses', () => {
   const result = calculateXp({ quest: { baseXp: 10, difficulty: 'medium' }, durationMinutes: 30, logs: [], analogy: { verificationRewardGranted: false }, verificationType: 'explanation', preferences: { timezone: 'Asia/Taipei' }, now });
-  assert.deepEqual(result.breakdown, { baseXp: 12, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1 });
+  assert.deepEqual(result.breakdown, { baseXp: 12, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1, dailySoftCapReduction: 0, dailyXpBefore: 0, dailyXpSoftCap: 150, dailyXpOverCapMultiplier: 0.5 });
   assert.equal(result.totalXp, 26);
   assert.equal(result.localDate, '2026-12-04');
 });
@@ -188,7 +188,8 @@ test('existing accounts migrate the old default XP cap and gain the new base XP 
   assert.equal(migrated.profile.xpRules.durationCap, 16);
   assert.equal(migrated.profile.xpRules.baseXpBlockMinutes, 25);
   assert.deepEqual(migrated.profile.xpRules.sameQuestDailyMultipliers, [1, 0.5, 0.25]);
-  assert.equal(migrated.profile.xpRulesVersion, 2);
+  assert.equal(migrated.profile.xpRulesVersion, 3);
+  assert.equal(migrated.profile.xpRules.dailyXpSoftCap, 150);
   assert.deepEqual(migrated.activityLogs[0].undoSnapshot, { keep: true });
   assert.equal(migrated.activityLogs[1].undoSnapshot, undefined);
 });
@@ -203,6 +204,18 @@ test('repeated one-minute medium sessions stop earning task XP after the repeat 
   assert.equal(first.totalXp, 2); // Only the streak bonus applies below 25 minutes.
   assert.equal(second.totalXp, 0);
   assert.equal(third.totalXp, 0);
+});
+
+test('daily XP soft cap halves points above the threshold for tasks and direct analogy verification', () => {
+  const logs = [{ localDate: '2026-12-04', xpGained: 149 }, { localDate: '2026-12-03', xpGained: 200 }];
+  const task = calculateXp({ quest: { id: 'deep', baseXp: 0, difficulty: 'easy' }, durationMinutes: 600, logs, preferences: {}, now });
+  assert.equal(task.totalXp, 8);
+  assert.equal(task.breakdown.dailySoftCapReduction, -8);
+  assert.equal(task.breakdown.dailyXpBefore, 149);
+
+  const directVerification = calculateXp({ quest: { baseXp: 0, difficulty: 'easy' }, durationMinutes: 600, logs: [{ localDate: '2026-12-04', xpGained: 150 }], analogy: { verificationRewardGranted: true }, verificationType: 'explanation', preferences: {}, now });
+  assert.equal(directVerification.totalXp, 8);
+  assert.equal(directVerification.breakdown.dailySoftCapReduction, -8);
 });
 
 test('recommendations prioritize decaying skills and return up to three open tasks', () => {

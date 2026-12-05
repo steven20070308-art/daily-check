@@ -8,8 +8,9 @@ export function updateProfile(values) {
     if (values.timezone && !isValidTimeZone(values.timezone)) throw new Error('請選擇有效的時區。');
     if (values.reminderTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.reminderTime)) throw new Error('提醒時間格式不正確。');
     if (Object.hasOwn(values, 'equippedAchievementId')) {
-      const owned = getAchievementCatalog(state).specialty.some((item) => item.id === values.equippedAchievementId && item.unlocked);
-      if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的專精稱號。');
+      const catalog = getAchievementCatalog(state);
+      const owned = [...catalog.specialty, ...catalog.level].some((item) => item.id === values.equippedAchievementId && item.unlocked);
+      if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的稱號。');
     }
     state.profile = {
       ...state.profile,
@@ -41,7 +42,7 @@ export function prepareUserDataImport(contents, currentState) {
   let payload;
   try { payload = JSON.parse(contents); } catch { throw new Error('JSON 檔案格式無法讀取。'); }
   if (!payload || payload.formatVersion !== 1 || !payload.data || typeof payload.data !== 'object') {
-    throw new Error('這不是支援的類比 RPG JSON 備份檔。');
+    throw new Error('這不是喻見支援的 JSON 備份檔。');
   }
   const imported = payload.data;
   const collections = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs'];
@@ -58,6 +59,8 @@ export function prepareUserDataImport(contents, currentState) {
     || !rules || typeof rules !== 'object'
     || (rules.baseXpBlockMinutes !== undefined && !Number.isFinite(Number(rules.baseXpBlockMinutes)))
     || (rules.baseXpBlockCap !== undefined && !Number.isFinite(Number(rules.baseXpBlockCap)))
+    || (rules.dailyXpSoftCap !== undefined && !Number.isFinite(Number(rules.dailyXpSoftCap)))
+    || (rules.dailyXpOverCapMultiplier !== undefined && !Number.isFinite(Number(rules.dailyXpOverCapMultiplier)))
     || xpFields.some((key) => !Number.isFinite(Number(rules[key])))
     || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => Number.isFinite(Number(rules.difficultyBonus[key])))
     || !decay || typeof decay !== 'object'
@@ -72,6 +75,10 @@ export function prepareUserDataImport(contents, currentState) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
   if (rules.baseXpBlockCap !== undefined && Number(rules.baseXpBlockCap) <= 0) {
+    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
+  }
+  if ((rules.dailyXpSoftCap !== undefined && Number(rules.dailyXpSoftCap) <= 0)
+    || (rules.dailyXpOverCapMultiplier !== undefined && (Number(rules.dailyXpOverCapMultiplier) < 0 || Number(rules.dailyXpOverCapMultiplier) > 1))) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
   const identity = currentState?.profile || {};

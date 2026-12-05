@@ -42,10 +42,13 @@ test('signed-out view and all six application routes render complete shells', ()
   assert.doesNotMatch(googleApp, /class="demo-guide"/);
   assert.match(googleApp, /class="player-level-card"/);
   assert.match(googleApp, /player-achievement-next/);
-  assert.match(googleApp, /下一等級稱號 Lv\. 10/);
+  assert.match(googleApp, /下一個等級里程碑：Lv\. 10/);
   assert.match(googleApp, /player-title-icon/);
   assert.match(googleApp, /role="progressbar"/);
-  assert.match(renderApp({ page: 'settings', data, now, isGoogleUser: true }), /尚未同步到 Firestore/);
+  const settingsApp = renderApp({ page: 'settings', data, now, isGoogleUser: true });
+  assert.match(settingsApp, /尚未同步到 Firestore/);
+  assert.doesNotMatch(settingsApp, /account-rank|account-level-rank/);
+  assert.match(settingsApp, /喻見/);
 });
 
 test('new Google accounts get a three-step onboarding while demo accounts keep their page guide', () => {
@@ -143,6 +146,8 @@ test('latest activity details offer safe undo and show repeat-task XP reductions
 test('settings expose the base XP time block and explain repeat-task reductions', () => {
   const html = renderApp({ page: 'settings', data, now });
   assert.match(html, /name="baseXpBlockMinutes"/);
+  assert.match(html, /name="dailyXpSoftCap"/);
+  assert.match(html, /超出上限後按設定比例計算：50%/);
   assert.match(html, /單筆基礎 XP 上限段數/);
   assert.match(html, /難度加成從 25 分鐘起計/);
   assert.match(html, /50 分鐘、中等難度/);

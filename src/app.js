@@ -194,6 +194,7 @@ function updateActivityXpPreview(data = null) {
     ['同任務當日遞減', breakdown.repeatTaskReduction],
     ['連續練習加成', breakdown.streakBonus],
     ['首次類比驗證', breakdown.analogyBonus],
+    ['每日 XP 軟上限調整', breakdown.dailySoftCapReduction],
   ].filter(([, value]) => Number(value || 0) !== 0)
     .map(([label, value]) => `<span>${escapeHtml(translateText(label, uiPreferences.language))} ${Number(value) > 0 ? '+' : ''}${Number(value)} XP</span>`)
     .join('');
@@ -202,10 +203,13 @@ function updateActivityXpPreview(data = null) {
     : '';
   const blockMinutes = Math.max(1, Number(data.profile.xpRules?.baseXpBlockMinutes) || 25);
   const maxBlocks = Math.max(1, Number(data.profile.xpRules?.baseXpBlockCap) || 4);
+  const dailyCapNote = breakdown.dailyXpBefore + result.totalXp > breakdown.dailyXpSoftCap
+    ? `<span>${escapeHtml(translateText('當日 XP 已超過軟上限，超出部分依設定比例計算。',uiPreferences.language))} (${breakdown.dailyXpSoftCap} XP · ${Math.round(breakdown.dailyXpOverCapMultiplier*100)}%)</span>`
+    : '';
   const baseBlockNote = !quest
     ? `<span>${escapeHtml(translateText('直接驗證類比，不使用任務基礎 XP', uiPreferences.language))}</span>`
     : `<span>${escapeHtml(translateText('基礎 XP 按投入時間比例計算；最多計', uiPreferences.language))} ${maxBlocks} ${escapeHtml(translateText('段', uiPreferences.language))}（${blockMinutes * maxBlocks} 分鐘）</span>`;
-  preview.innerHTML = `<strong>${escapeHtml(translateText('預計獲得', uiPreferences.language))} +${result.totalXp} XP</strong>${repeatNote}${baseBlockNote}<div class="xp-preview-breakdown">${rows}</div>`;
+  preview.innerHTML = `<strong>${escapeHtml(translateText('預計獲得', uiPreferences.language))} +${result.totalXp} XP</strong>${repeatNote}${dailyCapNote}${baseBlockNote}<div class="xp-preview-breakdown">${rows}</div>`;
 }
 
 function findItem(collection, id) {
@@ -480,7 +484,7 @@ async function handleSubmit(event) {
     }
     if (formType === 'equip-title') {
       updateProfile({ equippedAchievementId: values.equippedAchievementId || '' });
-      render(); toast('專精稱號已更新。'); return;
+      render(); toast('佩戴稱號已更新。'); return;
     }
       if (formType === 'settings') {
       const current=repository.load().profile.xpRules;
@@ -489,7 +493,7 @@ async function handleSubmit(event) {
         timezone:values.timezone,
         reminderTime:values.reminderTime,
         reminderEnabled:form.elements.reminderEnabled.checked,
-        xpRules:{ baseXp:Number(values.baseXp),baseXpBlockMinutes:Number(values.baseXpBlockMinutes),baseXpBlockCap:Number(values.baseXpBlockCap),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
+        xpRules:{ baseXp:Number(values.baseXp),baseXpBlockMinutes:Number(values.baseXpBlockMinutes),baseXpBlockCap:Number(values.baseXpBlockCap),durationStepMinutes:Number(values.durationStepMinutes),durationStepXp:Number(values.durationStepXp),durationCap:Number(values.durationCap),streakBonusPerDay:Number(values.streakBonusPerDay),streakBonusCap:Number(values.streakBonusCap),analogyVerificationXp:Number(values.analogyVerificationXp),dailyXpSoftCap:Number(values.dailyXpSoftCap),dailyXpOverCapMultiplier:Number(values.dailyXpOverCapMultiplier),levelStepXp:Number(values.levelStepXp),difficultyBonus:{...(current.difficultyBonus||{}),easy:Number(values.easyBonus),medium:Number(values.mediumBonus),hard:Number(values.hardBonus)} },
         decayDefaults:{decayDays:Number(values.decayDays),warningDays:Number(values.warningDays),dailyLoss:Number(values.dailyLoss),floor:Number(values.floor)},
       });
       render(); toast(nextLevelStepXp !== current.levelStepXp
@@ -540,12 +544,15 @@ function syncActivityVerificationFields(form) {
   const questId = form.elements.questId?.value || '';
   const analogyId = form.elements.analogyId?.value || '';
   const analogyToggle = form.elements.useAnalogy;
+  const directAnalogyToggle = form.elements.directAnalogy;
+  if (questId && directAnalogyToggle) directAnalogyToggle.checked = false;
+  const directAnalogy = Boolean(directAnalogyToggle?.checked && analogyId && !questId);
   const analogyPanel = form.querySelector('[data-analogy-options]');
   if (analogyToggle && analogyId) analogyToggle.checked = true;
   if (analogyPanel) analogyPanel.hidden = !(analogyToggle?.checked || analogyId);
   const skillWrap = form.querySelector('[data-no-task-skill]');
   const skillSelect = form.elements.skillId;
-  const needsSkill = !questId && Boolean(analogyId);
+  const needsSkill = directAnalogy;
   if (skillWrap) skillWrap.hidden = !needsSkill;
   if (skillSelect) {
     const analogy = data.analogies.find((item) => item.id === analogyId);
@@ -559,6 +566,10 @@ function syncActivityVerificationFields(form) {
   const verificationType = form.elements.verificationType;
   const evidence = form.elements.verificationEvidence;
   const analogySelect = form.elements.analogyId;
+  const questSelect = form.elements.questId;
+  const directAnalogyOption = form.querySelector('[data-direct-analogy-option]');
+  if (directAnalogyOption) directAnalogyOption.hidden = !(analogyToggle?.checked && analogyId);
+  setFieldRequired(questSelect, !questId && !directAnalogy);
   setFieldRequired(analogySelect, Boolean(analogyToggle?.checked));
   setFieldRequired(verificationType, Boolean(analogyId));
   setFieldRequired(evidence, Boolean(analogyId));
@@ -611,15 +622,27 @@ async function handleChange(event) {
     if (form) syncActivityVerificationFields(form);
     return;
   }
+  if(target.name==='directAnalogy') {
+    const form=target.closest('form[data-form="activity"]');
+    if (form) {
+      if (target.checked && form.elements.questId) form.elements.questId.value = '';
+      syncActivityVerificationFields(form);
+    }
+    return;
+  }
   if(target.name==='useAnalogy') {
     const form=target.closest('form[data-form="activity"]');
     if (form) {
-      if (!target.checked && form.elements.analogyId) form.elements.analogyId.value = '';
+      if (!target.checked) {
+        if (form.elements.analogyId) form.elements.analogyId.value = '';
+        if (form.elements.directAnalogy) form.elements.directAnalogy.checked = false;
+      }
       syncActivityVerificationFields(form);
     }
     return;
   }
   if(target.name==='questId'&&target.closest('form[data-form="activity"]')) {
+    if (target.value && target.form.elements.directAnalogy) target.form.elements.directAnalogy.checked = false;
     syncActivityVerificationFields(target.closest('form'));
     return;
   }

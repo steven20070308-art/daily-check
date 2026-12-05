@@ -8,6 +8,14 @@ test('language menu offers Traditional Chinese and all eight requested languages
   assert.deepEqual(LANGUAGE_OPTIONS.map(([code]) => code), ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR']);
 });
 
+test('daily XP soft-cap labels are translated in every supported language', () => {
+  for (const [language] of LANGUAGE_OPTIONS.filter(([code]) => code !== 'zh-TW')) {
+    assert.notEqual(translateText('每日 XP 軟上限', language), '每日 XP 軟上限');
+    assert.notEqual(translateText('超出上限後按設定比例計算：', language), '超出上限後按設定比例計算：');
+    assert.notEqual(translateText('每日 XP 軟上限調整', language), '每日 XP 軟上限調整');
+  }
+});
+
 test('appearance preferences normalize, persist, and recover from invalid stored values', () => {
   const values = new Map();
   const storage = {

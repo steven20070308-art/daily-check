@@ -94,7 +94,8 @@ test('analogy verification can be recorded directly to its linked skill without 
   repo.transact((state) => {
     state.analogies.find((item) => item.id === 'analogy-firestore').skillIds = ['skill-system-analysis'];
   });
-  const log = createActivity({ analogyId: 'analogy-firestore', skillId: 'skill-system-analysis', durationMin: 15, verificationType: 'explanation', verificationEvidence: '讀完後能說明文件如何放在集合內。' }, fixedNow(), repo);
+  assert.throws(() => createActivity({ analogyId: 'analogy-firestore', skillId: 'skill-system-analysis', durationMin: 15, verificationType: 'explanation', verificationEvidence: '讀完後能說明文件如何放在集合內。' }, fixedNow(), repo), /勾選「直接記錄類比驗證」/);
+  const log = createActivity({ analogyId: 'analogy-firestore', skillId: 'skill-system-analysis', directAnalogy: true, durationMin: 15, verificationType: 'explanation', verificationEvidence: '讀完後能說明文件如何放在集合內。' }, fixedNow(), repo);
   assert.equal(log.questId, '');
   assert.equal(log.skillId, 'skill-system-analysis');
   assert.equal(log.taskCompleted, false);

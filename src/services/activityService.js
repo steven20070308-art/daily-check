@@ -31,6 +31,8 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
   if (!Number.isInteger(durationMin) || durationMin <= 0) throw new Error('實際練習時間請填寫大於 0 的整數分鐘。');
   if (durationMin > MAX_ACTIVITY_MINUTES) throw new Error(`單筆練習時間不可超過 ${MAX_ACTIVITY_MINUTES} 分鐘。`);
   if (!values.questId && !values.analogyId) throw new Error('請選擇一項任務，或選擇類比卡直接記錄驗證。');
+  const directAnalogyEnabled = values.directAnalogy === true || values.directAnalogy === 'true' || values.directAnalogy === 'on';
+  if (!values.questId && values.analogyId && !directAnalogyEnabled) throw new Error('請在類比驗證區勾選「直接記錄類比驗證」，或選擇一項任務。');
   const verificationType = String(values.verificationType || '').trim();
   const verificationEvidence = String(values.verificationEvidence || '').trim();
   if (verificationType === 'other') throw new Error('請填寫自訂驗證方式。');
