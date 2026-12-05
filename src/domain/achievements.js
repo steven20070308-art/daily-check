@@ -56,8 +56,8 @@ const specialtyDefinitions = [
   ['all_achievements', '無限成長者', 'legendary', '解鎖所有其他成就', 'trophy'],
 ];
 
-// These achievements depend on the current state of cards and skills. Recheck
-// them against the tightened rules so legacy draft/archived unlocks do not survive.
+// These achievements had eligibility rules tightened in a previous release.
+// They are rechecked once during migration; earned titles are permanent after that.
 const stateBasedAchievementIds = new Set([
   'first_analogy', 'analogy_created_10', 'analogy_created_30', 'analogy_created_50',
   'analogy_verified_20', 'analogy_verified_50', 'analogy_verified_100',
@@ -146,6 +146,30 @@ function currentMeasures(data, now) {
   return { measures, earned };
 }
 
+export function migrateAchievementUnlocks(data, now = new Date()) {
+  const profile = data.profile || {};
+  const previouslyUnlocked = new Set(Array.isArray(profile.achievementUnlockIds) ? profile.achievementUnlockIds : []);
+  const { earned } = currentMeasures(data, now);
+  const currentlyEligible = new Set(specialtyDefinitions.filter((definition) => earned(definition)).map(([id]) => id));
+  const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
+  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), 0);
+  levelTitles.forEach(([threshold]) => {
+    if (getLevel(totalXp, levelStep) >= threshold) currentlyEligible.add(`player-level-${threshold}`);
+  });
+
+  for (const id of stateBasedAchievementIds) {
+    if (!currentlyEligible.has(id)) previouslyUnlocked.delete(id);
+  }
+  const allOtherIds = [
+    ...specialtyDefinitions.map(([id]) => id),
+    ...levelTitles.map(([threshold]) => `player-level-${threshold}`),
+  ].filter((id) => id !== 'all_achievements');
+  if (previouslyUnlocked.has('all_achievements') && !allOtherIds.every((id) => previouslyUnlocked.has(id) || currentlyEligible.has(id))) {
+    previouslyUnlocked.delete('all_achievements');
+  }
+  return [...previouslyUnlocked];
+}
+
 export function getPlayerAchievement(level) {
   const currentLevel = Math.max(0, Number(level) || 0);
   const milestone = [...levelTitles].reverse().find(([threshold]) => currentLevel >= threshold);
@@ -169,7 +193,7 @@ export function getAchievementCatalog(data, now = new Date()) {
   const previouslyUnlocked = new Set(Array.isArray(data.profile?.achievementUnlockIds) ? data.profile.achievementUnlockIds : []);
   const specialty = specialtyDefinitions.map((definition) => {
     const [id, title, category, condition, iconName, target, metric, hidden = false] = definition;
-    const unlocked = earned(definition) || (!stateBasedAchievementIds.has(id) && previouslyUnlocked.has(id));
+    const unlocked = earned(definition) || previouslyUnlocked.has(id);
     const value = metric ? Number(measures[metric]) || 0 : 0;
     return {
       id, title, category, condition, icon: iconName, hidden, unlocked,

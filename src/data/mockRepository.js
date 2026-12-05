@@ -1,10 +1,11 @@
 import { dateKey, daysAgoIso } from '../domain/date.js';
 import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
-import { getAchievementCatalog } from '../domain/achievements.js';
+import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achievements.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
 const XP_RULES_VERSION = 3;
+const ACHIEVEMENT_RULES_VERSION = 1;
 const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
 const SEEDED_SKILL_XP = new Map([
   ['skill-js', 360],
@@ -30,6 +31,7 @@ function createProfile(now, identity = {}) {
     equippedAchievementId: '',
     undoCount: 0,
     achievementUnlockIds: [],
+    achievementRulesVersion: ACHIEVEMENT_RULES_VERSION,
     onboardingDismissedAt: '',
     xpRules: structuredClone(DEFAULT_XP_RULES),
     xpRulesVersion: XP_RULES_VERSION,
@@ -176,6 +178,7 @@ export class MockRepository {
       try {
         const state = JSON.parse(saved);
         let changed = false;
+        state.profile ||= createProfile(this.now());
         if (isDemoNamespace && state.profile) {
           changed = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
           state.profile.uid = 'demo-user';
@@ -187,6 +190,16 @@ export class MockRepository {
           changed = true;
         }
         if (migrateXpRules(state.profile)) changed = true;
+        if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
+          const previousUnlocks = new Set(state.profile.achievementUnlockIds || []);
+          state.profile.achievementUnlockIds = migrateAchievementUnlocks(state, this.now());
+          const retainedUnlocks = new Set(state.profile.achievementUnlockIds);
+          if (state.profile.equippedAchievementId && previousUnlocks.has(state.profile.equippedAchievementId) && !retainedUnlocks.has(state.profile.equippedAchievementId)) {
+            state.profile.equippedAchievementId = '';
+          }
+          state.profile.achievementRulesVersion = ACHIEVEMENT_RULES_VERSION;
+          changed = true;
+        }
         state.activityLogs?.slice(1).forEach((log) => {
           if (log?.undoSnapshot) {
             delete log.undoSnapshot;
@@ -209,6 +222,15 @@ export class MockRepository {
   save(state) {
     state.profile ||= createProfile(this.now());
     state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
+    if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
+      const previousUnlocks = new Set(state.profile.achievementUnlockIds);
+      state.profile.achievementUnlockIds = migrateAchievementUnlocks(state, this.now());
+      const retainedUnlocks = new Set(state.profile.achievementUnlockIds);
+      if (state.profile.equippedAchievementId && previousUnlocks.has(state.profile.equippedAchievementId) && !retainedUnlocks.has(state.profile.equippedAchievementId)) {
+        state.profile.equippedAchievementId = '';
+      }
+      state.profile.achievementRulesVersion = ACHIEVEMENT_RULES_VERSION;
+    }
     const catalog = getAchievementCatalog(state, this.now());
     const unlockedIds = new Set(state.profile.achievementUnlockIds);
     [...catalog.level, ...catalog.specialty].filter((item) => item.unlocked).forEach((item) => unlockedIds.add(item.id));

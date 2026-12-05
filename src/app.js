@@ -259,6 +259,14 @@ function handleClick(event) {
   if (action === 'close-nav') { mobileNavOpen = false; render(); return; }
   if (action === 'dismiss-reminder') { dismissReminder(dateKey(new Date(),repository.load().profile.timezone)); render(); return; }
   if (action === 'dismiss-onboarding') { updateProfile({ onboardingDismissedAt: new Date().toISOString() }); render(); return; }
+  if (action === 'restart-onboarding') {
+    updateProfile({ onboardingDismissedAt: '' });
+    location.hash = '#/today';
+    mobileNavOpen = false;
+    render();
+    toast('新手引導已重新顯示。');
+    return;
+  }
   if (action === 'onboarding-create-skill') {
     const firstAttribute = data.attributes.find((item) => !item.archived);
     modal = firstAttribute

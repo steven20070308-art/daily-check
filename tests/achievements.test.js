@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements } from '../src/domain/achievements.js';
+import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements, migrateAchievementUnlocks } from '../src/domain/achievements.js';
 
 test('player level titles use the supplied fixed milestones without cycling', () => {
   assert.equal(getPlayerAchievement(1).title, '見習冒險者');
@@ -72,8 +72,10 @@ test('card creation and skill count achievements ignore drafts, archived cards, 
   };
   const catalog = getAchievementCatalog(data, new Date('2026-12-04T12:00:00.000Z'));
   assert.equal(catalog.measures.analogyCreated, 9);
-  assert.equal(catalog.specialty.find((item) => item.id === 'analogy_created_10').unlocked, false);
+  data.profile.achievementUnlockIds = migrateAchievementUnlocks(data, new Date('2026-12-04T12:00:00.000Z'));
+  const migratedCatalog = getAchievementCatalog(data, new Date('2026-12-04T12:00:00.000Z'));
+  assert.equal(migratedCatalog.specialty.find((item) => item.id === 'analogy_created_10').unlocked, false);
   assert.equal(catalog.measures.skillCount, 2);
-  assert.equal(catalog.specialty.find((item) => item.id === 'skills_5').unlocked, false);
+  assert.equal(migratedCatalog.specialty.find((item) => item.id === 'skills_5').unlocked, false);
   assert.equal(catalog.specialty.some((item) => item.title === '逆轉專家'), false);
 });

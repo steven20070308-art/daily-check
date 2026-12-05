@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dateKey, getGreeting } from '../src/domain/date.js';
-import { MockRepository } from '../src/data/mockRepository.js';
+import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
+import { getAchievementCatalog } from '../src/domain/achievements.js';
 import { archiveAnalogy, restoreAnalogy, saveAnalogy, parseAnalogyMapping } from '../src/services/analogyService.js';
 import { nextWeeklyDueDate } from '../src/services/questService.js';
 import { buildStats } from '../src/services/statsService.js';
@@ -17,6 +18,64 @@ class MemoryStorage {
 }
 
 const now = new Date('2026-12-04T12:15:00.000Z');
+
+test('achievement migration removes stale tightened-rule unlocks once and earned titles survive later archiving', () => {
+  const storage = new MemoryStorage();
+  const seedRepository = new MockRepository(storage, () => now);
+  const legacy = seedRepository.load();
+  legacy.profile.achievementRulesVersion = 0;
+  legacy.profile.achievementUnlockIds = ['skills_5', 'analogy_created_10'];
+  legacy.profile.equippedAchievementId = 'skills_5';
+  legacy.skills.find((skill) => skill.id === 'skill-strength').archived = true;
+  storage.setItem(MOCK_DATA_KEY, JSON.stringify(legacy));
+
+  const repository = new MockRepository(storage, () => now);
+  const migrated = repository.load();
+  assert.equal(MOCK_DATA_KEY, 'analogy-rpg.mock-data.v1');
+  assert.equal(migrated.profile.achievementRulesVersion, 1);
+  assert.equal(migrated.profile.achievementUnlockIds.includes('skills_5'), false);
+  assert.equal(migrated.profile.achievementUnlockIds.includes('analogy_created_10'), false);
+  assert.equal(migrated.profile.equippedAchievementId, '');
+
+  const validStorage = new MemoryStorage();
+  const validSeed = new MockRepository(validStorage, () => now).load();
+  validSeed.profile.achievementRulesVersion = 0;
+  validSeed.profile.achievementUnlockIds = ['skills_5'];
+  validSeed.profile.equippedAchievementId = 'skills_5';
+  validStorage.setItem(MOCK_DATA_KEY, JSON.stringify(validSeed));
+  const validRepository = new MockRepository(validStorage, () => now);
+  assert.equal(validRepository.load().profile.achievementUnlockIds.includes('skills_5'), true);
+  validRepository.transact((state) => { state.skills.find((skill) => skill.id === 'skill-strength').archived = true; });
+  const afterArchive = validRepository.load();
+  assert.equal(getAchievementCatalog(afterArchive, now).specialty.find((item) => item.id === 'skills_5').unlocked, true);
+  assert.equal(afterArchive.profile.equippedAchievementId, 'skills_5');
+
+  const importStorage = new MemoryStorage();
+  const importRepository = new MockRepository(importStorage, () => now);
+  const oldBackup = importRepository.load();
+  oldBackup.profile.achievementRulesVersion = 0;
+  oldBackup.profile.achievementUnlockIds = ['skills_5'];
+  oldBackup.skills.find((skill) => skill.id === 'skill-strength').archived = true;
+  importUserData(exportUserData(oldBackup), importRepository.load(), importRepository);
+  assert.equal(importRepository.load().profile.achievementUnlockIds.includes('skills_5'), false);
+});
+
+test('a newly earned achievement and equipped title remain after its qualifying skill is archived', () => {
+  const repository = new MockRepository(new MemoryStorage(), () => now);
+  const initial = repository.load();
+  initial.profile.achievementRulesVersion = 1;
+  initial.profile.achievementUnlockIds = [];
+  initial.profile.equippedAchievementId = 'skills_5';
+  const unlocked = repository.save(initial);
+  assert.equal(unlocked.profile.achievementUnlockIds.includes('skills_5'), true);
+  assert.equal(getAchievementCatalog(unlocked, now).specialty.find((item) => item.id === 'skills_5').unlocked, true);
+
+  repository.transact((state) => { state.skills.find((skill) => skill.id === 'skill-strength').archived = true; });
+  const afterArchive = repository.load();
+  assert.equal(afterArchive.profile.achievementUnlockIds.includes('skills_5'), true);
+  assert.equal(afterArchive.profile.equippedAchievementId, 'skills_5');
+  assert.equal(getAchievementCatalog(afterArchive, now).specialty.find((item) => item.id === 'skills_5').unlocked, true);
+});
 
 test('demo JSON import preserves seed skills, XP, and logs in Google data while keeping the current identity', () => {
   const storage = new MemoryStorage();
@@ -118,9 +177,13 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   data.quests.find((item) => item.id === 'quest-login-model').analogyId = '';
   const form = renderModal({ type: 'activity', analogyId: 'analogy-firestore' }, data);
   assert.doesNotMatch(form, /option value="draft-card"/);
-  assert.match(form, /option value="" selected>選擇任務/);
+  assert.match(form, /option value="" selected>不關聯任務/);
   assert.match(form, /name="directAnalogy"/);
   assert.match(form, /不選任務，直接記錄類比驗證/);
+  assert.match(form, /id="modal-title">記錄類比驗證/);
+  assert.ok(form.indexOf('name="analogyId"') < form.indexOf('name="verificationType"'));
+  assert.ok(form.indexOf('name="verificationType"') < form.indexOf('name="verificationEvidence"'));
+  assert.ok(form.indexOf('name="verificationEvidence"') < form.indexOf('name="questId"'));
   assert.doesNotMatch(form, /option value="quest-login-model" selected/);
   const relatedForm = renderModal({ type: 'activity', analogyId: 'analogy-firestore', questId: 'quest-login-model' }, data);
   assert.match(relatedForm, /option value="quest-login-model" selected/);

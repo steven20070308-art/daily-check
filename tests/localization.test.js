@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LANGUAGE_OPTIONS, translateText } from '../src/domain/localization.js';
+import { LANGUAGE_OPTIONS, t, translateText } from '../src/domain/localization.js';
 import { formatDate } from '../src/domain/date.js';
 import { normalizeUiPreferences, readUiPreferences, writeUiPreferences, UI_PREFERENCES_KEY } from '../src/domain/uiPreferences.js';
+import { MockRepository } from '../src/data/mockRepository.js';
+import { renderApp } from '../src/ui/view.js';
 
 test('language menu offers Traditional Chinese and all eight requested languages', () => {
   assert.deepEqual(LANGUAGE_OPTIONS.map(([code]) => code), ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR']);
@@ -90,4 +92,24 @@ test('local-storage usage notices are translated in all supported locales', () =
     assert.notEqual(translateText('本機資料使用量估算', language), '本機資料使用量估算');
     assert.doesNotMatch(translateText('資料量接近估算容量，請先匯出 JSON 備份。', language), /undefined/);
   }
+});
+
+test('English rendered pages contain no untranslated Chinese UI text', () => {
+  const data = new MockRepository({ getItem: () => null, setItem() {} }, () => new Date('2026-12-04T05:00:00.000Z')).load();
+  const pages = ['today', 'skills', 'analogies', 'tasks', 'history', 'achievements', 'settings'];
+  const cjk = /[\u3400-\u9fff]/;
+  for (const page of pages) {
+    let html = renderApp({ page, data, now: new Date('2026-12-04T05:00:00.000Z'), uiPreferences: { theme: 'light', language: 'en' } });
+    html = html.replace(/<select data-ui-language[\s\S]*?<\/select>/, ''); // Language names stay in their native script.
+    html = html.replace(/>([^<>]+)</g, (_, text) => `>${translateText(text, 'en').replaceAll('喻見', '')}<`);
+    html = html.replace(/\b(aria-label|placeholder|title)="([^"]*)"/g, (_, name, value) => `${name}="${translateText(value, 'en').replaceAll('喻見', '')}"`);
+    const untranslated = [...html.matchAll(/>([^<>]+)</g)].map((match) => match[1].trim()).filter((text) => text && cjk.test(text));
+    const untranslatedAttributes = [...html.matchAll(/\b(?:aria-label|placeholder|title)="([^"]*)"/g)].map((match) => match[1]).filter((value) => cjk.test(value));
+    assert.deepEqual([...untranslated, ...untranslatedAttributes], [], `${page} page has untranslated fixed UI text`);
+  }
+});
+
+test('English attention copy uses singular and plural grammar', () => {
+  assert.equal(t('skills-need-attention', { n: 1 }, 'en'), '1 skill needs attention');
+  assert.equal(t('skills-need-attention', { n: 2 }, 'en'), '2 skills need attention');
 });

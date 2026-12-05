@@ -14,7 +14,7 @@ class MemoryStorage {
 const data = new MockRepository(new MemoryStorage(), () => new Date('2026-12-04T05:00:00.000Z')).load();
 const now = new Date('2026-12-04T05:00:00.000Z');
 
-test('signed-out view and all six application routes render complete shells', () => {
+test('signed-out view and all seven application routes render complete shells', () => {
   const login = renderLogin();
   assert.match(login, /data-action="google-login"/);
   assert.match(login, /data-action="demo-login"/);
@@ -26,6 +26,7 @@ test('signed-out view and all six application routes render complete shells', ()
     analogies: '類比卡庫',
     tasks: '任務',
     history: '練習紀錄',
+    achievements: '稱號與成就',
     settings: '個人偏好',
   };
   for (const [page, label] of Object.entries(expected)) {
@@ -45,13 +46,19 @@ test('signed-out view and all six application routes render complete shells', ()
   assert.match(googleApp, /下一個等級里程碑：Lv\. 10/);
   assert.match(googleApp, /player-title-icon/);
   assert.match(googleApp, /role="progressbar"/);
+  assert.match(googleApp, /今日 XP/);
+  assert.match(googleApp, /aria-label="今日 XP 進度"/);
+  const achievementsApp = renderApp({ page: 'achievements', data, now, isGoogleUser: true });
+  assert.match(achievementsApp, /name="equippedAchievementId"/);
+  assert.match(achievementsApp, /等級稱號/);
+  assert.match(achievementsApp, /href="#\/achievements"/);
   const settingsApp = renderApp({ page: 'settings', data, now, isGoogleUser: true });
   assert.match(settingsApp, /尚未同步到 Firestore/);
   assert.doesNotMatch(settingsApp, /account-rank|account-level-rank/);
   assert.match(settingsApp, /喻見/);
 });
 
-test('new Google accounts get a three-step onboarding while demo accounts keep their page guide', () => {
+test('onboarding earns first XP before optional analogy cards in Google and demo modes', () => {
   const emptyGoogle = {
     ...structuredClone(data),
     profile: { ...data.profile, onboardingDismissedAt: '' },
@@ -62,13 +69,31 @@ test('new Google accounts get a three-step onboarding while demo accounts keep t
   assert.match(onboarding, /建立第一項技能/);
   assert.match(onboarding, /建立第一個任務/);
   assert.match(onboarding, /完成練習，獲得 XP/);
+  assert.match(onboarding, /選做：建立一張類比卡/);
+  assert.match(onboarding, /日常練習不需要類比卡/);
   assert.match(onboarding, /data-action="onboarding-create-skill"/);
-  assert.match(onboarding, /先完成前一步/);
+  assert.match(onboarding, /data-action="onboarding-first-practice"/);
+  assert.match(onboarding, /data-action="onboarding-create-analogy"/);
   assert.doesNotMatch(onboarding, /class="demo-guide"/);
-  assert.doesNotMatch(renderApp({ page: 'today', data: emptyGoogle, now }), /class="onboarding-card/);
+  const readyForFirstPractice = {
+    ...emptyGoogle,
+    attributes: [{ id: 'first-area', name: 'Learning', archived: false }],
+    skills: [{ id: 'first-skill', attributeId: 'first-area', name: 'Basics', totalXp: 0, archived: false }],
+    quests: [{ id: 'first-task', skillId: 'first-skill', title: 'Try a short session', status: 'todo' }],
+  };
+  const readyHtml = renderApp({ page: 'today', data: readyForFirstPractice, now, isGoogleUser: true });
+  assert.match(readyHtml, /data-action="onboarding-first-practice"[^>]*>記錄第一段練習/);
+  assert.match(readyHtml, /data-action="onboarding-create-analogy"[^>]*>產生 AI 類比草稿/);
+  const demoOnboarding = renderApp({ page: 'today', data: emptyGoogle, now });
+  assert.match(demoOnboarding, /class="onboarding-card/);
+  assert.match(demoOnboarding, /class="demo-guide"/);
 
   const dismissed = { ...emptyGoogle, profile: { ...emptyGoogle.profile, onboardingDismissedAt: now.toISOString() } };
   assert.doesNotMatch(renderApp({ page: 'today', data: dismissed, now, isGoogleUser: true }), /class="onboarding-card/);
+
+  const settings = renderApp({ page: 'settings', data: dismissed, now, isGoogleUser: true });
+  assert.match(settings, /data-action="restart-onboarding"/);
+  assert.match(settings, /重新顯示新手引導/);
 });
 
 test('modal views cover task, skill, attribute, AI, analogy, activity and record details', () => {
