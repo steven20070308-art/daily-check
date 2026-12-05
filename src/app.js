@@ -91,6 +91,7 @@ function render() {
     translateRenderedApp(app, uiPreferences.language);
     return;
   }
+  if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
   const data = repository.load();
   const now = new Date();
   app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser) });

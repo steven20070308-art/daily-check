@@ -46,6 +46,23 @@ test('new Google user namespaces start with empty learning collections while dem
   assert.ok(repo.load().quests.length > 0);
 });
 
+test('demo sample content is stored in the selected language and can switch back without losing user edits', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const repo = new MockRepository(storage, () => now);
+  const originalXp = repo.load().skills.reduce((sum, skill) => sum + skill.totalXp, 0);
+  const english = repo.setDemoLanguage('en');
+  assert.equal(english.profile.demoDataLanguage, 'en');
+  assert.equal(english.quests.find((quest) => quest.id === 'quest-login-model').title, 'Complete the sign-in data model');
+  assert.match(values.get('analogy-rpg.mock-data.v1'), /Complete the sign-in data model/);
+
+  repo.transact((state) => { state.quests.find((quest) => quest.id === 'quest-login-model').title = 'Build the login model'; });
+  const chinese = repo.setDemoLanguage('zh-TW');
+  assert.equal(chinese.quests.find((quest) => quest.id === 'quest-login-model').title, 'Build the login model');
+  assert.equal(chinese.quests.find((quest) => quest.id === 'quest-queue-card').title, '整理演算法類比卡');
+  assert.equal(chinese.skills.reduce((sum, skill) => sum + skill.totalXp, 0), originalXp);
+});
+
 test('Google namespace migration removes bundled samples once and preserves personal records and XP', () => {
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };

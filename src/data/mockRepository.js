@@ -1,6 +1,7 @@
 import { dateKey, daysAgoIso } from '../domain/date.js';
 import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achievements.js';
+import { localizeDemoData } from '../domain/localization.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -168,6 +169,16 @@ export class MockRepository {
       this.storageKey = nextKey;
       this.memory = null;
     }
+  }
+
+  setDemoLanguage(language = 'zh-TW') {
+    if (this.storageKey !== STORAGE_KEY || !['zh-TW', 'en'].includes(language)) return this.load();
+    const state = this.load();
+    const currentLanguage = state.profile.demoDataLanguage || 'zh-TW';
+    if (currentLanguage === language) return state;
+    const localized = localizeDemoData(state, language, currentLanguage);
+    localized.profile.demoDataLanguage = language;
+    return this.save(localized);
   }
 
   load() {

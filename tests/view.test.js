@@ -56,6 +56,8 @@ test('signed-out view and all seven application routes render complete shells', 
   assert.match(settingsApp, /尚未同步到 Firestore/);
   assert.doesNotMatch(settingsApp, /account-rank|account-level-rank/);
   assert.match(settingsApp, /喻見/);
+  assert.match(settingsApp, /href="\.\/喻見類比RPG系統使用說明_v2\.docx"/);
+  assert.match(settingsApp, /完整使用說明/);
 });
 
 test('onboarding earns first XP before optional analogy cards in Google and demo modes', () => {
@@ -84,8 +86,9 @@ test('onboarding earns first XP before optional analogy cards in Google and demo
   const readyHtml = renderApp({ page: 'today', data: readyForFirstPractice, now, isGoogleUser: true });
   assert.match(readyHtml, /data-action="onboarding-first-practice"[^>]*>記錄第一段練習/);
   assert.match(readyHtml, /data-action="onboarding-create-analogy"[^>]*>產生 AI 類比草稿/);
-  const demoOnboarding = renderApp({ page: 'today', data: emptyGoogle, now });
-  assert.match(demoOnboarding, /class="onboarding-card/);
+  const demoOnboarding = renderApp({ page: 'today', data, now });
+  assert.doesNotMatch(demoOnboarding, /class="onboarding-card/);
+  assert.doesNotMatch(demoOnboarding, /你已完成初次起步/);
   assert.match(demoOnboarding, /class="demo-guide"/);
 
   const dismissed = { ...emptyGoogle, profile: { ...emptyGoogle.profile, onboardingDismissedAt: now.toISOString() } };
@@ -247,4 +250,19 @@ test('global search finds seeded task, skill and analogy content', () => {
   assert.match(renderSearchResults('JavaScript', data), /JavaScript/);
   assert.match(renderSearchResults('佇列', data), /佇列/);
   assert.equal(renderSearchResults('x', data), '');
+});
+
+test('English demo task edits and global search use the stored English sample data', () => {
+  const storage = new MemoryStorage();
+  const repo = new MockRepository(storage, () => now);
+  const english = repo.setDemoLanguage('en');
+  const task = english.quests.find((quest) => quest.id === 'quest-login-model');
+  const edit = renderModal({ type: 'quest', item: task }, english);
+  assert.match(edit, /value="Complete the sign-in data model"/);
+  assert.doesNotMatch(edit, /value="完成登入流程資料模型"/);
+  assert.match(renderSearchResults('Complete the sign-in', english), /Complete the sign-in data model/);
+
+  repo.transact((state) => { state.quests.find((quest) => quest.id === task.id).title = 'Build the sign-in model'; });
+  assert.equal(repo.load().quests.find((quest) => quest.id === task.id).title, 'Build the sign-in model');
+  assert.match(storage.getItem('analogy-rpg.mock-data.v1'), /Build the sign-in model/);
 });

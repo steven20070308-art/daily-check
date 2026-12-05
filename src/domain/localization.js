@@ -909,6 +909,8 @@ const additionalPhrases = {
   '不朽賢者': { es: 'Sabio inmortal', 'pt-BR': 'Sábio imortal' },
   '知識之神': { es: 'Deidad del conocimiento', 'pt-BR': 'Divindade do conhecimento' },
   '無限成長者': { es: 'Crecimiento infinito', 'pt-BR': 'Crescimento infinito' },
+  '完整使用說明': { en: 'Full user guide', de: 'Vollständige Anleitung', ja: '完全な操作ガイド', ko: '전체 사용 안내', fr: 'Guide complet', id: 'Panduan lengkap', es: 'Guía completa', 'pt-BR': 'Guia completo' },
+  '查看喻見的操作流程、類比卡檢查方式、XP 規則與資料備份說明。': { en: 'Learn how to use the app, review analogy cards, understand XP, and back up your data.', de: 'Erfahre mehr über die App, Analogiekarten, XP-Regeln und Datensicherungen.', ja: '操作方法、類比カードの確認、XPルール、データのバックアップを説明します。', ko: '앱 사용법, 비유 카드 검토, XP 규칙 및 데이터 백업 방법을 확인하세요.', fr: 'Découvrez le fonctionnement, la vérification des cartes, les règles XP et les sauvegardes.', id: 'Pelajari cara memakai aplikasi, memeriksa kartu analogi, aturan XP, dan mencadangkan data.', es: 'Aprende a usar la app, revisar analogías, entender el XP y respaldar tus datos.', 'pt-BR': 'Saiba como usar o app, revisar analogias, entender o XP e fazer backup dos dados.' },
 };
 
 const messageTemplates = {
@@ -991,10 +993,13 @@ const englishDemoText = {
   '資料庫': 'Database', '網路': 'Network',
 };
 
-export function localizeDemoData(data, language = 'zh-TW') {
-  if (language !== 'en' || !data) return data;
+export function localizeDemoData(data, language = 'zh-TW', sourceLanguage = 'zh-TW') {
+  if (!data || !['zh-TW', 'en'].includes(language) || !['zh-TW', 'en'].includes(sourceLanguage) || sourceLanguage === language) return data;
+  const translations = sourceLanguage === 'zh-TW'
+    ? englishDemoText
+    : Object.fromEntries(Object.entries(englishDemoText).map(([source, translated]) => [translated, source]));
   const visit = (value) => {
-    if (typeof value === 'string') return englishDemoText[value] || value;
+    if (typeof value === 'string') return translations[value] || value;
     if (Array.isArray(value)) return value.map(visit);
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item)]));
     return value;
