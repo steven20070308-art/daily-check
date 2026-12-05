@@ -1,4 +1,4 @@
-import { dateKey, daysAgoIso } from '../domain/date.js';
+import { dateKey, daysAgoIso, shiftDateKey } from '../domain/date.js';
 import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achievements.js';
 import { localizeDemoData } from '../domain/localization.js';
@@ -29,6 +29,7 @@ function createProfile(now, identity = {}) {
     reminderTime: '20:00',
     reminderEnabled: true,
     weeklyGoalDays: 0,
+    weeklyReviewGoal: '',
     equippedAchievementId: '',
     undoCount: 0,
     achievementUnlockIds: [],
@@ -105,6 +106,22 @@ function migrateXpRules(profile) {
   return true;
 }
 
+function migrateAnalogyReviewSchedule(state) {
+  let changed = false;
+  for (const analogy of state.analogies || []) {
+    if (analogy.status !== 'verified' || analogy.nextReviewAt) continue;
+    const timestamp = analogy.firstVerifiedAt || analogy.updatedAt || analogy.createdAt;
+    const reviewedOn = timestamp && !Number.isNaN(new Date(timestamp).getTime())
+      ? dateKey(new Date(timestamp), state.profile.timezone)
+      : dateKey(new Date(), state.profile.timezone);
+    analogy.reviewIntervalDays = 1;
+    analogy.reviewCount = Number(analogy.reviewCount) || 0;
+    analogy.nextReviewAt = shiftDateKey(reviewedOn, 1);
+    changed = true;
+  }
+  return changed;
+}
+
 function createSeedData(now = new Date()) {
   const timezone = 'Asia/Taipei';
   const attributes = [
@@ -159,7 +176,10 @@ export class MockRepository {
     this.now = now;
     this.memory = null;
     this.storageKey = STORAGE_KEY;
+    this.saveListener = null;
   }
+
+  setSaveListener(listener = null) { this.saveListener = listener; }
 
   setNamespace(namespace = 'demo') {
     const nextKey = namespace && namespace !== 'demo'
@@ -217,6 +237,7 @@ export class MockRepository {
             changed = true;
           }
         });
+        if (migrateAnalogyReviewSchedule(state)) changed = true;
         if (changed) {
           try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* keep the cleaned account data in memory */ }
         }
@@ -227,6 +248,7 @@ export class MockRepository {
       }
     }
     if (!this.memory) this.memory = isDemoNamespace ? createSeedData(this.now()) : createEmptyUserData(this.now());
+    migrateAnalogyReviewSchedule(this.memory);
     return structuredClone(this.memory);
   }
 
@@ -248,6 +270,7 @@ export class MockRepository {
     state.profile.achievementUnlockIds = [...unlockedIds];
     this.memory = structuredClone(state);
     try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* memory fallback */ }
+    try { this.saveListener?.(structuredClone(state), this.storageKey); } catch { /* local storage remains authoritative when remote sync is unavailable */ }
     return this.load();
   }
 

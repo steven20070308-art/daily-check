@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "喻見｜用你熟悉的世界，遇見新知識",
+  "short_name": "喻見",
+  "description": "用熟悉的情境學習新知識，並記錄你的成長。",
+  "lang": "zh-TW",
+  "start_url": "./#/today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f3",
+  "theme_color": "#17364b",
+  "icons": [
+    { "src": "./icons/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

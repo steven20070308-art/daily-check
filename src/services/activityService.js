@@ -1,10 +1,10 @@
 import { repository } from '../data/mockRepository.js';
-import { dateKey } from '../domain/date.js';
+import { dateKey, shiftDateKey } from '../domain/date.js';
 import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
 import { nextWeeklyDueDate } from './questService.js';
 
 const SKILL_UNDO_FIELDS = ['totalXp', 'lastActiveAt', 'activityScore', 'activityStatus'];
-const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted'];
+const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'reviewIntervalDays', 'nextReviewAt', 'lastReviewedAt', 'lastRecallRating', 'lastRecallAnswer', 'reviewCount'];
 const QUEST_UNDO_FIELDS = ['status', 'completionCount', 'lastCompletedAt', 'dueAt'];
 
 function snapshotFields(item, fields) {
@@ -88,6 +88,10 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
       if (analogy.status !== 'verified' && !analogy.firstVerifiedAt) analogy.firstVerifiedAt = now.toISOString();
       analogy.verifiedCount = (Number(analogy.verifiedCount) || 0) + 1;
       analogy.status = 'verified';
+      if (!analogy.nextReviewAt) {
+        analogy.reviewIntervalDays = 1;
+        analogy.nextReviewAt = shiftDateKey(localDate, 1);
+      }
       analogy.verificationNote = log.verificationEvidence;
       if (breakdown.analogyBonus > 0) analogy.verificationRewardGranted = true;
       analogy.updatedAt = now.toISOString();

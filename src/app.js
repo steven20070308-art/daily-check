@@ -4,8 +4,10 @@ import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
+import { completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
-import { generateAiAnalogy } from './services/firebaseAiService.js';
+import { generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
+import { readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -29,6 +31,12 @@ let pendingImportContents = '';
 let aiGenerationController = null;
 let lastReminderVisibility = null;
 let searchDebounceTimer = 0;
+let cloudSyncStatus = 'local';
+let cloudSyncActive = false;
+let cloudSyncTimer = 0;
+let cloudUnsubscribe = null;
+let cloudSyncMessage = '';
+let deferredInstallPrompt = null;
 
 function reminderDismissalKey() {
   const namespace = firebaseUser?.uid || 'demo';
@@ -94,7 +102,7 @@ function render() {
   if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
   const data = repository.load();
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser) });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt) });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
   translateRenderedApp(app, uiPreferences.language);
@@ -103,18 +111,93 @@ function render() {
   else updateActivityXpPreview(data);
 }
 
-function handleAuthUser(user) {
+async function initializeUserSync(user) {
+  cloudSyncActive = false;
+  cloudSyncStatus = 'loading';
+  cloudSyncMessage = '';
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  render();
+  try {
+    const remote = await readUserData(user.uid);
+    if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
+    if (remote?.state && typeof remote.state === 'object') repository.save(remote.state);
+    else await writeUserData(user.uid, repository.load());
+    repository.transact((state) => {
+      state.profile.uid = user.uid;
+      state.profile.displayName = user.displayName || user.email || state.profile.displayName || 'Google 學習者';
+      state.profile.email = user.email || state.profile.email || '';
+      state.profile.photoURL = user.photoURL || state.profile.photoURL || '';
+    });
+    await writeUserData(user.uid, repository.load());
+    cloudSyncStatus = 'synced';
+    cloudSyncActive = true;
+    cloudUnsubscribe = await watchUserData(user.uid, (payload) => {
+      if (!payload?.state || payload.ownerUid !== user.uid) return;
+      const current = repository.load();
+      if (JSON.stringify(current) === JSON.stringify(payload.state)) return;
+      cloudSyncActive = false;
+      repository.save(payload.state);
+      cloudSyncActive = true;
+      cloudSyncStatus = 'synced';
+      render();
+    }, (error) => {
+      cloudSyncStatus = 'error';
+      cloudSyncMessage = error.message || 'Firestore 即時同步中斷。';
+      cloudSyncActive = false;
+      render();
+    });
+    render();
+  } catch (error) {
+    cloudSyncStatus = 'error';
+    cloudSyncMessage = error?.code === 'permission-denied'
+      ? 'Firestore 尚未啟用或安全規則尚未部署；目前資料仍保存在此瀏覽器。'
+      : error?.code === 'unavailable' || error?.code === 'failed-precondition'
+        ? 'Firestore 資料庫尚未建立或目前無法連線；目前資料仍保存在此瀏覽器。'
+        : error.message || '雲端同步無法啟動；目前資料仍保存在此瀏覽器。';
+    cloudSyncActive = false;
+    render();
+  }
+}
+
+async function retryCloudSync() {
+  if (!firebaseUser) return;
+  await initializeUserSync(firebaseUser);
+  if (cloudSyncStatus === 'synced') toast('Firestore 同步已連線，資料會隨 Google 帳號保存。');
+  else toast(cloudSyncMessage, 'error');
+}
+
+function handleRepositorySave(state, storageKey) {
+  if (!firebaseUser || !cloudSyncActive || storageKey !== `analogy-rpg.mock-data.v1.user.${encodeURIComponent(firebaseUser.uid)}`) return;
+  window.clearTimeout(cloudSyncTimer);
+  const uid = firebaseUser.uid;
+  cloudSyncTimer = window.setTimeout(async () => {
+    try {
+      await writeUserData(uid, repository.load());
+      if (firebaseUser?.uid === uid) {
+        cloudSyncStatus = 'synced';
+        cloudSyncMessage = '';
+      }
+    } catch (error) {
+      if (firebaseUser?.uid !== uid) return;
+      cloudSyncStatus = 'error';
+      cloudSyncMessage = error.message || '雲端保存失敗，請先匯出 JSON 備份。';
+      render();
+    }
+  }, 500);
+}
+
+async function handleAuthUser(user) {
   firebaseUser = user;
   repository.setNamespace(user?.uid || 'demo');
   if (user) {
     writeSession(false);
-    repository.transact((state) => {
-      state.profile.uid = user.uid;
-      state.profile.displayName = user.displayName || user.email || 'Google 學習者';
-      state.profile.email = user.email || '';
-      state.profile.photoURL = user.photoURL || '';
-    });
     loginError = '';
+    await initializeUserSync(user);
+  } else {
+    cloudSyncActive = false;
+    cloudSyncStatus = 'local';
+    cloudSyncMessage = '';
+    if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   }
   authReady = true;
   render();
@@ -151,6 +234,8 @@ async function logOut() {
   modal = null;
   location.hash = '#/today';
   if (firebaseUser) {
+    cloudSyncActive = false;
+    if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
     try {
       await signOutGoogle();
     } catch (error) {
@@ -231,7 +316,7 @@ function openConfirmation(title, message, operation) {
   render();
 }
 
-function handleClick(event) {
+async function handleClick(event) {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
@@ -315,6 +400,79 @@ function handleClick(event) {
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'confirm-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'verify-analogy') { openActivity({ analogyId:id }); return; }
+  if (action === 'start-analogy-review') {
+    modal = { type: 'analogy-review', item: data.analogies.find((item) => item.id === id), revealed: false };
+    render(); return;
+  }
+  if (action === 'reveal-review-answer') {
+    modal.answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
+    if (!modal.answer) { toast('先用自己的話回答，再查看參考答案。', 'error'); return; }
+    modal.revealed = true;
+    render();
+    app.querySelector('[data-form="analogy-review"] textarea[name="answer"]')?.focus();
+    return;
+  }
+  if (action === 'grade-review-answer') {
+    const answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
+    if (!answer) { toast('先寫下你的回答，再請 AI 批改。', 'error'); return; }
+    actionButton.disabled = true;
+    actionButton.textContent = 'AI 正在整理回饋…';
+    try {
+      const item = modal.item;
+      modal.answer = answer;
+      modal.gradeResult = await gradeSelfCheckAnswer({ concept:item.concept, question:item.selfCheckQuestion, referenceAnswer:item.selfCheckAnswer, learnerAnswer:answer });
+      render();
+    } catch (error) {
+      actionButton.disabled = false;
+      actionButton.textContent = '✦ AI 批改我的回答';
+      toast(error.message || 'AI 批改失敗，請稍後重試。', 'error');
+    }
+    return;
+  }
+  if (action === 'recommend-contexts') {
+    const form = actionButton.closest('form');
+    const values = Object.fromEntries(new FormData(form).entries());
+    modal.concept = values.concept || '';
+    modal.interests = values.interests || '';
+    modal.sourceContext = values.sourceContext || '';
+    actionButton.disabled = true;
+    actionButton.textContent = '正在尋找適合的情境…';
+    try {
+      modal.suggestions = await recommendFamiliarContexts({ concept:modal.concept, interests:modal.interests });
+      render();
+    } catch (error) {
+      actionButton.disabled = false;
+      actionButton.textContent = '推薦三種熟悉情境';
+      toast(error.message || '情境推薦失敗，請稍後重試。', 'error');
+    }
+    return;
+  }
+  if (action === 'choose-context') {
+    modal.sourceContext = actionButton.dataset.context || '';
+    render();
+    app.querySelector('[data-form="ai"] textarea[name="sourceContext"]')?.focus();
+    return;
+  }
+  if (action === 'retry-cloud-sync') { void retryCloudSync(); return; }
+  if (action === 'install-pwa') {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice.outcome === 'accepted') toast('喻見已加入主畫面。');
+      deferredInstallPrompt = null;
+      render();
+    } else toast('iPhone 請在 Safari 選「分享」→「加入主畫面」；Android Chrome 可從瀏覽器選單安裝。');
+    return;
+  }
+  if (action === 'enable-notifications') {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast('這個瀏覽器不支援網站通知。', 'error'); return; }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') { toast('通知權限尚未開啟。', 'error'); return; }
+    const registration = await navigator.serviceWorker.ready;
+    await registration.showNotification('喻見通知已開啟', { body:'網站開啟時可收到提醒；關閉網站後的排程推播仍需設定發送服務。', icon:'./icons/app-icon.svg' });
+    toast('已啟用這台裝置的通知權限。');
+    return;
+  }
   if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }
   if (action === 'archive-analogy') { openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return; }
   if (action === 'show-log') { modal = { type: 'log-detail', item: data.activityLogs.find((item) => item.id === id) }; render(); return; }
@@ -394,6 +552,18 @@ async function handleSubmit(event) {
   const formData = new FormData(form);
   const values = Object.fromEntries(formData.entries());
   try {
+    if (formType === 'analogy-review') {
+      const rating = event.submitter?.value;
+      if (!rating) return;
+      completeAnalogyReview(values.id, { rating, answer:values.answer || '' });
+      modal = null; render();
+      const interval = repository.load().analogies.find((item) => item.id === values.id)?.reviewIntervalDays || 1;
+      toast(`複習已記錄；下次複習安排在 ${interval} 天後。`); return;
+    }
+    if (formType === 'weekly-review') {
+      updateProfile({ weeklyReviewGoal: values.weeklyReviewGoal || '' });
+      render(); toast('下週目標已保存。'); return;
+    }
     if (formType === 'quest') {
       values.isBlocked = form.elements.isBlocked.checked;
       values.id = values.id || undefined;
@@ -698,10 +868,26 @@ window.setInterval(() => {
   }
 }, 60_000);
 
+repository.setSaveListener(handleRepositorySave);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url)).catch((error) => {
+    console.warn('喻見離線快取初始化失敗：', error);
+  });
+}
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  render();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  render();
+});
+
 if (!location.hash) location.hash = '#/today';
 repository.setNamespace('demo');
 render();
-observeGoogleAuth(handleAuthUser, (error) => {
+observeGoogleAuth((user) => { void handleAuthUser(user); }, (error) => {
   loginError = authErrorMessage(error);
   authReady = true;
   repository.setNamespace('demo');

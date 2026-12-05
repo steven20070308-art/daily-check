@@ -1,0 +1,62 @@
+rules_version = '2';
+
+// Prototype data model
+// --------------------
+// users/{uid}/appData/current is the single app-state document written by the
+// browser. The envelope has ownerUid (string), schemaVersion (int),
+// updatedAt (ISO timestamp string), and state (map). State contains profile
+// (map), attributes, skills, analogies, quests, and activityLogs (lists),
+// dailyProgress (map), and schemaVersion (int). userSeedCleanupVersion is an
+// optional integer retained for migration compatibility. The document is
+// limited by Firestore's document-size limit; the client also rejects writes
+// above 900 KB.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function hasValidAppState(uid) {
+      let envelope = request.resource.data;
+      let state = envelope.state;
+      return envelope.keys().hasAll(['ownerUid', 'schemaVersion', 'updatedAt', 'state'])
+        && envelope.keys().hasOnly(['ownerUid', 'schemaVersion', 'updatedAt', 'state'])
+        && envelope.ownerUid == uid
+        && envelope.schemaVersion is int
+        && envelope.schemaVersion == 1
+        && envelope.updatedAt is string
+        && envelope.updatedAt.size() >= 20
+        && envelope.updatedAt.size() <= 40
+        && state is map
+        && state.keys().hasAll(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion'])
+        && state.keys().hasOnly(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion', 'userSeedCleanupVersion'])
+        && state.profile is map
+        && state.attributes is list
+        && state.attributes.size() <= 10000
+        && state.skills is list
+        && state.skills.size() <= 10000
+        && state.analogies is list
+        && state.analogies.size() <= 10000
+        && state.quests is list
+        && state.quests.size() <= 10000
+        && state.activityLogs is list
+        && state.activityLogs.size() <= 10000
+        && state.dailyProgress is map
+        && state.dailyProgress.size() <= 10000
+        && state.schemaVersion is int
+        && state.schemaVersion == 1
+        && (!('userSeedCleanupVersion' in state) || state.userSeedCleanupVersion is int);
+    }
+
+    match /users/{uid}/appData/{documentId} {
+      allow read: if isOwner(uid) && documentId == 'current';
+      allow create, update: if isOwner(uid)
+        && documentId == 'current'
+        && hasValidAppState(uid);
+      // Account data is retained; deletion is handled only through a future
+      // trusted account-deletion flow, never directly by the browser client.
+      allow delete: if false;
+    }
+  }
+}
