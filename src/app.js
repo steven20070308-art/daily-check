@@ -75,7 +75,7 @@ function writeSession(active) {
 
 function currentPage() {
   const page = location.hash.replace(/^#\/?/, '').split('/')[0];
-  return ['today','skills','analogies','tasks','history','settings'].includes(page) ? page : 'today';
+  return ['today','skills','analogies','tasks','history','achievements','settings'].includes(page) ? page : 'today';
 }
 
 function render() {
@@ -267,6 +267,7 @@ function handleClick(event) {
     render(); return;
   }
   if (action === 'onboarding-create-task') { modal = { type: 'quest', item: null }; render(); return; }
+  if (action === 'onboarding-create-analogy') { modal = { type: 'ai' }; render(); return; }
   if (action === 'onboarding-first-practice') {
     const firstQuest = data.quests.find((quest) => quest.status !== 'archived' && data.skills.some((skill) => skill.id === quest.skillId && !skill.archived));
     if (firstQuest) openActivity({ questId: firstQuest.id });
@@ -331,7 +332,7 @@ function downloadExport() {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `analogy-rpg-data-${dateKey(new Date(),data.profile.timezone)}.json`;
+  anchor.download = `yujian-backup-${dateKey(new Date(),data.profile.timezone)}.json`;
   anchor.click();
   URL.revokeObjectURL(url);
   toast(`已匯出目前的${firebaseUser ? 'Google 帳號' : '示範帳號'}資料。`);
