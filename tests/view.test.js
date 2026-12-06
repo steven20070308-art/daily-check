@@ -270,6 +270,8 @@ test('lecture batch modal lists one-card retries and already-saved drafts', () =
   assert.match(html, /1 drafts saved/);
   assert.match(html, /Stack/);
   assert.match(html, /Retry this card/);
+  assert.match(html, /Continue 2 remaining/);
+  assert.match(html, /data-action="resume-lecture-batch"/);
   assert.match(html, /data-action="retry-lecture-concept"/);
   assert.match(html, /data-action="view-lecture-drafts"/);
   assert.match(html, /Waiting/);
@@ -283,6 +285,8 @@ test('background lecture indicator reopens running or failed batches', () => {
   assert.match(running, /data-action="open-lecture-batch"/);
   const failed = renderLectureBatchIndicator({ running:false, failures:[{},{}] }, 'en');
   assert.match(failed, /2 study drafts failed/);
+  const interrupted = renderLectureBatchIndicator({ running:false, concepts:[{status:'waiting'},{status:'waiting'},{status:'saved'}], failures:[] }, 'en');
+  assert.match(interrupted, /2 concepts unfinished · Click to resume/);
   assert.equal(renderLectureBatchIndicator({ running:false, failures:[] }, 'en'), '');
 });
 
