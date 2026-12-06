@@ -61,7 +61,7 @@ export function getAnalogyReviewStats(data) {
   };
 }
 
-export function completeAnalogyReview(id, { rating, answer = '' } = {}, now = new Date(), dataRepository = repository) {
+export function completeAnalogyReview(id, { rating, answer = '', advanceOnlyWhenDue = false } = {}, now = new Date(), dataRepository = repository) {
   if (!['remembered', 'fuzzy', 'forgotten'].includes(rating)) throw new Error('請選擇這次的回想狀況。');
   return dataRepository.transact((state) => {
     const analogy = state.analogies.find((item) => item.id === id && item.status === 'verified');
@@ -73,23 +73,26 @@ export function completeAnalogyReview(id, { rating, answer = '' } = {}, now = ne
       : rating === 'forgotten' ? 0 : Math.max(0, currentIndex - 1);
     const interval = REVIEW_INTERVALS[nextIndex];
     const today = dateKey(now, state.profile.timezone);
+    const shouldAdvanceSchedule = !advanceOnlyWhenDue || !analogy.nextReviewAt || analogy.nextReviewAt <= today;
     analogy.lastReviewedAt = now.toISOString();
     analogy.lastRecallRating = rating;
     analogy.lastRecallAnswer = String(answer).trim().slice(0, 4000);
     const previousReviewCount=Math.max(0,Number(analogy.reviewCount ?? analogy.reviewStats?.count)||0);
     analogy.reviewCount = previousReviewCount + 1;
-    const spacingStudy=analogy.spacingStudy||{priorReviewCount:previousReviewCount,observedReviews:0,firstReviewedAt:'',lastReviewedAt:'',lastRating:''};
-    const todayKey=dateKey(now,state.profile.timezone);
-    if (!spacingStudy.observedReviews) {
-      spacingStudy.priorReviewCount=previousReviewCount;
-      spacingStudy.firstReviewedAt=now.toISOString();
-      spacingStudy.firstReviewDate=todayKey;
+    if (shouldAdvanceSchedule) {
+      const spacingStudy=analogy.spacingStudy||{priorReviewCount:previousReviewCount,observedReviews:0,firstReviewedAt:'',lastReviewedAt:'',lastRating:''};
+      const todayKey=dateKey(now,state.profile.timezone);
+      if (!spacingStudy.observedReviews) {
+        spacingStudy.priorReviewCount=previousReviewCount;
+        spacingStudy.firstReviewedAt=now.toISOString();
+        spacingStudy.firstReviewDate=todayKey;
+      }
+      spacingStudy.observedReviews=(Number(spacingStudy.observedReviews)||0)+1;
+      spacingStudy.lastReviewedAt=now.toISOString();
+      spacingStudy.lastReviewDate=todayKey;
+      spacingStudy.lastRating=rating;
+      analogy.spacingStudy=spacingStudy;
     }
-    spacingStudy.observedReviews=(Number(spacingStudy.observedReviews)||0)+1;
-    spacingStudy.lastReviewedAt=now.toISOString();
-    spacingStudy.lastReviewDate=todayKey;
-    spacingStudy.lastRating=rating;
-    analogy.spacingStudy=spacingStudy;
     const reviewStats = analogy.reviewStats || {};
     const ratingCounts = reviewStats.ratingCounts || {
       total:Math.max(0, Number(reviewStats.count) || 0),
@@ -103,8 +106,10 @@ export function completeAnalogyReview(id, { rating, answer = '' } = {}, now = ne
     reviewStats.rememberedCount = Math.max(0, Number(reviewStats.rememberedCount) || 0) + (rating === 'remembered' ? 1 : 0);
     reviewStats.ratingCounts = ratingCounts;
     analogy.reviewStats = reviewStats;
-    analogy.reviewIntervalDays = interval;
-    analogy.nextReviewAt = shiftDateKey(today, interval);
+    if (shouldAdvanceSchedule) {
+      analogy.reviewIntervalDays = interval;
+      analogy.nextReviewAt = shiftDateKey(today, interval);
+    }
     analogy.updatedAt = now.toISOString();
     return structuredClone(analogy);
   }).result;

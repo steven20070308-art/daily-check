@@ -8,5 +8,5 @@ export function normalizeConceptName(value) {
 export function findExistingConceptCard(concept, analogies = []) {
   const normalized = normalizeConceptName(concept);
   if (!normalized) return null;
-  return analogies.find((item) => normalizeConceptName(item.concept) === normalized) || null;
+  return analogies.find((item) => item.status !== 'archived' && normalizeConceptName(item.concept) === normalized) || null;
 }

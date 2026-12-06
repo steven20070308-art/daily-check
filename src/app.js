@@ -966,7 +966,7 @@ async function handleStudyFile(file) {
       const duplicate = findExistingConceptCard(item.concept, analogies);
       return { ...item, selected:!duplicate, duplicateCardId:duplicate?.id || '' };
     });
-    modal = { type:'lecture-concepts', fileName:file.name, concepts };
+    modal = { type:'lecture-concepts', fileName:file.name, lectureName:file.name.replace(/\.[^.]+$/, '') || file.name, concepts };
     render();
   } catch (error) {
     if (modal?.requestId !== requestId) return;
@@ -989,7 +989,7 @@ async function handleGenerateLectureDrafts() {
   if (concepts.some((item) => !item.concept?.trim() || !item.familiarContext?.trim() || !item.summary?.trim())) {
     toast(t('lecture-error-context',{},uiPreferences.language), 'error'); return;
   }
-  lectureBatch = { type:'lecture-batch', fileName:modal.fileName, concepts, selectedCount:concepts.length, skillId, storageKey:repository.storageKey, saved:[], failures:[], running:false };
+  lectureBatch = { type:'lecture-batch', fileName:modal.fileName, lectureName:modal.lectureName?.trim() || modal.fileName.replace(/\.[^.]+$/, '') || modal.fileName, concepts, selectedCount:concepts.length, skillId, storageKey:repository.storageKey, saved:[], failures:[], running:false };
   modal = lectureBatch;
   await runLectureBatch(lectureBatch, concepts);
 }
@@ -1087,7 +1087,7 @@ async function runLectureBatch(batch, jobs) {
           continue;
         }
         draft.skillIds = [...(item.skillIds || [])];
-        draft.sourceLecture = batch.fileName;
+        draft.sourceLecture = batch.lectureName;
         const id = saveAnalogy(draft);
         item.id = id;
         item.status = 'saved';
@@ -1208,7 +1208,7 @@ async function handleSubmit(event) {
     if (formType === 'analogy-review') {
       const rating = event.submitter?.value;
       if (!rating) return;
-      completeAnalogyReview(values.id, { rating, answer:values.answer || '' });
+      completeAnalogyReview(values.id, { rating, answer:values.answer || '', advanceOnlyWhenDue:Boolean(lectureReviewSession) });
       if (lectureReviewSession) {
         const session = lectureReviewSession;
         session[rating] += 1;
@@ -1358,6 +1358,7 @@ function handleInput(event) {
   const target = event.target;
   if (modal?.type === 'lecture-concepts') {
     if (target.matches('[data-study-apply-all]')) modal.applyAllContext = target.value;
+    else if (target.matches('[data-study-lecture-name]')) modal.lectureName = target.value;
     else if (target.matches('[data-study-concept]')) {
       const index=Number(target.dataset.studyConcept);
       const item=modal.concepts[index];
@@ -1379,7 +1380,7 @@ function handleInput(event) {
     }
     else if (target.matches('[data-study-summary]')) modal.concepts[Number(target.dataset.studySummary)].summary = target.value;
     else if (target.matches('[data-study-context]')) modal.concepts[Number(target.dataset.studyContext)].familiarContext = target.value;
-    if (target.matches('[data-study-apply-all], [data-study-concept], [data-study-summary], [data-study-context]')) return;
+    if (target.matches('[data-study-apply-all], [data-study-lecture-name], [data-study-concept], [data-study-summary], [data-study-context]')) return;
   }
   if (target.matches('[data-filter="searchQuery"]')) {
     filters.searchQuery = target.value;
