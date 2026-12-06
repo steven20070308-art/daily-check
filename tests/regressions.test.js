@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { dateKey, getGreeting } from '../src/domain/date.js';
 import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
 import { getAchievementCatalog } from '../src/domain/achievements.js';
 import { archiveAnalogy, restoreAnalogy, saveAnalogy, parseAnalogyMapping } from '../src/services/analogyService.js';
 import { nextWeeklyDueDate } from '../src/services/questService.js';
-import { buildStats } from '../src/services/statsService.js';
+import { buildStats, buildWeeklyReview } from '../src/services/statsService.js';
 import { reminderIsDue } from '../src/services/reminderService.js';
+import { completeAnalogyReview, REVIEW_INTERVALS } from '../src/services/reviewService.js';
+import { isLocalStateNewer } from '../src/services/firestoreSyncService.js';
+import { buildAnswerGradingBasis } from '../src/services/firebaseAiService.js';
 import { exportUserData, importUserData, prepareUserDataImport } from '../src/services/profileService.js';
 import { renderApp, renderModal } from '../src/ui/view.js';
 
@@ -167,6 +171,74 @@ test('verified-this-week counts first verification, not later edits', () => {
   assert.equal(buildStats(data, now).newVerifiedThisWeek, 2);
 });
 
+test('Sunday weekly review summarizes the current calendar week through Sunday', () => {
+  const sunday = new Date('2026-12-06T12:15:00.000Z');
+  const data = {
+    profile: { timezone: 'Asia/Taipei' },
+    skills: [{ id: 'skill-a', name: '程式設計', archived: false, lastActiveAt: '2026-12-06T10:00:00.000Z' }],
+    analogies: [],
+    activityLogs: [
+      { localDate: '2026-11-29', skillId: 'skill-a', durationMin: 90, xpGained: 99 },
+      { localDate: '2026-11-30', skillId: 'skill-a', durationMin: 25, xpGained: 12, taskCompleted: true },
+      { localDate: '2026-12-06', skillId: 'skill-a', durationMin: 15, xpGained: 8 },
+    ],
+  };
+  const review = buildWeeklyReview(data, sunday);
+  assert.equal(review.period, 'current');
+  assert.equal(review.from, '2026-11-30');
+  assert.equal(review.to, '2026-12-06');
+  assert.equal(review.minutes, 40);
+  assert.equal(review.xp, 20);
+  assert.equal(review.completedTasks, 1);
+});
+
+test('review intervals extend to 120 days and missing reference answers use card evidence', () => {
+  assert.deepEqual(REVIEW_INTERVALS, [1, 3, 7, 14, 30, 60, 120]);
+  const repo = new MockRepository(new MemoryStorage(), () => now);
+  const analogy = repo.load().analogies.find((item) => item.id === 'analogy-queue');
+  repo.transact((state) => {
+    const card = state.analogies.find((item) => item.id === analogy.id);
+    card.reviewIntervalDays = 14;
+  });
+  assert.equal(completeAnalogyReview(analogy.id, { rating: 'remembered' }, now, repo).reviewIntervalDays, 30);
+  repo.transact((state) => { state.analogies.find((item) => item.id === analogy.id).reviewIntervalDays = 120; });
+  assert.equal(completeAnalogyReview(analogy.id, { rating: 'remembered' }, now, repo).reviewIntervalDays, 120);
+  assert.equal(completeAnalogyReview(analogy.id, { rating: 'forgotten' }, now, repo).reviewIntervalDays, 1);
+
+  const gradingBasis = buildAnswerGradingBasis({
+    referenceAnswer: '',
+    summary: '佇列依先進先出處理資料。',
+    analogyText: '',
+    mapping: [{ conceptElement: '資料項目', familiarElement: '排隊顧客', relationship: '先到先處理' }],
+    limitations: ['緊急工作需另加優先規則。'],
+  });
+  assert.match(gradingBasis, /沒有明確參考答案/);
+  assert.match(gradingBasis, /佇列依先進先出/);
+  assert.match(gradingBasis, /不要補造標準答案/);
+  assert.throws(() => buildAnswerGradingBasis({ referenceAnswer: '', summary: '', analogyText: '', mapping: [], limitations: [] }), /缺少參考答案/);
+});
+
+test('local updatedAt is compared to the remote committed timestamp before replacing device data', () => {
+  const remoteTimestamp = '2026-12-04T12:00:00.000Z';
+  assert.equal(isLocalStateNewer({ updatedAt: '2026-12-04T12:00:01.000Z' }, remoteTimestamp), true);
+  assert.equal(isLocalStateNewer({ updatedAt: '2026-12-04T11:59:59.000Z' }, remoteTimestamp), false);
+  assert.equal(isLocalStateNewer({ activityLogs: [{ updatedAt: '2026-12-04T12:00:01.000Z' }] }, remoteTimestamp), true);
+});
+
+test('iOS and PWA icon metadata points to generated PNG sizes', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.match(html, /apple-touch-icon[^>]+app-icon-180\.png/);
+  for (const size of [180, 192, 512]) {
+    const png = await readFile(new URL(`../icons/app-icon-${size}.png`, import.meta.url));
+    assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+  }
+  assert.ok(manifest.icons.some((item) => item.src.endsWith('app-icon-192.png') && item.sizes === '192x192'));
+  assert.ok(manifest.icons.some((item) => item.src.endsWith('app-icon-512.png') && item.sizes === '512x512'));
+});
+
 test('activity forms hide draft analogies, leave unrelated quest unselected, and Google settings expose backup controls', () => {
   const data = new MockRepository(new MemoryStorage(), () => now).load();
   const draft = structuredClone(data.analogies[0]);
@@ -194,6 +266,8 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   assert.match(settings, /所有技能與玩家等級會依新步距重新計算/);
   assert.match(settings, /本機資料使用量估算/);
   assert.match(settings, /<progress value="[0-9.]+" max="100"/);
+  assert.match(settings, /data-action="test-notification"/);
+  assert.doesNotMatch(settings, /data-action="enable-notifications"/);
 });
 
 test('archived analogies can be found, restored, and retain their prior state', () => {

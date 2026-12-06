@@ -85,8 +85,9 @@ export function buildWeeklyReview(data, now = new Date()) {
   const todayUtc = new Date(`${today}T00:00:00.000Z`);
   const weekdayFromMonday = (todayUtc.getUTCDay() + 6) % 7;
   const thisWeekStart = shiftDateKey(today, -weekdayFromMonday);
-  const from = shiftDateKey(thisWeekStart, -7);
-  const to = shiftDateKey(thisWeekStart, -1);
+  const reviewingCurrentWeek = todayUtc.getUTCDay() === 0;
+  const from = reviewingCurrentWeek ? thisWeekStart : shiftDateKey(thisWeekStart, -7);
+  const to = reviewingCurrentWeek ? today : shiftDateKey(thisWeekStart, -1);
   const logs = data.activityLogs.filter((log) => log.localDate >= from && log.localDate <= to);
   const xpBySkill = new Map();
   for (const log of logs) xpBySkill.set(log.skillId, (xpBySkill.get(log.skillId) || 0) + (Number(log.xpGained) || 0));
@@ -111,6 +112,7 @@ export function buildWeeklyReview(data, now = new Date()) {
   return {
     from,
     to,
+    period: reviewingCurrentWeek ? 'current' : 'previous',
     activeDays: new Set(logs.map((log) => log.localDate)).size,
     minutes: logs.reduce((sum, log) => sum + (Number(log.durationMin) || 0), 0),
     xp: logs.reduce((sum, log) => sum + (Number(log.xpGained) || 0), 0),

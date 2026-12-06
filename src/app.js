@@ -7,7 +7,7 @@ import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
-import { readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
+import { isLocalStateNewer, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -37,6 +37,14 @@ let cloudSyncTimer = 0;
 let cloudUnsubscribe = null;
 let cloudSyncMessage = '';
 let deferredInstallPrompt = null;
+let cloudRevision = null;
+let cloudBaseState = null;
+let syncConflict = null;
+let cloudWriteInFlight = false;
+let applyingRemoteState = false;
+
+const SYNC_META_PREFIX = 'analogy-rpg.firestore-sync.v1.';
+const SYNC_BACKUP_PREFIX = 'analogy-rpg.firestore-backup.v1.';
 
 function reminderDismissalKey() {
   const namespace = firebaseUser?.uid || 'demo';
@@ -45,6 +53,71 @@ function reminderDismissalKey() {
 
 function getDismissedReminderDate() {
   try { return localStorage.getItem(reminderDismissalKey()) || ''; } catch { return ''; }
+}
+
+function syncMetaKey(uid) { return `${SYNC_META_PREFIX}${encodeURIComponent(uid)}`; }
+function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComponent(uid)}.${side}`; }
+
+function readSyncMeta(uid) {
+  try { return JSON.parse(localStorage.getItem(syncMetaKey(uid)) || '{}'); } catch { return {}; }
+}
+
+function writeSyncMeta(uid, changes) {
+  const next = { ...readSyncMeta(uid), ...changes };
+  try { localStorage.setItem(syncMetaKey(uid), JSON.stringify(next)); } catch { /* sync remains paused until the user can export a backup */ }
+  return next;
+}
+
+function storeSyncBackup(uid, side, state) {
+  try {
+    localStorage.setItem(syncBackupKey(uid, side), JSON.stringify({ savedAt: new Date().toISOString(), state }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasUserData(state) {
+  if (!state) return false;
+  if (['attributes','skills','analogies','quests','activityLogs'].some((key) => (state[key] || []).length > 0)) return true;
+  if (Object.keys(state.dailyProgress || {}).length) return true;
+  const profile = state.profile || {};
+  return Boolean(profile.updatedAt || profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
+    || profile.reminderEnabled === false || profile.reminderTime !== '20:00' || profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+}
+
+function sameState(first, second) {
+  return JSON.stringify(stableValue(first)) === JSON.stringify(stableValue(second));
+}
+
+function setSyncConflict(localState, remotePayload) {
+  if (!firebaseUser || !remotePayload?.state) return;
+  syncConflict = { localState: structuredClone(localState), remotePayload: structuredClone(remotePayload) };
+  const localBackupSaved = storeSyncBackup(firebaseUser.uid, 'device', localState);
+  const cloudBackupSaved = storeSyncBackup(firebaseUser.uid, 'cloud', remotePayload.state);
+  cloudSyncActive = false;
+  cloudSyncStatus = 'conflict';
+  cloudSyncMessage = localBackupSaved && cloudBackupSaved
+    ? '這台裝置與雲端都有不同資料；同步已暫停，兩份資料已先保存在此瀏覽器。'
+    : '這台裝置與雲端都有不同資料；同步已暫停。瀏覽器空間不足以自動備份，請先下載兩份 JSON。';
+  if (!modal || modal.type === 'sync-conflict') modal = { type: 'sync-conflict', localState: syncConflict.localState, remoteState: syncConflict.remotePayload.state };
+  render();
+}
+
+function downloadJson(contents, filename) {
+  const blob = new Blob([contents], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 function newlyUnlockedSpecialtyTitles(before, after) {
@@ -118,34 +191,93 @@ async function initializeUserSync(user) {
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   render();
   try {
+    const localState = repository.load();
+    const localMeta = readSyncMeta(user.uid);
     const remote = await readUserData(user.uid);
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
-    if (remote?.state && typeof remote.state === 'object') repository.save(remote.state);
-    else await writeUserData(user.uid, repository.load());
-    repository.transact((state) => {
-      state.profile.uid = user.uid;
-      state.profile.displayName = user.displayName || user.email || state.profile.displayName || 'Google 學習者';
-      state.profile.email = user.email || state.profile.email || '';
-      state.profile.photoURL = user.photoURL || state.profile.photoURL || '';
-    });
-    await writeUserData(user.uid, repository.load());
-    cloudSyncStatus = 'synced';
-    cloudSyncActive = true;
-    cloudUnsubscribe = await watchUserData(user.uid, (payload) => {
+    if (!remote) {
+      const profile = localState.profile || {};
+      repository.transact((state) => {
+        state.profile.uid = user.uid;
+        state.profile.displayName = user.displayName || user.email || profile.displayName || 'Google 學習者';
+        state.profile.email = user.email || profile.email || '';
+        state.profile.photoURL = user.photoURL || profile.photoURL || '';
+      });
+      const preparedLocal = repository.load();
+      const written = await writeUserData(user.uid, preparedLocal, { expectedRevision: null });
+      cloudRevision = written.revision;
+      cloudBaseState = structuredClone(preparedLocal);
+      writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
+    } else {
+      cloudRevision = remote.revision || null;
+      const localHasData = hasUserData(localState);
+      const remoteHasData = hasUserData(remote.state);
+      if (!localHasData && remoteHasData) {
+        if (!storeSyncBackup(user.uid, 'device', localState)) {
+          setSyncConflict(localState, remote);
+        } else applyRemotePayload(user, remote);
+      } else if (!remoteHasData && localHasData) {
+        const written = await writeUserData(user.uid, localState, { expectedRevision: cloudRevision });
+        cloudRevision = written.revision;
+        cloudBaseState = structuredClone(localState);
+        writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
+      } else if (sameState(localState, remote.state)) {
+        cloudBaseState = structuredClone(remote.state);
+        writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: remote.updatedAt || new Date().toISOString() });
+      } else if (!localHasData && !remoteHasData) {
+        applyRemotePayload(user, remote);
+      } else if (localMeta.pending || !localMeta.lastSyncedRevision) {
+        setSyncConflict(localState, remote);
+      } else if (localMeta.lastSyncedRevision !== cloudRevision) {
+        if (isLocalStateNewer(localState, remote.dataUpdatedAt || remote.updatedAt)) {
+          await pushLocalStateToCloud(user, localState, remote);
+        } else if (!storeSyncBackup(user.uid, 'device', localState)) setSyncConflict(localState, remote);
+        else applyRemotePayload(user, remote);
+      } else {
+        setSyncConflict(localState, remote);
+      }
+    }
+    cloudUnsubscribe = await watchUserData(user.uid, async (payload) => {
       if (!payload?.state || payload.ownerUid !== user.uid) return;
       const current = repository.load();
-      if (JSON.stringify(current) === JSON.stringify(payload.state)) return;
-      cloudSyncActive = false;
-      repository.save(payload.state);
-      cloudSyncActive = true;
-      cloudSyncStatus = 'synced';
-      render();
+      const meta = readSyncMeta(user.uid);
+      if (sameState(current, payload.state)) {
+        cloudRevision = payload.revision || cloudRevision;
+        cloudBaseState = structuredClone(payload.state);
+        writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: payload.updatedAt || new Date().toISOString() });
+        if (!syncConflict) {
+          cloudSyncStatus = 'synced';
+          cloudSyncMessage = '';
+          cloudSyncActive = true;
+          render();
+        }
+        return;
+      }
+      if (meta.pending) {
+        setSyncConflict(current, payload);
+        return;
+      }
+      if (meta.lastSyncedRevision && meta.lastSyncedRevision !== payload.revision) {
+        if (isLocalStateNewer(current, payload.dataUpdatedAt || payload.updatedAt)) {
+          await pushLocalStateToCloud(user, current, payload);
+          return;
+        }
+        if (!storeSyncBackup(user.uid, 'device', current)) setSyncConflict(current, payload);
+        else applyRemotePayload(user, payload);
+        return;
+      }
+      setSyncConflict(current, payload);
     }, (error) => {
       cloudSyncStatus = 'error';
-      cloudSyncMessage = error.message || 'Firestore 即時同步中斷。';
+      cloudSyncMessage = error.message || 'Firestore 即時同步中斷；本機變更會保留，恢復連線後需處理同步。';
       cloudSyncActive = false;
       render();
-    });
+    }, remote);
+    if (!syncConflict) {
+      cloudSyncStatus = 'synced';
+      cloudSyncMessage = '';
+      cloudSyncActive = true;
+    }
     render();
   } catch (error) {
     cloudSyncStatus = 'error';
@@ -161,32 +293,199 @@ async function initializeUserSync(user) {
 
 async function retryCloudSync() {
   if (!firebaseUser) return;
+  if (syncConflict) { modal = { type: 'sync-conflict' }; render(); return; }
   await initializeUserSync(firebaseUser);
   if (cloudSyncStatus === 'synced') toast('Firestore 同步已連線，資料會隨 Google 帳號保存。');
   else toast(cloudSyncMessage, 'error');
 }
 
-function handleRepositorySave(state, storageKey) {
-  if (!firebaseUser || !cloudSyncActive || storageKey !== `analogy-rpg.mock-data.v1.user.${encodeURIComponent(firebaseUser.uid)}`) return;
-  window.clearTimeout(cloudSyncTimer);
+function applyRemotePayload(user, payload) {
+  if (!user || !payload?.state || firebaseUser?.uid !== user.uid) return false;
+  const current = repository.load();
+  if (!storeSyncBackup(user.uid, 'device', current)) {
+    setSyncConflict(current, payload);
+    return false;
+  }
+  const nextState = structuredClone(payload.state);
+  nextState.profile = {
+    ...current.profile,
+    ...nextState.profile,
+    uid: user.uid,
+    displayName: user.displayName || user.email || nextState.profile?.displayName || 'Google 學習者',
+    email: user.email || nextState.profile?.email || '',
+    photoURL: user.photoURL || nextState.profile?.photoURL || '',
+  };
+  applyingRemoteState = true;
+  try { repository.save(nextState, { source: 'remote' }); }
+  finally { applyingRemoteState = false; }
+  cloudRevision = payload.revision || null;
+  cloudBaseState = structuredClone(nextState);
+  syncConflict = null;
+  writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: payload.updatedAt || new Date().toISOString() });
+  cloudSyncStatus = 'synced';
+  cloudSyncMessage = '';
+  cloudSyncActive = true;
+  modal = null;
+  render();
+  return true;
+}
+
+async function pushLocalStateToCloud(user, localState, remotePayload) {
+  if (!storeSyncBackup(user.uid, 'cloud', remotePayload.state)) {
+    setSyncConflict(localState, remotePayload);
+    return false;
+  }
+  writeSyncMeta(user.uid, { pending: true, localUpdatedAt: localState.updatedAt || new Date().toISOString() });
+  try {
+    const written = await writeUserData(user.uid, localState, {
+      previousState: remotePayload.state,
+      expectedRevision: remotePayload.revision || null,
+      force: true,
+    });
+    cloudRevision = written.revision;
+    cloudBaseState = structuredClone(localState);
+    const unchangedWhileSaving = sameState(repository.load(), localState);
+    writeSyncMeta(user.uid, {
+      pending: !unchangedWhileSaving,
+      lastSyncedRevision: cloudRevision,
+      lastSyncedAt: written.updatedAt,
+    });
+    cloudSyncStatus = 'synced';
+    cloudSyncMessage = '';
+    cloudSyncActive = true;
+    if (!unchangedWhileSaving) window.setTimeout(() => { void flushCloudSync(); }, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'SYNC_CONFLICT') {
+      const latestRemote = await readUserData(user.uid);
+      if (latestRemote) setSyncConflict(repository.load(), latestRemote);
+      else throw error;
+      return false;
+    }
+    cloudSyncStatus = 'error';
+    cloudSyncMessage = error.message || '本機資料上傳失敗，仍已保留在此裝置。';
+    cloudSyncActive = false;
+    render();
+    return false;
+  }
+}
+
+async function flushCloudSync() {
+  if (!firebaseUser || !cloudSyncActive || syncConflict || cloudWriteInFlight) return;
   const uid = firebaseUser.uid;
-  cloudSyncTimer = window.setTimeout(async () => {
-    try {
-      await writeUserData(uid, repository.load());
-      if (firebaseUser?.uid === uid) {
-        cloudSyncStatus = 'synced';
-        cloudSyncMessage = '';
+  if (!readSyncMeta(uid).pending) return;
+  cloudWriteInFlight = true;
+  const state = repository.load();
+  const snapshot = JSON.stringify(stableValue(state));
+  try {
+    const result = await writeUserData(uid, state, { previousState: cloudBaseState, expectedRevision: cloudRevision });
+    cloudRevision = result.revision;
+    cloudBaseState = structuredClone(state);
+    const current = repository.load();
+    if (JSON.stringify(stableValue(current)) === snapshot) {
+      writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });
+      cloudSyncStatus = 'synced';
+      cloudSyncMessage = '';
+    } else window.setTimeout(() => { void flushCloudSync(); }, 0);
+  } catch (error) {
+    if (firebaseUser?.uid !== uid) return;
+    if (error.code === 'SYNC_CONFLICT') {
+      const remote = await readUserData(uid);
+      if (remote) setSyncConflict(repository.load(), remote);
+      else {
+        cloudSyncStatus = 'error';
+        cloudSyncMessage = '同步版本衝突，無法讀取雲端資料；本機修改已保留。';
+        cloudSyncActive = false;
+        render();
       }
-    } catch (error) {
-      if (firebaseUser?.uid !== uid) return;
+    } else {
       cloudSyncStatus = 'error';
-      cloudSyncMessage = error.message || '雲端保存失敗，請先匯出 JSON 備份。';
+      cloudSyncMessage = error.message || '雲端保存失敗；本機修改已保留，請重試同步。';
+      cloudSyncActive = false;
       render();
     }
-  }, 500);
+  } finally {
+    cloudWriteInFlight = false;
+  }
+}
+
+function handleRepositorySave(state, storageKey, previousState, source = 'local') {
+  if (!firebaseUser || applyingRemoteState || source === 'remote' || storageKey !== `analogy-rpg.mock-data.v1.user.${encodeURIComponent(firebaseUser.uid)}`) return;
+  writeSyncMeta(firebaseUser.uid, { pending: true, localUpdatedAt: new Date().toISOString() });
+  if (syncConflict) {
+    syncConflict.localState = structuredClone(state);
+    if (modal?.type === 'sync-conflict') {
+      modal.localState = structuredClone(state);
+      storeSyncBackup(firebaseUser.uid, 'device', state);
+      render();
+    }
+    return;
+  }
+  if (!cloudSyncActive) return;
+  window.clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = window.setTimeout(() => { void flushCloudSync(); }, 500);
+}
+
+function exportSyncBackups() {
+  if (!firebaseUser || !syncConflict) return;
+  const date = dateKey(new Date(), repository.load().profile.timezone);
+  downloadJson(exportUserData(syncConflict.localState), `yujian-device-backup-${date}.json`);
+  downloadJson(exportUserData(syncConflict.remotePayload.state), `yujian-cloud-backup-${date}.json`);
+  toast('已下載這台裝置與雲端的兩份 JSON 備份。');
+}
+
+async function resolveSyncConflict(choice) {
+  if (!firebaseUser || !syncConflict) return;
+  const uid = firebaseUser.uid;
+  const conflict = syncConflict;
+  if (choice === 'cloud') {
+    if (!storeSyncBackup(uid, 'device', conflict.localState)) {
+      toast('無法在瀏覽器自動備份本機資料；請先下載兩份 JSON 備份。', 'error');
+      return;
+    }
+    applyRemotePayload(firebaseUser, conflict.remotePayload);
+    toast('已切換為 Firestore 雲端資料；本機版本已保留備份。');
+    return;
+  }
+  if (choice !== 'device') return;
+  if (!storeSyncBackup(uid, 'cloud', conflict.remotePayload.state)) {
+    toast('無法在瀏覽器自動備份雲端資料；請先下載兩份 JSON 備份。', 'error');
+    return;
+  }
+  const localState = repository.load();
+  try {
+    const result = await writeUserData(uid, localState, {
+      previousState: conflict.remotePayload.state,
+      expectedRevision: conflict.remotePayload.revision || null,
+      force: true,
+    });
+    cloudRevision = result.revision;
+    cloudBaseState = structuredClone(localState);
+    writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });
+    syncConflict = null;
+    cloudSyncStatus = 'synced';
+    cloudSyncMessage = '';
+    cloudSyncActive = true;
+    modal = null;
+    render();
+    toast('已使用這台裝置的資料同步到雲端；雲端舊版本已備份。');
+  } catch (error) {
+    if (error.code === 'SYNC_CONFLICT') {
+      const remote = await readUserData(uid);
+      if (remote) setSyncConflict(repository.load(), remote);
+      else toast('雲端資料再次變更，請重試同步。', 'error');
+    } else toast(error.message || '本機資料尚未同步；本機與雲端備份均已保留。', 'error');
+  }
 }
 
 async function handleAuthUser(user) {
+  if (firebaseUser?.uid !== user?.uid) {
+    syncConflict = null;
+    cloudRevision = null;
+    cloudBaseState = null;
+    cloudWriteInFlight = false;
+    window.clearTimeout(cloudSyncTimer);
+  }
   firebaseUser = user;
   repository.setNamespace(user?.uid || 'demo');
   if (user) {
@@ -335,11 +634,16 @@ async function handleClick(event) {
   if (action === 'logout') {
     void logOut(); return;
   }
+  if (action === 'export-sync-backups') { exportSyncBackups(); return; }
+  if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
+  if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
+    if (modal?.type === 'sync-conflict') return;
     if (action === 'backdrop-close' && ['ai', 'analogy'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
-    modal = null; render(); return;
+    modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
+    render(); return;
   }
   if (action === 'toggle-nav') { mobileNavOpen = !mobileNavOpen; render(); return; }
   if (action === 'close-nav') { mobileNavOpen = false; render(); return; }
@@ -420,7 +724,16 @@ async function handleClick(event) {
     try {
       const item = modal.item;
       modal.answer = answer;
-      modal.gradeResult = await gradeSelfCheckAnswer({ concept:item.concept, question:item.selfCheckQuestion, referenceAnswer:item.selfCheckAnswer, learnerAnswer:answer });
+      modal.gradeResult = await gradeSelfCheckAnswer({
+        concept:item.concept,
+        question:item.selfCheckQuestion || `請說明「${item.concept || '這個概念'}」的核心原理與一項限制。`,
+        referenceAnswer:item.selfCheckAnswer,
+        summary:item.summary,
+        analogyText:item.analogyText,
+        mapping:item.mapping,
+        limitations:item.limitations,
+        learnerAnswer:answer,
+      });
       render();
     } catch (error) {
       actionButton.disabled = false;
@@ -464,13 +777,13 @@ async function handleClick(event) {
     } else toast('iPhone 請在 Safari 選「分享」→「加入主畫面」；Android Chrome 可從瀏覽器選單安裝。');
     return;
   }
-  if (action === 'enable-notifications') {
+  if (action === 'test-notification') {
     if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast('這個瀏覽器不支援網站通知。', 'error'); return; }
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') { toast('通知權限尚未開啟。', 'error'); return; }
     const registration = await navigator.serviceWorker.ready;
-    await registration.showNotification('喻見通知已開啟', { body:'網站開啟時可收到提醒；關閉網站後的排程推播仍需設定發送服務。', icon:'./icons/app-icon.svg' });
-    toast('已啟用這台裝置的通知權限。');
+    await registration.showNotification('喻見通知測試', { body:'這是一則測試通知。網站關閉後的排程推播尚未設定。', icon:'./icons/app-icon-192.png' });
+    toast('測試通知已送出；網站關閉後的推播尚未啟用。');
     return;
   }
   if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }

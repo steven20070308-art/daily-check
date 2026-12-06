@@ -1,15 +1,14 @@
 rules_version = '2';
 
-// Prototype data model
-// --------------------
-// users/{uid}/appData/current is the single app-state document written by the
-// browser. The envelope has ownerUid (string), schemaVersion (int),
-// updatedAt (ISO timestamp string), and state (map). State contains profile
-// (map), attributes, skills, analogies, quests, and activityLogs (lists),
-// dailyProgress (map), and schemaVersion (int). userSeedCleanupVersion is an
-// optional integer retained for migration compatibility. The document is
-// limited by Firestore's document-size limit; the client also rejects writes
-// above 900 KB.
+// Prototype model:
+// - users/{uid}/appData/current is a small schema/revision marker. During
+//   migration it may still contain the legacy schemaVersion 1 state envelope.
+// - users/{uid}/profile/current stores the user's profile map.
+// - users/{uid}/{attributes|skills|analogies|quests|activityLogs}/{id} stores
+//   one record per document. Records include id, ownerUid, and updatedAt.
+// - users/{uid}/dailyProgress/{date} stores one day's counters per document.
+// - users/{uid}/syncTombstones/{id} stores deletion markers so stale devices
+//   cannot restore records removed by a later change.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -17,7 +16,29 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    function hasValidAppState(uid) {
+    function validTimestamp(value) {
+      return value is string && value.size() >= 20 && value.size() <= 40;
+    }
+
+    function validSyncMarker(uid) {
+      return request.resource.data.keys().hasAll(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision', 'appSchemaVersion', 'userSeedCleanupVersion', 'dataUpdatedAt', 'writeLockId', 'writeLockExpiresAt'])
+        && request.resource.data.ownerUid == uid
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion == 2
+        && request.resource.data.storageMode == 'split-v2'
+        && request.resource.data.revision is string
+        && request.resource.data.revision.size() <= 100
+        && validTimestamp(request.resource.data.updatedAt)
+        && (!('dataUpdatedAt' in request.resource.data) || validTimestamp(request.resource.data.dataUpdatedAt))
+        && (('writeLockId' in request.resource.data && request.resource.data.writeLockId is string && request.resource.data.writeLockId.size() <= 100
+          && 'writeLockExpiresAt' in request.resource.data && validTimestamp(request.resource.data.writeLockExpiresAt))
+          || (!('writeLockId' in request.resource.data) && !('writeLockExpiresAt' in request.resource.data)))
+        && (!('appSchemaVersion' in request.resource.data) || request.resource.data.appSchemaVersion is int)
+        && (!('userSeedCleanupVersion' in request.resource.data) || request.resource.data.userSeedCleanupVersion is int);
+    }
+
+    function validLegacyEnvelope(uid) {
       let envelope = request.resource.data;
       let state = envelope.state;
       return envelope.keys().hasAll(['ownerUid', 'schemaVersion', 'updatedAt', 'state'])
@@ -25,37 +46,73 @@ service cloud.firestore {
         && envelope.ownerUid == uid
         && envelope.schemaVersion is int
         && envelope.schemaVersion == 1
-        && envelope.updatedAt is string
-        && envelope.updatedAt.size() >= 20
-        && envelope.updatedAt.size() <= 40
+        && validTimestamp(envelope.updatedAt)
         && state is map
         && state.keys().hasAll(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion'])
-        && state.keys().hasOnly(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion', 'userSeedCleanupVersion'])
+        && state.keys().hasOnly(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion', 'userSeedCleanupVersion', 'syncTombstones'])
         && state.profile is map
-        && state.attributes is list
-        && state.attributes.size() <= 10000
-        && state.skills is list
-        && state.skills.size() <= 10000
-        && state.analogies is list
-        && state.analogies.size() <= 10000
-        && state.quests is list
-        && state.quests.size() <= 10000
-        && state.activityLogs is list
-        && state.activityLogs.size() <= 10000
-        && state.dailyProgress is map
-        && state.dailyProgress.size() <= 10000
-        && state.schemaVersion is int
-        && state.schemaVersion == 1
-        && (!('userSeedCleanupVersion' in state) || state.userSeedCleanupVersion is int);
+        && state.attributes is list && state.attributes.size() <= 10000
+        && state.skills is list && state.skills.size() <= 10000
+        && state.analogies is list && state.analogies.size() <= 10000
+        && state.quests is list && state.quests.size() <= 10000
+        && state.activityLogs is list && state.activityLogs.size() <= 10000
+        && state.dailyProgress is map && state.dailyProgress.size() <= 10000
+        && state.schemaVersion is int && state.schemaVersion == 1
+        && (!('userSeedCleanupVersion' in state) || state.userSeedCleanupVersion is int)
+        && (!('syncTombstones' in state) || (state.syncTombstones is list && state.syncTombstones.size() <= 10000));
+    }
+
+    function validProfile(uid, docId) {
+      return docId == 'current'
+        && request.resource.data.keys().hasAll(['id', 'ownerUid', 'uid', 'timezone', 'reminderTime', 'xpRules', 'decayDefaults'])
+        && request.resource.data.id == docId
+        && request.resource.data.ownerUid == uid
+        && request.resource.data.uid is string
+        && request.resource.data.timezone is string
+        && request.resource.data.reminderTime is string
+        && request.resource.data.xpRules is map
+        && request.resource.data.decayDefaults is map
+        && validTimestamp(request.resource.data.updatedAt);
+    }
+
+    function validUserRecord(uid, collectionName, recordId) {
+      return collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress']
+        && request.resource.data.keys().hasAll(['id', 'ownerUid', 'updatedAt'])
+        && request.resource.data.id == recordId
+        && request.resource.data.ownerUid == uid
+        && validTimestamp(request.resource.data.updatedAt);
+    }
+
+    function validTombstone(uid, recordId) {
+      return request.resource.data.keys().hasAll(['id', 'ownerUid', 'collection', 'itemId', 'deletedAt', 'updatedAt'])
+        && request.resource.data.id == recordId
+        && request.resource.data.ownerUid == uid
+        && request.resource.data.collection in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress']
+        && request.resource.data.itemId is string
+        && request.resource.data.itemId.size() > 0
+        && validTimestamp(request.resource.data.deletedAt)
+        && validTimestamp(request.resource.data.updatedAt);
     }
 
     match /users/{uid}/appData/{documentId} {
       allow read: if isOwner(uid) && documentId == 'current';
       allow create, update: if isOwner(uid)
         && documentId == 'current'
-        && hasValidAppState(uid);
-      // Account data is retained; deletion is handled only through a future
-      // trusted account-deletion flow, never directly by the browser client.
+        && (validLegacyEnvelope(uid) || validSyncMarker(uid));
+      allow delete: if false;
+    }
+
+    match /users/{uid}/profile/{documentId} {
+      allow read: if isOwner(uid) && documentId == 'current';
+      allow create, update: if isOwner(uid) && validProfile(uid, documentId);
+      allow delete: if false;
+    }
+
+    match /users/{uid}/{collectionName}/{recordId} {
+      allow read: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'syncTombstones'];
+      allow create, update: if isOwner(uid)
+        && ((validUserRecord(uid, collectionName, recordId))
+          || (collectionName == 'syncTombstones' && validTombstone(uid, recordId)));
       allow delete: if false;
     }
   }

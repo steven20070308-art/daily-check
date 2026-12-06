@@ -51,6 +51,7 @@ function createEmptyUserData(now = new Date()) {
     quests: [],
     activityLogs: [],
     dailyProgress: {},
+    updatedAt: now.toISOString(),
     schemaVersion: 1,
     userSeedCleanupVersion: 1,
   };
@@ -252,7 +253,34 @@ export class MockRepository {
     return structuredClone(this.memory);
   }
 
-  save(state) {
+  save(state, options = {}) {
+    return this.saveWithSource(state, options.source || 'local');
+  }
+
+  saveWithSource(state, source = 'local') {
+    const previousState = this.memory ? structuredClone(this.memory) : structuredClone(this.load());
+    if (source !== 'remote') {
+      const updatedAt = this.now().toISOString();
+      state.updatedAt = updatedAt;
+      state.syncTombstones = Array.isArray(state.syncTombstones) ? state.syncTombstones : [];
+      for (const collection of ['attributes', 'skills', 'analogies', 'quests', 'activityLogs']) {
+        const before = new Map((previousState[collection] || []).map((item) => [item.id, item]));
+        const after = new Map((state[collection] || []).map((item) => [item.id, item]));
+        for (const [id, item] of after) {
+          if (JSON.stringify(before.get(id)) !== JSON.stringify(item)) item.updatedAt = updatedAt;
+        }
+        for (const id of before.keys()) {
+          if (after.has(id)) continue;
+          if (!state.syncTombstones.some((entry) => entry.collection === collection && entry.itemId === id)) {
+            state.syncTombstones.push({ collection, itemId: id, deletedAt: updatedAt });
+          }
+        }
+      }
+      if (JSON.stringify(previousState.profile) !== JSON.stringify(state.profile)) state.profile.updatedAt = updatedAt;
+      for (const [date, value] of Object.entries(state.dailyProgress || {})) {
+        if (JSON.stringify(previousState.dailyProgress?.[date]) !== JSON.stringify(value)) value.updatedAt = updatedAt;
+      }
+    }
     state.profile ||= createProfile(this.now());
     state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
     if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
@@ -268,9 +296,10 @@ export class MockRepository {
     const unlockedIds = new Set(state.profile.achievementUnlockIds);
     [...catalog.level, ...catalog.specialty].filter((item) => item.unlocked).forEach((item) => unlockedIds.add(item.id));
     state.profile.achievementUnlockIds = [...unlockedIds];
+    if (source !== 'remote' && JSON.stringify(previousState.profile) !== JSON.stringify(state.profile)) state.profile.updatedAt = this.now().toISOString();
     this.memory = structuredClone(state);
     try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* memory fallback */ }
-    try { this.saveListener?.(structuredClone(state), this.storageKey); } catch { /* local storage remains authoritative when remote sync is unavailable */ }
+    try { this.saveListener?.(structuredClone(state), this.storageKey, previousState, source); } catch { /* local storage remains authoritative when remote sync is unavailable */ }
     return this.load();
   }
 

@@ -1,6 +1,7 @@
-const CACHE_NAME = 'yujian-shell-v1';
+const CACHE_NAME = 'yujian-shell-v2';
 const APP_SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icons/app-icon.svg',
+  './icons/app-icon-180.png', './icons/app-icon-192.png', './icons/app-icon-512.png',
   './src/app.js', './src/data/mockRepository.js', './src/ui/view.js', './src/ui/icons.js',
   './src/domain/date.js', './src/domain/xpEngine.js', './src/domain/achievements.js', './src/domain/localization.js', './src/domain/uiPreferences.js', './src/domain/structuredJson.js', './src/domain/analogyDraft.js',
   './src/services/activityService.js', './src/services/analogyService.js', './src/services/questService.js', './src/services/profileService.js', './src/services/reminderService.js', './src/services/skillService.js', './src/services/statsService.js', './src/services/reviewService.js', './src/services/firebaseAuthService.js', './src/services/firebaseAiService.js', './src/services/firestoreSyncService.js',
@@ -31,8 +32,8 @@ self.addEventListener('push', (event) => {
   const title = payload.notification?.title || payload.title || '喻見：今日複習時間';
   const options = {
     body: payload.notification?.body || payload.body || '回來複習一張類比卡，讓理解留得更久。',
-    icon: './icons/app-icon.svg',
-    badge: './icons/app-icon.svg',
+    icon: './icons/app-icon-192.png',
+    badge: './icons/app-icon-192.png',
     data: { url: payload.fcmOptions?.link || payload.data?.url || './#/today' },
     tag: payload.tag || 'yujian-daily-reminder',
   };

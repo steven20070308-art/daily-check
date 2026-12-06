@@ -1,7 +1,7 @@
 import { repository } from '../data/mockRepository.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
 
-const REVIEW_INTERVALS = [1, 3, 7, 14];
+export const REVIEW_INTERVALS = [1, 3, 7, 14, 30, 60, 120];
 
 export function getDueAnalogyReviews(data, now = new Date()) {
   const today = dateKey(now, data.profile.timezone);
