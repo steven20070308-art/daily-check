@@ -3,6 +3,7 @@ import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achievements.js';
 import { localizeDemoData } from '../domain/localization.js';
 import { sortByCreatedAtDescending } from '../services/syncState.js';
+import { persistSkillUnlocks } from '../domain/skillUnlocks.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -267,6 +268,7 @@ export class MockRepository {
 
   saveWithSource(state, source = 'local') {
     const previousState = this.memory ? structuredClone(this.memory) : structuredClone(this.load());
+    persistSkillUnlocks(state, previousState, this.now());
     if (source !== 'remote') {
       const updatedAt = this.now().toISOString();
       state.updatedAt = updatedAt;

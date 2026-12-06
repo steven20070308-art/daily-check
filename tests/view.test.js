@@ -147,7 +147,7 @@ test('skill tree shows locked advanced skills as buds and only offers them after
 
   const lockedTree = renderApp({ page: 'skills', data: progression, now });
   assert.match(lockedTree, /class="skill-tree-leaf is-locked"/);
-  assert.match(lockedTree, /需要 JavaScript Lv\. 5/);
+  assert.match(lockedTree, /JavaScript Lv\. 3 \/ 5/);
   assert.doesNotMatch(renderModal({ type: 'quest', item: null }, progression), /value="skill-react"/);
 
   progression.skills.find((skill) => skill.id === 'skill-js').totalXp = 1000;

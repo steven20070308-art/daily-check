@@ -7,6 +7,7 @@ import { MockRepository } from '../src/data/mockRepository.js';
 import { buildStats } from '../src/services/statsService.js';
 import { getAvailableSkills, isSkillUnlocked } from '../src/domain/skillUnlocks.js';
 import { saveSkill } from '../src/services/skillService.js';
+import { createActivity, undoActivity } from '../src/services/activityService.js';
 
 const now = new Date('2026-12-04T05:00:00.000Z');
 
@@ -37,6 +38,43 @@ test('skill prerequisites reject circular dependencies', () => {
   const react = repo.load().skills.find((skill) => skill.name === 'React');
 
   assert.throws(() => saveSkill({ id: javascript.id, name: javascript.name, attributeId: javascript.attributeId, prerequisiteSkillId: react.id, unlockRequiredLevel: 2, decayDays: 14 }, repo), /循環依賴/);
+});
+
+test('skill unlocks stay permanent after level rules change or earned XP is undone', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);
+  const initial = repo.load();
+  const javascript = initial.skills.find((skill) => skill.id === 'skill-js');
+  saveSkill({ name: 'React', attributeId: javascript.attributeId, prerequisiteSkillId: javascript.id, unlockRequiredLevel: 3, decayDays: 14 }, repo);
+  let state = repo.load();
+  let react = state.skills.find((skill) => skill.name === 'React');
+  assert.ok(react.unlockedAt);
+
+  repo.transact((draft) => { draft.profile.xpRules.levelStepXp = 150; });
+  state = repo.load();
+  react = state.skills.find((skill) => skill.name === 'React');
+  assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), true);
+
+  repo.transact((draft) => { draft.skills.find((skill) => skill.name === 'React').totalXp = 120; });
+  repo.transact((draft) => { draft.skills.find((skill) => skill.name === 'React').totalXp = 0; });
+  state = repo.load();
+  assert.equal(getAvailableSkills(state).some((skill) => skill.name === 'React'), true);
+
+  const log = createActivity({ questId: 'quest-js-example', durationMin: 1 }, now, repo);
+  undoActivity(log.id, repo);
+  state = repo.load();
+  assert.equal(getAvailableSkills(state).some((skill) => skill.name === 'React'), true);
+});
+
+test('legacy advanced skills with saved XP are treated as already unlocked', () => {
+  const state = {
+    profile: { xpRules: { levelStepXp: 100 } },
+    skills: [
+      { id: 'base', totalXp: 0 },
+      { id: 'advanced', prerequisiteSkillId: 'base', unlockRequiredLevel: 5, totalXp: 120 },
+    ],
+  };
+  assert.equal(isSkillUnlocked(state.skills[1], state), true);
 });
 
 test('Taipei date keys and day arithmetic stay calendar based', () => {

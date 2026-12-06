@@ -2,6 +2,7 @@ import { getLevel } from './xpEngine.js';
 
 export function isSkillUnlocked(skill, data, visited = new Set()) {
   if (!skill) return false;
+  if (skill.unlockedAt || Number(skill.totalXp) > 0) return true;
   if (!skill.prerequisiteSkillId) return true;
   if (visited.has(skill.id)) return false;
 
@@ -22,9 +23,23 @@ export function getAvailableSkills(data) {
 export function getSkillUnlockRequirement(skill, data) {
   if (!skill?.prerequisiteSkillId) return null;
   const prerequisite = (data.skills || []).find((item) => item.id === skill.prerequisiteSkillId);
+  const levelStepXp = data.profile?.xpRules?.levelStepXp;
   return {
     skill: prerequisite,
+    currentLevel: prerequisite ? getLevel(prerequisite.totalXp, levelStepXp) : 0,
     requiredLevel: Math.max(2, Number(skill.unlockRequiredLevel) || 2),
     unlocked: isSkillUnlocked(skill, data),
   };
+}
+
+export function persistSkillUnlocks(data, previousData, now = new Date()) {
+  const previousSkills = new Map((previousData?.skills || []).map((skill) => [skill.id, skill]));
+  const unlockedAt = now.toISOString();
+  for (const skill of data.skills || []) {
+    if (skill.unlockedAt) continue;
+    const previousSkill = previousSkills.get(skill.id);
+    if (previousSkill && isSkillUnlocked(previousSkill, previousData)) skill.unlockedAt = previousSkill.unlockedAt || unlockedAt;
+    else if (isSkillUnlocked(skill, data)) skill.unlockedAt = unlockedAt;
+  }
+  return data;
 }

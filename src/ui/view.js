@@ -300,7 +300,7 @@ function renderSkillTreeVisualization(attributes,data,now,language='zh-TW') {
       if(requirement&&!requirement.unlocked) {
         const prerequisite=requirement.skill;
         const aria=t('skill-locked-aria',{skill:skill.name,prerequisite:prerequisite?.name||'未知技能',level:requirement.requiredLevel},language);
-        return `<button type="button" class="skill-tree-leaf is-locked" data-action="edit-skill" data-id="${escapeHtml(skill.id)}" title="${escapeHtml(aria)}" aria-label="${escapeHtml(aria)}"><span class="skill-tree-bud" aria-hidden="true">✿</span><span class="skill-tree-leaf-name">${escapeHtml(skill.name)}</span><small>${escapeHtml(t('skill-unlock-requirement',{skill:prerequisite?.name||'未知技能',level:requirement.requiredLevel},language))}</small></button>`;
+        return `<button type="button" class="skill-tree-leaf is-locked" data-action="edit-skill" data-id="${escapeHtml(skill.id)}" title="${escapeHtml(aria)}" aria-label="${escapeHtml(aria)}"><span class="skill-tree-bud" aria-hidden="true">✿</span><span class="skill-tree-leaf-name">${escapeHtml(skill.name)}</span><small>${escapeHtml(t('skill-unlock-progress',{skill:prerequisite?.name||'未知技能',current:requirement.currentLevel,level:requirement.requiredLevel},language))}</small></button>`;
       }
       const activity=getActivityStatus(skill,data.profile,now);
       const state=skill.lastActiveAt?activity.status:'unstarted';
