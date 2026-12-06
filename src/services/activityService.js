@@ -4,7 +4,7 @@ import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.
 import { nextWeeklyDueDate } from './questService.js';
 
 const SKILL_UNDO_FIELDS = ['totalXp', 'lastActiveAt', 'activityScore', 'activityStatus'];
-const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'reviewIntervalDays', 'nextReviewAt', 'lastReviewedAt', 'lastRecallRating', 'lastRecallAnswer', 'reviewCount'];
+const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'reviewIntervalDays', 'nextReviewAt', 'lastReviewedAt', 'lastRecallRating', 'lastRecallAnswer', 'reviewCount', 'reviewStats'];
 const QUEST_UNDO_FIELDS = ['status', 'completionCount', 'lastCompletedAt', 'dueAt'];
 
 function snapshotFields(item, fields) {

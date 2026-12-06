@@ -5,16 +5,16 @@ import { getAchievementCatalog, getUnlockedAchievements } from './domain/achieve
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
-import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
-import { generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
-import { isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
+import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy, saveAnalogyDrafts } from './services/analogyService.js';
+import { extractStudyConcepts, generateAiAnalogy, generateAnalogyDraftsFromConcepts, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
+import { deleteUserCloudData, isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
-import { translateRenderedApp, translateText } from './domain/localization.js';
+import { t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
 import { reminderIsDue } from './services/reminderService.js';
 
@@ -28,8 +28,11 @@ let firebaseUser = null;
 let authReady = false;
 let googleAuthBusy = false;
 let loginError = '';
+let loginNotice = '';
 let pendingImportContents = '';
 let aiGenerationController = null;
+let studyFileController = null;
+let studyRequestId = 0;
 let lastReminderVisibility = null;
 let searchDebounceTimer = 0;
 let cloudSyncStatus = 'local';
@@ -49,8 +52,10 @@ const SYNC_BACKUP_PREFIX = 'analogy-rpg.firestore-backup.v1.';
 
 function reminderDismissalKey() {
   const namespace = firebaseUser?.uid || 'demo';
-  return `analogy-rpg.reminder-dismissed.v1.${encodeURIComponent(namespace)}`;
+  return reminderDismissalKeyFor(namespace);
 }
+
+function reminderDismissalKeyFor(namespace) { return `analogy-rpg.reminder-dismissed.v1.${encodeURIComponent(namespace)}`; }
 
 function getDismissedReminderDate() {
   try { return localStorage.getItem(reminderDismissalKey()) || ''; } catch { return ''; }
@@ -58,6 +63,13 @@ function getDismissedReminderDate() {
 
 function syncMetaKey(uid) { return `${SYNC_META_PREFIX}${encodeURIComponent(uid)}`; }
 function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComponent(uid)}.${side}`; }
+
+function clearLocalAccountData(uid) {
+  repository.clear();
+  for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), reminderDismissalKeyFor(uid)]) {
+    try { localStorage.removeItem(key); } catch { /* Local storage can be unavailable. */ }
+  }
+}
 
 function readSyncMeta(uid) {
   try { return JSON.parse(localStorage.getItem(syncMetaKey(uid)) || '{}'); } catch { return {}; }
@@ -169,7 +181,7 @@ function render() {
     return;
   }
   if (!hasAppSession()) {
-    app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError });
+    app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError, notice: loginNotice });
     translateRenderedApp(app, uiPreferences.language);
     return;
   }
@@ -178,7 +190,7 @@ function render() {
   const now = new Date();
   app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt) });
   const modalRoot = app.querySelector('#modal-root');
-  if (modalRoot) modalRoot.innerHTML = renderModal(modal, data);
+  if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
   translateRenderedApp(app, uiPreferences.language);
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
@@ -192,11 +204,25 @@ async function initializeUserSync(user) {
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
   render();
   try {
-    const localState = repository.load();
+    let localState = repository.load();
     const localMeta = readSyncMeta(user.uid);
     const remote = await readUserData(user.uid);
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
-    if (!remote) {
+    if (remote?.deleted) {
+      // A deletion marker prevents an old device snapshot from being uploaded again.
+      clearLocalAccountData(user.uid);
+      repository.transact((state) => {
+        state.profile.uid = user.uid;
+        state.profile.displayName = user.displayName || user.email || 'Google 學習者';
+        state.profile.email = user.email || '';
+        state.profile.photoURL = user.photoURL || '';
+      });
+      localState = repository.load();
+      const written = await writeUserData(user.uid, localState, { previousState: remote.state, expectedRevision: remote.revision });
+      cloudRevision = written.revision;
+      cloudBaseState = structuredClone(localState);
+      writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
+    } else if (!remote) {
       const profile = localState.profile || {};
       repository.transact((state) => {
         state.profile.uid = user.uid;
@@ -240,6 +266,25 @@ async function initializeUserSync(user) {
     }
     cloudUnsubscribe = await watchUserData(user.uid, async (payload) => {
       if (!payload?.state || payload.ownerUid !== user.uid) return;
+      if (payload.deleted) {
+        cloudSyncActive = false;
+        window.clearTimeout(cloudSyncTimer);
+        clearLocalAccountData(user.uid);
+        repository.transact((state) => {
+          state.profile.uid = user.uid;
+          state.profile.displayName = user.displayName || user.email || 'Google 學習者';
+          state.profile.email = user.email || '';
+          state.profile.photoURL = user.photoURL || '';
+        });
+        cloudRevision = payload.revision || null;
+        cloudBaseState = structuredClone(payload.state);
+        writeSyncMeta(user.uid, { pending:false, lastSyncedRevision:cloudRevision, lastSyncedAt:payload.updatedAt || new Date().toISOString() });
+        cloudSyncStatus = 'synced';
+        cloudSyncMessage = '';
+        cloudSyncActive = true;
+        render();
+        return;
+      }
       const current = repository.load();
       const meta = readSyncMeta(user.uid);
       if (sameState(current, payload.state)) {
@@ -521,6 +566,7 @@ function authErrorMessage(error) {
 async function startGoogleLogin() {
   googleAuthBusy = true;
   loginError = '';
+  loginNotice = '';
   render();
   try {
     await signInWithGoogle();
@@ -534,6 +580,7 @@ async function startGoogleLogin() {
 }
 
 async function logOut() {
+  studyFileController?.abort();
   modal = null;
   location.hash = '#/today';
   if (firebaseUser) {
@@ -630,6 +677,7 @@ async function handleClick(event) {
     repository.setNamespace('demo');
     writeSession(true);
     loginError = '';
+    loginNotice = '';
     if (!location.hash) location.hash = '#/today';
     render();
     return;
@@ -643,8 +691,10 @@ async function handleClick(event) {
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
     if (modal?.type === 'sync-conflict') return;
-    if (action === 'backdrop-close' && ['ai', 'analogy'].includes(modal?.type)) return;
+    if (modal?.type === 'confirm' && !modal.operation) return;
+    if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
+    if (modal?.type === 'lecture-loading') studyFileController?.abort();
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
     modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
     render(); return;
@@ -703,6 +753,9 @@ async function handleClick(event) {
   }
   if (action === 'move-attribute') { moveAttribute(id,Number(actionButton.dataset.direction)); render(); return; }
   if (action === 'generate-analogy') { modal = { type: 'ai' }; render(); return; }
+  if (action === 'choose-study-file') { app.querySelector('[data-study-file]')?.click(); return; }
+  if (action === 'cancel-lecture') { studyFileController?.abort(); modal = null; render(); return; }
+  if (action === 'generate-lecture-drafts') { await handleGenerateLectureDrafts(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
@@ -807,7 +860,8 @@ async function handleClick(event) {
   }
   if (action === 'reset-data') { openConfirmation('重設示範資料？','這會以範例資料取代目前瀏覽器中的所有前端模擬資料。',{type:'reset-data'}); return; }
   if (action === 'delete-demo') { openConfirmation('清除示範帳號資料？','此動作會清除此瀏覽器的模擬資料並登出。Firebase 帳號不會受到影響。',{type:'delete-demo'}); return; }
-  if (action === 'confirm-operation') { runConfirmation(); return; }
+  if (action === 'delete-cloud-data') { openConfirmation(t('delete-cloud-title',{},uiPreferences.language),t('delete-cloud-confirm',{},uiPreferences.language),{type:'delete-cloud-data'}); return; }
+  if (action === 'confirm-operation') { await runConfirmation(); return; }
 }
 
 function downloadExport() {
@@ -822,9 +876,138 @@ function downloadExport() {
   toast(`已匯出目前的${firebaseUser ? 'Google 帳號' : '示範帳號'}資料。`);
 }
 
-function runConfirmation() {
+function encodeFileBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+async function handleStudyFile(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  const mimeType = file.type === 'application/pdf' || extension === 'pdf'
+    ? 'application/pdf'
+    : ['md', 'markdown'].includes(extension) || file.type === 'text/markdown' ? 'text/markdown' : 'text/plain';
+  if (!['pdf', 'txt', 'md', 'markdown'].includes(extension)) {
+    toast(t('lecture-error-file',{},uiPreferences.language), 'error');
+    return;
+  }
+  if (mimeType === 'application/pdf' && file.size > 20 * 1024 * 1024) {
+    toast(t('lecture-error-pdf-size',{},uiPreferences.language), 'error');
+    return;
+  }
+  if (mimeType !== 'application/pdf' && file.size > 1024 * 1024) {
+    toast(t('lecture-error-text-size',{},uiPreferences.language), 'error');
+    return;
+  }
+  const requestId = ++studyRequestId;
+  const controller = new AbortController();
+  studyFileController = controller;
+  let timedOut = false;
+  modal = { type:'lecture-loading', stage:'extract', fileName:file.name, requestId };
+  render();
+  const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
+  try {
+    const payload = mimeType === 'application/pdf'
+      ? { fileName:file.name, mimeType, base64:encodeFileBase64(await file.arrayBuffer()) }
+      : { fileName:file.name, mimeType, text:await file.text() };
+    const concepts = await extractStudyConcepts(payload, { signal:controller.signal });
+    if (controller.signal.aborted || modal?.requestId !== requestId) return;
+    modal = { type:'lecture-concepts', fileName:file.name, concepts };
+    render();
+  } catch (error) {
+    if (modal?.requestId !== requestId) return;
+    modal = null;
+    render();
+    const message = timedOut ? t('lecture-timeout-extract',{},uiPreferences.language) : error?.name === 'AbortError' ? t('lecture-cancel-extract',{},uiPreferences.language) : error?.code === 'LECTURE_TEXT_TOO_LONG' ? t('lecture-error-text-long',{},uiPreferences.language) : error.message || '無法從這份檔案擷取知識點。';
+    toast(message, 'error');
+  } finally {
+    window.clearTimeout(timeoutId);
+    if (studyFileController === controller) studyFileController = null;
+  }
+}
+
+async function handleGenerateLectureDrafts() {
+  if (modal?.type !== 'lecture-concepts') return;
+  const requestModal = modal;
+  const root = app.querySelector('#modal-root');
+  const editedConcepts = (requestModal.concepts || []).map((item, index) => ({
+    ...item,
+    selected:root?.querySelector(`[data-study-selected="${index}"]`)?.checked === true,
+    concept:root?.querySelector(`[data-study-concept="${index}"]`)?.value?.trim() || '',
+    sourceContext:root?.querySelector(`[data-study-context="${index}"]`)?.value?.trim() || '',
+  }));
+  const concepts = editedConcepts.filter((item) => item.selected);
+  const sharedContext = root?.querySelector('[name="sharedStudyContext"]')?.value?.trim() || '';
+  if (!concepts.length) { toast(t('lecture-error-empty-selection',{},uiPreferences.language), 'error'); return; }
+  if (concepts.some((item) => !item.concept || !(sharedContext || item.sourceContext))) {
+    toast(t('lecture-error-context',{},uiPreferences.language), 'error'); return;
+  }
+  const prepared = concepts.map((item) => ({ ...item, sourceContext:sharedContext || item.sourceContext }));
+  const requestId = ++studyRequestId;
+  const controller = new AbortController();
+  studyFileController = controller;
+  let timedOut = false;
+  modal = { type:'lecture-loading', stage:'drafts', fileName:requestModal.fileName, requestId };
+  render();
+  const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
+  try {
+    const drafts = await generateAnalogyDraftsFromConcepts(prepared, { signal:controller.signal });
+    if (controller.signal.aborted || modal?.requestId !== requestId) return;
+    const ids = saveAnalogyDrafts(drafts);
+    modal = null;
+    filters.analogyStatus = 'draft';
+    render();
+    toast(t('lecture-success',{n:ids.length},uiPreferences.language));
+  } catch (error) {
+    if (modal?.requestId !== requestId) return;
+    modal = { ...requestModal, concepts:editedConcepts, sharedContext, error:timedOut ? t('lecture-timeout-generate',{},uiPreferences.language) : error?.name === 'AbortError' ? t('lecture-cancel-generate',{},uiPreferences.language) : error.message || '批次生成失敗，請稍後再試。' };
+    render();
+    toast(modal.error, 'error');
+  } finally {
+    window.clearTimeout(timeoutId);
+    if (studyFileController === controller) studyFileController = null;
+  }
+}
+
+async function deleteGoogleCloudData() {
+  if (!firebaseUser) return;
+  const uid = firebaseUser.uid;
+  cloudSyncActive = false;
+  window.clearTimeout(cloudSyncTimer);
+  if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  modal = { type:'confirm', title:t('delete-cloud-working-title',{},uiPreferences.language), message:t('delete-cloud-working-message',{},uiPreferences.language), operation:null };
+  render();
+  while (cloudWriteInFlight) await new Promise((resolve) => window.setTimeout(resolve, 100));
+  window.clearTimeout(cloudSyncTimer);
+  try {
+    await deleteUserCloudData(uid);
+    clearLocalAccountData(uid);
+    cloudRevision = null;
+    cloudBaseState = null;
+    syncConflict = null;
+    modal = null;
+    loginError = '';
+    loginNotice = t('delete-cloud-success',{},uiPreferences.language);
+    try { await signOutGoogle(); } catch (error) { loginError = error.message || '資料已刪除，但登出 Google 帳號失敗。'; }
+    render();
+    if (loginError) toast(loginError,'error');
+  } catch (error) {
+    cloudSyncStatus = 'error';
+    cloudSyncMessage = error.message || t('delete-cloud-failed',{},uiPreferences.language);
+    modal = null;
+    render();
+    toast(`${t('delete-cloud-failed',{},uiPreferences.language)} ${cloudSyncMessage}`,'error');
+  }
+}
+
+async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
+  if (operation.type === 'delete-cloud-data') { await deleteGoogleCloudData(); return; }
   const beforeOperation = operation.type === 'undo-activity' ? repository.load() : null;
   if (operation.type === 'archive-quest') archiveQuest(operation.id);
   if (operation.type === 'archive-skill') setSkillArchived(operation.id,true);
@@ -1084,6 +1267,12 @@ function syncActivityVerificationFields(form) {
 
 async function handleChange(event) {
   const target=event.target;
+  if (target.matches('[data-study-file]')) {
+    const file = target.files?.[0];
+    target.value = '';
+    if (file) await handleStudyFile(file);
+    return;
+  }
   if (target.matches('[data-import-file]')) {
     const file = target.files?.[0];
     target.value = '';
@@ -1168,7 +1357,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();mobileNavOpen=false;modal=null;render();});
 document.addEventListener('click',(event)=>{
   if(!event.target.closest('.global-search')){
     const results=app.querySelector('#global-search-results'); if(results) results.hidden=true;

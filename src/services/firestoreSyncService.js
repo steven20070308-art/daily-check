@@ -89,6 +89,92 @@ function emptyUserState(profile = null, meta = {}) {
   };
 }
 
+function deletionMarker(uid) {
+  return { ownerUid: uid, schemaVersion: 2, storageMode: 'deleted', updatedAt: new Date().toISOString(), revision: makeRevision() };
+}
+
+async function writeDeletionMarker(db, sdk, uid, expectedRevision = null, lockId = '', replaceLegacy = false) {
+  const ref = rootRef(db, sdk, uid);
+  const marker = deletionMarker(uid);
+  await sdk.runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    const current = snapshot.exists() ? snapshot.data() : null;
+    if (replaceLegacy) {
+      if (current?.schemaVersion !== 1 || !current.state || typeof current.state !== 'object') throw createSyncConflictError();
+    } else if (lockId) {
+      if (current?.revision !== expectedRevision || current?.writeLockId !== lockId) throw createSyncConflictError();
+    } else if (expectedRevision === null ? current !== null : current?.revision !== expectedRevision) {
+      throw createSyncConflictError();
+    }
+    transaction.set(ref, marker);
+  });
+  return marker;
+}
+
+export async function deleteUserCloudData(uid) {
+  if (!uid) throw new Error('找不到目前 Google 帳號，無法刪除雲端資料。');
+  const { db, firestoreSdk: sdk } = await getFirestoreClient();
+  const root = rootRef(db, sdk, uid);
+  const rootSnapshot = await sdk.getDoc(root);
+  const initialMeta = rootSnapshot.exists() ? rootSnapshot.data() : null;
+  let expectedRevision = null;
+  let lockId = '';
+  let preserveDeletionMarker = initialMeta?.storageMode === 'deleted';
+
+  if (initialMeta && initialMeta.storageMode !== 'deleted') {
+    if (initialMeta.schemaVersion === 1 && initialMeta.state && typeof initialMeta.state === 'object') {
+      const marker = await writeDeletionMarker(db, sdk, uid, null, '', true);
+      expectedRevision = marker.revision;
+      preserveDeletionMarker = true;
+    } else {
+      expectedRevision = initialMeta.revision || null;
+    }
+    lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: Number(initialMeta.appSchemaVersion) || 1 });
+  } else if (initialMeta) {
+    expectedRevision = initialMeta.revision || null;
+    lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: Number(initialMeta.appSchemaVersion) || 1 });
+  } else if (!initialMeta) {
+    const marker = await writeDeletionMarker(db, sdk, uid);
+    preserveDeletionMarker = true;
+    expectedRevision = marker.revision;
+    lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: 1 });
+  }
+
+  try {
+    let deletedCount = 0;
+    for (const collectionName of USER_COLLECTIONS) {
+      const collectionRef = sdk.collection(db, 'users', uid, collectionName);
+      let cursor = null;
+      while (true) {
+        if (lockId) await renewRootWriteLock(db, sdk, uid, expectedRevision, lockId);
+        const constraints = [sdk.orderBy(sdk.documentId()), sdk.limit(400)];
+        if (cursor) constraints.push(sdk.startAfter(cursor));
+        const snapshot = await sdk.getDocs(sdk.query(collectionRef, ...constraints));
+        if (snapshot.empty) break;
+        const batch = sdk.writeBatch(db);
+        snapshot.docs.forEach((document) => batch.delete(document.ref));
+        await batch.commit();
+        deletedCount += snapshot.size;
+        cursor = snapshot.docs[snapshot.docs.length - 1].id;
+      }
+    }
+    const profileRef = userDoc(db, sdk, uid, 'profile', 'current');
+    if (lockId) await renewRootWriteLock(db, sdk, uid, expectedRevision, lockId);
+    if ((await sdk.getDoc(profileRef)).exists()) {
+      const batch = sdk.writeBatch(db);
+      batch.delete(profileRef);
+      await batch.commit();
+      deletedCount += 1;
+    }
+    if (lockId) await writeDeletionMarker(db, sdk, uid, expectedRevision, lockId);
+    return deletedCount;
+  } catch (error) {
+    if (lockId && preserveDeletionMarker) await writeDeletionMarker(db, sdk, uid, expectedRevision, lockId);
+    else if (lockId) await releaseRootWriteLock(db, sdk, uid, lockId);
+    throw error;
+  }
+}
+
 async function readSplitState(db, sdk, uid, meta) {
   const refs = USER_COLLECTIONS.map((name) => sdk.getDocs(sdk.collection(db, 'users', uid, name)));
   const profilePromise = sdk.getDoc(userDoc(db, sdk, uid, 'profile', 'current'));
@@ -382,6 +468,7 @@ export async function readUserData(uid) {
     if (!snapshot.exists()) return null;
     const meta = snapshot.data();
     if (meta?.ownerUid && meta.ownerUid !== uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
+    if (meta?.storageMode === 'deleted') return { ...meta, ownerUid: uid, deleted: true, state: emptyUserState({ uid }, meta) };
     if (meta?.writeLockId && Date.parse(meta.writeLockExpiresAt || '') > Date.now()) {
       const error = new Error('另一台裝置正在保存資料；雲端資料暫時鎖定，請稍後重試。');
       error.code = 'SYNC_BUSY';

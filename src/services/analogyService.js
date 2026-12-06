@@ -28,6 +28,22 @@ export function saveAnalogy(values, { confirm = false, dataRepository = reposito
   }).result;
 }
 
+export function saveAnalogyDrafts(drafts, dataRepository = repository) {
+  const items = Array.isArray(drafts) ? drafts : [];
+  if (!items.length) throw new Error('沒有可保存的類比卡草稿。');
+  return dataRepository.transact((state) => {
+    const now = new Date().toISOString();
+    const ids = [];
+    for (const draft of items) {
+      const id = draft.id || makeId('analogy');
+      if (state.analogies.some((item) => item.id === id)) throw new Error('草稿識別碼重複，請重新產生。');
+      state.analogies.unshift({ ...structuredClone(draft), id, status: 'draft', createdAt: draft.createdAt || now, updatedAt: now });
+      ids.push(id);
+    }
+    return ids;
+  }).result;
+}
+
 export function parseAnalogyMapping(text = '') {
   return String(text).split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
     const arrow = line.match(/→|->/);

@@ -108,7 +108,8 @@ export function buildWeeklyReview(data, now = new Date()) {
     const verifiedDate = dateKey(new Date(timestamp), data.profile.timezone);
     return verifiedDate >= from && verifiedDate <= to;
   }).length;
-  const inactiveSkills = data.skills.filter((skill) => !skill.archived && (!skill.lastActiveAt || dateKey(new Date(skill.lastActiveAt), data.profile.timezone) < from)).slice(0, 5);
+  const practicedSkillIds = new Set(logs.map((log) => log.skillId).filter(Boolean));
+  const inactiveSkills = data.skills.filter((skill) => !skill.archived && !practicedSkillIds.has(skill.id)).slice(0, 5);
   return {
     from,
     to,

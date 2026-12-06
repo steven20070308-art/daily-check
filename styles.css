@@ -405,6 +405,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .demo-ribbon { margin-top: 13px; padding: 6px 9px; border-radius: 99px; color: var(--teal); background: var(--mint); font-size: 9px; }
 .data-card h2 { margin: 0; color: var(--navy); font-size: 14px; }
 .data-card > p { margin: 6px 0 13px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.privacy-policy-card > p { font-size: 12px; line-height: 1.65; }
 .stacked-actions { display: grid; gap: 7px; }
 .stacked-actions .button { justify-content: flex-start; }
 .info-note { display: flex; gap: 9px; padding: 12px; border: 1px solid #e5e9e7; border-radius: 13px; color: #7b898d; background: #fbfcfb; }
@@ -502,6 +503,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .demo-login-button { min-height: 43px; }
 .login-data-note { max-width: 355px; margin: 9px auto 0; color: var(--muted); text-align: center; font-size: 9px; line-height: 1.5; }
 .login-error { max-width: 355px; margin: 9px auto 0; padding: 9px 11px; border: 1px solid #ebd0cb; border-radius: 10px; color: #984d43; background: #fff5f3; font-size: 10px; line-height: 1.5; }
+.login-success { max-width: 355px; margin: 9px auto 0; padding: 9px 11px; border: 1px solid #c6e1d4; border-radius: 10px; color: #2e6851; background: #eff9f3; font-size: 10px; line-height: 1.5; }
 .local-data-notice { padding: 12px; border: 1px solid #e7d19c; border-radius: 10px; color: #624d25; background: #fff8e8; font-size: 12px; line-height: 1.55; }
 .login-data-warning { display: flex; align-items: flex-start; gap: 9px; max-width: 390px; margin: 12px auto 0; padding: 12px; border: 1px solid #e7d19c; border-radius: 12px; color: #624d25; background: #fff8e8; text-align: left; font-size: 11px; line-height: 1.55; }
 .login-data-warning svg { flex: 0 0 auto; margin-top: 1px; }
@@ -542,6 +544,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1240px) {
   .sidebar { width: 226px; }
@@ -879,6 +882,7 @@ html[data-theme="dark"] .preview-window { border-color: var(--line); background:
 html[data-theme="dark"] .login-decoration { opacity: .2; }
 html[data-theme="dark"] .login-guide { background: rgba(32,45,45,.86); }
 html[data-theme="dark"] .login-error { color: #efaaa0; border-color: #61403c; background: #402d2c; }
+html[data-theme="dark"] .login-success { color: #a7d8c8; border-color: #36594c; background: #243c34; }
 html[data-theme="dark"] input::placeholder,
 html[data-theme="dark"] textarea::placeholder { color: #a2b2af; opacity: 1; }
 
@@ -1036,6 +1040,29 @@ html[data-theme="dark"] .heat-level-2 { background: #40845c; }
 html[data-theme="dark"] .heat-level-3 { background: #57ad76; }
 html[data-theme="dark"] .heat-level-4 { background: #7ac593; }
 html[data-theme="dark"] .sync-success { color: #a8e4bb !important; border-color: #3b7251 !important; background: #263b31 !important; }
+.review-outcomes { margin: 15px 0 17px; padding: 18px; }
+.review-outcomes .panel-heading { margin-bottom: 14px; }
+.review-outcome-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; }
+.review-outcome-grid article { display: grid; gap: 9px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); }
+.review-outcome-grid article span { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.review-outcome-grid article strong { color: var(--navy); font-size: clamp(20px,3vw,28px); letter-spacing: -.03em; }
+.study-file-disclosure { margin: -7px 0 13px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.lecture-loading-body { display: grid; justify-items: center; gap: 10px; padding: 18px 5px; text-align: center; }
+.lecture-loading-body .spinner { width: 30px; height: 30px; border: 3px solid var(--line); border-top-color: var(--teal); border-radius: 50%; animation: spin .8s linear infinite; }
+.lecture-loading-body p { max-width: 470px; margin: 0; color: var(--ink); font-size: 13px; line-height: 1.6; }
+.lecture-loading-body .muted-copy { color: var(--muted); font-size: 11px; }
+.lecture-concept-list { display: grid; gap: 10px; max-height: 46vh; overflow-y: auto; padding: 2px 3px 4px 0; }
+.lecture-concept-option { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); }
+.lecture-concept-option .check-field { padding: 0; border: 0; background: transparent; }
+.lecture-concept-option .field { font-size: 11px; }
+.lecture-concept-option p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.lecture-concept-option p b { color: var(--navy); }
+.lecture-context-field { margin: 12px 0; }
+html[data-theme="dark"] .review-outcome-grid article, html[data-theme="dark"] .lecture-concept-option { border-color: var(--line); background: var(--canvas); }
+html[data-theme="dark"] .review-outcome-grid article strong, html[data-theme="dark"] .lecture-concept-option p b { color: #e8f1ed; }
+html[data-theme="dark"] .lecture-loading-body p { color: #e3eeea; }
+html[data-theme="dark"] .lecture-concept-option p { color: #b5c6c0; }
+@media(max-width:680px){.review-outcomes{padding:13px}.review-outcome-grid{grid-template-columns:1fr}.review-outcome-grid article{grid-template-columns:1fr auto;align-items:center;padding:12px}.review-outcome-grid article strong{font-size:22px}.study-file-disclosure{font-size:10px}.lecture-concept-list{max-height:50vh}}
 @media(max-width:680px){.weekly-review-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-review-columns{grid-template-columns:1fr}.weekly-goal-form,.pwa-settings{align-items:stretch;flex-direction:column}.due-review-item{align-items:flex-start;flex-direction:column}.heatmap-panel{padding:13px}.heatmap-week{grid-template-rows:repeat(7,9px)}.heatmap-cell{width:9px;height:9px}}
 html[data-theme="dark"] .advanced-settings { border-color: #394946; background: #202c2c; }
 html[data-theme="dark"] .advanced-settings > summary { color: #e6f0ec; }

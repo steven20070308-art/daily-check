@@ -41,6 +41,18 @@ service cloud.firestore {
           || (request.resource.data.changeSet is list && request.resource.data.changeSet.size() <= 200));
     }
 
+    function validDeletionMarker(uid) {
+      return request.resource.data.keys().hasAll(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
+        && request.resource.data.ownerUid == uid
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion == 2
+        && request.resource.data.storageMode == 'deleted'
+        && request.resource.data.revision is string
+        && request.resource.data.revision.size() <= 100
+        && validTimestamp(request.resource.data.updatedAt);
+    }
+
     function validLegacyEnvelope(uid) {
       let envelope = request.resource.data;
       let state = envelope.state;
@@ -101,14 +113,14 @@ service cloud.firestore {
       allow read: if isOwner(uid) && documentId == 'current';
       allow create, update: if isOwner(uid)
         && documentId == 'current'
-        && (validLegacyEnvelope(uid) || validSyncMarker(uid));
+        && (validLegacyEnvelope(uid) || validSyncMarker(uid) || validDeletionMarker(uid));
       allow delete: if false;
     }
 
     match /users/{uid}/profile/{documentId} {
       allow read: if isOwner(uid) && documentId == 'current';
       allow create, update: if isOwner(uid) && validProfile(uid, documentId);
-      allow delete: if false;
+      allow delete: if isOwner(uid) && documentId == 'current';
     }
 
     match /users/{uid}/{collectionName}/{recordId} {
@@ -116,7 +128,7 @@ service cloud.firestore {
       allow create, update: if isOwner(uid)
         && ((validUserRecord(uid, collectionName, recordId))
           || (collectionName == 'syncTombstones' && validTombstone(uid, recordId)));
-      allow delete: if false;
+      allow delete: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'syncTombstones'];
     }
   }
 }
