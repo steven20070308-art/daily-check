@@ -1084,6 +1084,7 @@ html[data-theme="dark"] .sync-success { color: #a8e4bb !important; border-color:
 .lecture-failure-summary { margin-top: 8px; }
 .review-rating-breakdown { color: var(--muted); font-size: 11px; font-weight: 500; }
 .review-comparison { margin-top: 14px; }
+.review-practice-summary { margin: 14px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .review-comparison-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px; }
 .review-comparison-grid article { display: grid; gap: 8px; min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); }
 .review-comparison-grid article span { color: var(--muted); font-size: 12px; }

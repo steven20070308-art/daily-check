@@ -16,6 +16,14 @@ export function getAnalogyReviewStats(data) {
   const rememberedCount = cards.reduce((sum, item) => sum + Math.max(0, Number(item.reviewStats?.ratingCounts?.remembered ?? item.reviewStats?.rememberedCount) || 0), 0);
   const fuzzyCount = cards.reduce((sum, item) => sum + Math.max(0, Number(item.reviewStats?.ratingCounts?.fuzzy) || 0), 0);
   const forgottenCount = cards.reduce((sum, item) => sum + Math.max(0, Number(item.reviewStats?.ratingCounts?.forgotten) || 0), 0);
+  const practiceRatingTotals = cards.reduce((totals, item) => {
+    const practice = item.practiceRatings || {};
+    totals.total += Math.max(0, Number(practice.total) || 0);
+    totals.remembered += Math.max(0, Number(practice.remembered) || 0);
+    totals.fuzzy += Math.max(0, Number(practice.fuzzy) || 0);
+    totals.forgotten += Math.max(0, Number(practice.forgotten) || 0);
+    return totals;
+  }, { total:0, remembered:0, fuzzy:0, forgotten:0 });
   const activeReviewedCards = cards.filter((item) => item.status === 'verified'
     && (Number(item.reviewCount) > 0 || Number(item.reviewStats?.count) > 0 || item.lastReviewedAt));
   const comparison = (group) => {
@@ -49,6 +57,7 @@ export function getAnalogyReviewStats(data) {
     : 1);
   return {
     reviewCount,
+    practiceRatingTotals,
     rememberedCount,
     fuzzyCount,
     forgottenCount,
@@ -74,12 +83,12 @@ export function completeAnalogyReview(id, { rating, answer = '', advanceOnlyWhen
     const interval = REVIEW_INTERVALS[nextIndex];
     const today = dateKey(now, state.profile.timezone);
     const shouldAdvanceSchedule = !advanceOnlyWhenDue || !analogy.nextReviewAt || analogy.nextReviewAt <= today;
-    analogy.lastReviewedAt = now.toISOString();
-    analogy.lastRecallRating = rating;
-    analogy.lastRecallAnswer = String(answer).trim().slice(0, 4000);
-    const previousReviewCount=Math.max(0,Number(analogy.reviewCount ?? analogy.reviewStats?.count)||0);
-    analogy.reviewCount = previousReviewCount + 1;
     if (shouldAdvanceSchedule) {
+      analogy.lastReviewedAt = now.toISOString();
+      analogy.lastRecallRating = rating;
+      analogy.lastRecallAnswer = String(answer).trim().slice(0, 4000);
+      const previousReviewCount=Math.max(0,Number(analogy.reviewCount ?? analogy.reviewStats?.count)||0);
+      analogy.reviewCount = previousReviewCount + 1;
       const spacingStudy=analogy.spacingStudy||{priorReviewCount:previousReviewCount,observedReviews:0,firstReviewedAt:'',lastReviewedAt:'',lastRating:''};
       const todayKey=dateKey(now,state.profile.timezone);
       if (!spacingStudy.observedReviews) {
@@ -92,23 +101,29 @@ export function completeAnalogyReview(id, { rating, answer = '', advanceOnlyWhen
       spacingStudy.lastReviewDate=todayKey;
       spacingStudy.lastRating=rating;
       analogy.spacingStudy=spacingStudy;
-    }
-    const reviewStats = analogy.reviewStats || {};
-    const ratingCounts = reviewStats.ratingCounts || {
-      total:Math.max(0, Number(reviewStats.count) || 0),
-      remembered:Math.max(0, Number(reviewStats.rememberedCount) || 0),
-      fuzzy:0,
-      forgotten:0,
-    };
-    ratingCounts.total = Math.max(0, Number(ratingCounts.total) || 0) + 1;
-    ratingCounts[rating] = Math.max(0, Number(ratingCounts[rating]) || 0) + 1;
-    reviewStats.count = Math.max(0, Number(reviewStats.count) || 0) + 1;
-    reviewStats.rememberedCount = Math.max(0, Number(reviewStats.rememberedCount) || 0) + (rating === 'remembered' ? 1 : 0);
-    reviewStats.ratingCounts = ratingCounts;
-    analogy.reviewStats = reviewStats;
-    if (shouldAdvanceSchedule) {
+      const reviewStats = analogy.reviewStats || {};
+      const ratingCounts = reviewStats.ratingCounts || {
+        total:Math.max(0, Number(reviewStats.count) || 0),
+        remembered:Math.max(0, Number(reviewStats.rememberedCount) || 0),
+        fuzzy:0,
+        forgotten:0,
+      };
+      ratingCounts.total = Math.max(0, Number(ratingCounts.total) || 0) + 1;
+      ratingCounts[rating] = Math.max(0, Number(ratingCounts[rating]) || 0) + 1;
+      reviewStats.count = Math.max(0, Number(reviewStats.count) || 0) + 1;
+      reviewStats.rememberedCount = Math.max(0, Number(reviewStats.rememberedCount) || 0) + (rating === 'remembered' ? 1 : 0);
+      reviewStats.ratingCounts = ratingCounts;
+      analogy.reviewStats = reviewStats;
       analogy.reviewIntervalDays = interval;
       analogy.nextReviewAt = shiftDateKey(today, interval);
+    } else {
+      const practiceRatings = analogy.practiceRatings || { total:0, remembered:0, fuzzy:0, forgotten:0 };
+      practiceRatings.total = Math.max(0, Number(practiceRatings.total) || 0) + 1;
+      practiceRatings[rating] = Math.max(0, Number(practiceRatings[rating]) || 0) + 1;
+      analogy.practiceRatings = practiceRatings;
+      analogy.lastPracticeAt = now.toISOString();
+      analogy.lastPracticeRating = rating;
+      analogy.lastPracticeAnswer = String(answer).trim().slice(0, 4000);
     }
     analogy.updatedAt = now.toISOString();
     return structuredClone(analogy);
