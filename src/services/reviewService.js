@@ -18,6 +18,32 @@ export function getAnalogyReviewStats(data) {
   const forgottenCount = cards.reduce((sum, item) => sum + Math.max(0, Number(item.reviewStats?.ratingCounts?.forgotten) || 0), 0);
   const activeReviewedCards = cards.filter((item) => item.status === 'verified'
     && (Number(item.reviewCount) > 0 || Number(item.reviewStats?.count) > 0 || item.lastReviewedAt));
+  const comparison = (group) => {
+    const remembered=group.filter((item)=>item.spacingStudy?.lastRating==='remembered').length;
+    const reviews=group.reduce((sum,item)=>sum+Math.max(1,Number(item.spacingStudy?.observedReviews)||0),0);
+    return { cards:group.length, reviews, remembered, accuracy:group.length?Math.round(remembered/group.length*100):null };
+  };
+  const verifiedCards=cards.filter((item)=>item.status==='verified');
+  const timeZone=data.profile?.timezone||'Asia/Taipei';
+  const dateFrom=(value)=>{try{return value?dateKey(new Date(value),timeZone):'';}catch{return '';}};
+  const atLeastTwoWeeks=(start,end)=>Boolean(/^\d{4}-\d{2}-\d{2}$/.test(start||'')&&/^\d{4}-\d{2}-\d{2}$/.test(end||'')&&shiftDateKey(start,14)<=end);
+  const tracked=(item)=>item.spacingStudy||{};
+  const spacedCards=verifiedCards.filter((item)=>{
+    const study=tracked(item);
+    const first=study.firstReviewDate||dateFrom(study.firstReviewedAt);
+    const last=study.lastReviewDate||dateFrom(study.lastReviewedAt);
+    return Number(study.observedReviews)>=2 && atLeastTwoWeeks(first,last);
+  });
+  const notRepeatedCards=verifiedCards.filter((item)=>{
+    const study=tracked(item);
+    const first=study.firstReviewDate||dateFrom(study.firstReviewedAt);
+    const created=dateFrom(item.createdAt);
+    return Number(study.observedReviews)===1 && Number(study.priorReviewCount)===0 && atLeastTwoWeeks(created,first);
+  });
+  const spacingComparison={
+    spaced:comparison(spacedCards),
+    notRepeated:comparison(notRepeatedCards),
+  };
   const intervals = activeReviewedCards.map((item) => REVIEW_INTERVALS.includes(Number(item.reviewIntervalDays))
     ? Number(item.reviewIntervalDays)
     : 1);
@@ -31,6 +57,7 @@ export function getAnalogyReviewStats(data) {
     graduatedCards: activeReviewedCards.filter((item) => Number(item.reviewIntervalDays) >= 120).length,
     trackedCards: cards.length,
     reviewedCards: activeReviewedCards.length,
+    spacingComparison,
   };
 }
 
@@ -49,7 +76,20 @@ export function completeAnalogyReview(id, { rating, answer = '' } = {}, now = ne
     analogy.lastReviewedAt = now.toISOString();
     analogy.lastRecallRating = rating;
     analogy.lastRecallAnswer = String(answer).trim().slice(0, 4000);
-    analogy.reviewCount = (Number(analogy.reviewCount) || 0) + 1;
+    const previousReviewCount=Math.max(0,Number(analogy.reviewCount ?? analogy.reviewStats?.count)||0);
+    analogy.reviewCount = previousReviewCount + 1;
+    const spacingStudy=analogy.spacingStudy||{priorReviewCount:previousReviewCount,observedReviews:0,firstReviewedAt:'',lastReviewedAt:'',lastRating:''};
+    const todayKey=dateKey(now,state.profile.timezone);
+    if (!spacingStudy.observedReviews) {
+      spacingStudy.priorReviewCount=previousReviewCount;
+      spacingStudy.firstReviewedAt=now.toISOString();
+      spacingStudy.firstReviewDate=todayKey;
+    }
+    spacingStudy.observedReviews=(Number(spacingStudy.observedReviews)||0)+1;
+    spacingStudy.lastReviewedAt=now.toISOString();
+    spacingStudy.lastReviewDate=todayKey;
+    spacingStudy.lastRating=rating;
+    analogy.spacingStudy=spacingStudy;
     const reviewStats = analogy.reviewStats || {};
     const ratingCounts = reviewStats.ratingCounts || {
       total:Math.max(0, Number(reviewStats.count) || 0),

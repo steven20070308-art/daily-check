@@ -26,6 +26,18 @@ test('lecture batch end and cleanup notices are translated in every supported la
   }
 });
 
+test('lecture grouping, duplicate notices, and review comparison are localized', () => {
+  for (const [language] of LANGUAGE_OPTIONS) {
+    for (const [key, params] of [
+      ['analogy-lecture-filter-label',{}],
+      ['analogy-lecture-group-label',{}],
+      ['lecture-duplicate-existing',{concept:'Queue'}],
+      ['lecture-review-result',{remembered:7,total:10}],
+      ['review-comparison-note',{}],
+    ]) assert.doesNotMatch(t(key,params,language),/undefined|\{(?:concept|remembered|total)\}/);
+  }
+});
+
 test('appearance preferences normalize, persist, and recover from invalid stored values', () => {
   const values = new Map();
   const storage = {

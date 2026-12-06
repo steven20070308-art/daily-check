@@ -118,6 +118,12 @@ test('modal views cover task, skill, attribute, AI, analogy, activity and record
   }
 });
 
+test('analogy editor lets existing cards join a lecture chapter group', () => {
+  const html=renderModal({type:'analogy',item:{id:'old-card',concept:'Queue',sourceLecture:'Chapter 1.pdf',status:'verified'}},data,'en');
+  assert.match(html,/Lecture \/ chapter \(optional\)/);
+  assert.match(html,/name="sourceLecture"[^>]*value="Chapter 1\.pdf"/);
+});
+
 test('skill creation can preselect its parent attribute and archive actions expose current state', () => {
   const skillHtml = renderModal({ type: 'skill', attributeId: 'attr-analysis' }, data);
   assert.match(skillHtml, /<option value="attr-analysis" selected>/);
@@ -238,6 +244,20 @@ test('English analogy library translates the lecture extraction action', () => {
   assert.doesNotMatch(html, /從講義擷取概念/);
 });
 
+test('analogy library filters cards by lecture and offers a chapter review queue', () => {
+  const lectureData=structuredClone(data);
+  lectureData.analogies[0].sourceLecture='Biology Chapter 1.pdf';
+  lectureData.analogies[0].status='verified';
+  lectureData.analogies[1].sourceLecture='Biology Chapter 1.pdf';
+  lectureData.analogies[1].status='verified';
+  const html=renderApp({page:'analogies',data:lectureData,now,filters:{analogyLecture:'Biology Chapter 1.pdf'},uiPreferences:{theme:'light',language:'en'}});
+  assert.match(html,/name="lecture"/);
+  assert.match(html,/Biology Chapter 1\.pdf/);
+  assert.match(html,/data-action="start-lecture-review"/);
+  assert.match(html,/Review this chapter/);
+  assert.match(html,/data-action="view-analogy"/);
+});
+
 test('lecture concept review exposes editable summaries and explicit apply-to-all action', () => {
   const html = renderModal({
     type:'lecture-concepts', fileName:'notes.pdf', applyAllContext:'', skillId:data.skills[0].id, concepts:[
@@ -254,6 +274,23 @@ test('lecture concept review exposes editable summaries and explicit apply-to-al
   assert.match(html, /The value of the next best option given up\./);
   assert.match(html, /Page 2/);
   assert.equal((html.match(/Limited resources require choices\./g)||[]).length, 1);
+});
+
+test('duplicate extracted concepts are marked and unchecked by default', () => {
+  const html=renderModal({type:'lecture-concepts',fileName:'notes.pdf',concepts:[{
+    concept:'佇列 Queue',summary:'First in, first out.',evidence:'Page 1',familiarContext:'',selected:false,
+  }]},data,'en');
+  assert.match(html,/Existing card:/);
+  assert.match(html,/Excluded by default/);
+  assert.doesNotMatch(html,/data-study-selected="0" checked/);
+});
+
+test('chapter review progress and summary show completed recall count', () => {
+  const progress=renderModal({type:'analogy-review',item:data.analogies[0],sessionProgress:{current:3,total:8}},data,'en');
+  assert.match(progress,/Chapter card 3 of 8/);
+  const summary=renderModal({type:'lecture-review-summary',lecture:'Biology Chapter 1.pdf',total:10,remembered:7,fuzzy:2,forgotten:1},data,'en');
+  assert.match(summary,/Remembered 7 of 10 cards/);
+  assert.match(summary,/Fuzzy: 2 · Forgotten: 1/);
 });
 
 test('lecture batch modal lists one-card retries and already-saved drafts', () => {
@@ -297,6 +334,9 @@ test('review outcomes show remembered, fuzzy, and forgotten self-rating counts',
   reviewData.analogies[0].reviewStats={count:1,rememberedCount:0,ratingCounts:{total:1,remembered:0,fuzzy:1,forgotten:0}};
   const html=renderApp({page:'history',data:reviewData,now,uiPreferences:{theme:'light',language:'en'}});
   assert.match(html,/Remembered 0 · Fuzzy 1 · Forgot 0/);
+  assert.match(html,/Spaced review comparison/);
+  assert.match(html,/Spaced reviews \(2\+, 14 days apart\)/);
+  assert.match(html,/No spaced review \(first rating after 14 days\)/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

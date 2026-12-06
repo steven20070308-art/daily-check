@@ -128,6 +128,14 @@ test('confirming edits to an already verified analogy preserves its status and c
   assert.equal(saved.verifiedCount, 7);
 });
 
+test('editing a lecture-generated analogy retains its lecture group metadata', () => {
+  const repo=new MockRepository(new MemoryStorage(),()=>now);
+  const card=repo.load().analogies[0];
+  repo.transact((state)=>{state.analogies.find((item)=>item.id===card.id).sourceLecture='Chapter 2.pdf';});
+  saveAnalogy({id:card.id,concept:card.concept,summary:card.summary,sourceContext:card.sourceContext,analogyText:card.analogyText,mapping:card.mapping,limitations:card.limitations,skillIds:card.skillIds},{dataRepository:repo});
+  assert.equal(repo.load().analogies.find((item)=>item.id===card.id).sourceLecture,'Chapter 2.pdf');
+});
+
 test('mapping input accepts both arrow and colon variants', () => {
   assert.deepEqual(parseAnalogyMapping('概念 → 球員：對應功能\n資料 -> 排隊客人: 依加入順序處理'), [
     { conceptElement: '概念', familiarElement: '球員', relationship: '對應功能' },
@@ -221,20 +229,48 @@ test('review intervals extend to 120 days and missing reference answers use card
 test('review stats retain all self-ratings but exclude archived cards from active interval metrics', () => {
   const data = {
     analogies:[
-      { id:'active', status:'verified', reviewCount:3, reviewIntervalDays:120, reviewStats:{ count:3, ratingCounts:{ total:3, remembered:1, fuzzy:1, forgotten:1 } } },
+      { id:'active', status:'verified', createdAt:'2026-10-01T00:00:00.000Z', reviewCount:3, reviewIntervalDays:120, reviewStats:{ count:3, ratingCounts:{ total:3, remembered:1, fuzzy:1, forgotten:1 } }, spacingStudy:{priorReviewCount:0,observedReviews:2,firstReviewedAt:'2026-10-01T00:00:00.000Z',lastReviewedAt:'2026-10-20T00:00:00.000Z',lastRating:'remembered'} },
       { id:'archived', status:'archived', reviewCount:1, reviewIntervalDays:120, reviewStats:{ count:1, ratingCounts:{ total:1, remembered:1, fuzzy:0, forgotten:0 } } },
-      { id:'unreviewed', status:'verified', reviewCount:0, reviewIntervalDays:1, reviewStats:{ count:0, ratingCounts:{ total:0, remembered:0, fuzzy:0, forgotten:0 } } },
+      { id:'unreviewed', status:'verified', createdAt:'2026-10-01T00:00:00.000Z', reviewCount:1, reviewIntervalDays:1, reviewStats:{ count:1, ratingCounts:{ total:1, remembered:0, fuzzy:1, forgotten:0 } }, spacingStudy:{priorReviewCount:0,observedReviews:1,firstReviewedAt:'2026-10-20T00:00:00.000Z',lastReviewedAt:'2026-10-20T00:00:00.000Z',lastRating:'fuzzy'} },
     ],
   };
   const stats = getAnalogyReviewStats(data);
-  assert.equal(stats.reviewCount, 4);
+  assert.equal(stats.reviewCount, 5);
   assert.equal(stats.rememberedCount, 2);
-  assert.equal(stats.fuzzyCount, 1);
+  assert.equal(stats.fuzzyCount, 2);
   assert.equal(stats.forgottenCount, 1);
-  assert.equal(stats.accuracy, 50);
-  assert.equal(stats.averageIntervalDays, 120);
+  assert.equal(stats.accuracy, 40);
+  assert.equal(stats.averageIntervalDays, 60.5);
   assert.equal(stats.graduatedCards, 1);
-  assert.equal(stats.reviewedCards, 1);
+  assert.equal(stats.reviewedCards, 2);
+  assert.equal(stats.spacingComparison.spaced.accuracy, 100);
+  assert.equal(stats.spacingComparison.spaced.cards, 1);
+  assert.equal(stats.spacingComparison.notRepeated.accuracy, 0);
+  assert.equal(stats.spacingComparison.notRepeated.cards, 1);
+});
+
+test('spacing comparison separates repeated reviews from one-time self-ratings', () => {
+  const stats=getAnalogyReviewStats({analogies:[
+    {status:'verified',createdAt:'2026-10-01T00:00:00.000Z',reviewCount:2,reviewStats:{count:2,ratingCounts:{total:2,remembered:1,fuzzy:1,forgotten:0}},spacingStudy:{priorReviewCount:0,observedReviews:2,firstReviewedAt:'2026-10-02T00:00:00.000Z',lastReviewedAt:'2026-10-20T00:00:00.000Z',lastRating:'remembered'}},
+    {status:'verified',createdAt:'2026-10-01T00:00:00.000Z',reviewCount:1,reviewStats:{count:1,ratingCounts:{total:1,remembered:1,fuzzy:0,forgotten:0}},spacingStudy:{priorReviewCount:0,observedReviews:1,firstReviewedAt:'2026-10-20T00:00:00.000Z',lastReviewedAt:'2026-10-20T00:00:00.000Z',lastRating:'remembered'}},
+    {status:'verified',createdAt:'2026-10-01T00:00:00.000Z',reviewCount:4,spacingStudy:{priorReviewCount:4,observedReviews:1,firstReviewedAt:'2026-10-20T00:00:00.000Z',lastReviewedAt:'2026-10-20T00:00:00.000Z',lastRating:'forgotten'}},
+  ]});
+  assert.equal(stats.spacingComparison.spaced.accuracy,100);
+  assert.equal(stats.spacingComparison.spaced.cards,1);
+  assert.equal(stats.spacingComparison.notRepeated.accuracy,100);
+  assert.equal(stats.spacingComparison.notRepeated.reviews,1);
+});
+
+test('review completion tracks rollout ratings and identifies 14-day spaced reviews', () => {
+  const repo=new MockRepository(new MemoryStorage(),()=>now);
+  const card=repo.load().analogies.find((item)=>item.id==='analogy-queue');
+  completeAnalogyReview(card.id,{rating:'fuzzy'},now,repo);
+  const later=new Date(now.getTime()+14*24*60*60*1000);
+  completeAnalogyReview(card.id,{rating:'remembered'},later,repo);
+  const saved=repo.load().analogies.find((item)=>item.id===card.id);
+  assert.equal(saved.spacingStudy.observedReviews,2);
+  assert.equal(Date.parse(saved.spacingStudy.lastReviewedAt)-Date.parse(saved.spacingStudy.firstReviewedAt),14*24*60*60*1000);
+  assert.equal(getAnalogyReviewStats(repo.load()).spacingComparison.spaced.accuracy,100);
 });
 
 test('review rating counts extend legacy totals without discarding remembered-rate history', () => {
@@ -259,6 +295,14 @@ test('local updatedAt is compared to the remote committed timestamp before repla
   assert.equal(isLocalStateNewer({ updatedAt: '2026-12-04T12:00:01.000Z' }, remoteTimestamp), true);
   assert.equal(isLocalStateNewer({ updatedAt: '2026-12-04T11:59:59.000Z' }, remoteTimestamp), false);
   assert.equal(isLocalStateNewer({ activityLogs: [{ updatedAt: '2026-12-04T12:00:01.000Z' }] }, remoteTimestamp), true);
+});
+
+test('lecture batch indicator stays clear of the desktop sidebar and returns to the left on mobile', async () => {
+  const css=await readFile(new URL('../styles.css',import.meta.url),'utf8');
+  assert.match(css,/\.lecture-batch-floating\s*\{[^}]*left:\s*calc\(252px \+ 22px\)/);
+  assert.match(css,/@media\(max-width:1240px\) and \(min-width:981px\)\s*\{\.lecture-batch-floating\{left:calc\(226px \+ 22px\)/);
+  assert.match(css,/@media\(max-width:980px\) and \(min-width:761px\)\s*\{\.lecture-batch-floating\{left:calc\(76px \+ 22px\)/);
+  assert.match(css,/@media\(max-width:760px\)\s*\{\.lecture-batch-floating\{left:12px/);
 });
 
 test('iOS and PWA icon metadata points to generated PNG sizes', async () => {
