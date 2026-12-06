@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { renderApp, renderLogin, renderModal, renderSearchResults } from '../src/ui/view.js';
+import { renderApp, renderLogin, renderLectureBatchIndicator, renderModal, renderSearchResults } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 
 class MemoryStorage {
@@ -240,21 +240,31 @@ test('English analogy library translates the lecture extraction action', () => {
 
 test('lecture concept review exposes editable summaries and explicit apply-to-all action', () => {
   const html = renderModal({
-    type:'lecture-concepts', fileName:'notes.pdf', applyAllContext:'', concepts:[{
-      concept:'Opportunity cost', summary:'The value of the next best option given up.', evidence:'Page 2', familiarContext:'', selected:true,
-    }],
+    type:'lecture-concepts', fileName:'notes.pdf', applyAllContext:'', skillId:data.skills[0].id, concepts:[
+      { concept:'Opportunity cost', summary:'The value of the next best option given up.', evidence:'Page 2', familiarContext:'', selected:true },
+      { concept:'Scarcity', summary:'Limited resources require choices.', evidence:'Limited resources require choices.', familiarContext:'', selected:true },
+    ],
   }, data, 'en');
   assert.match(html, /Apply to all/);
   assert.match(html, /data-action="apply-study-context"/);
+  assert.match(html, /data-study-skill/);
+  assert.match(html, /Link a skill \(optional; applies to all drafts\)/);
+  assert.match(html, new RegExp(`value="${data.skills[0].id}" selected`));
   assert.match(html, /data-study-summary="0"/);
   assert.match(html, /The value of the next best option given up\./);
   assert.match(html, /Page 2/);
+  assert.equal((html.match(/Limited resources require choices\./g)||[]).length, 1);
 });
 
 test('lecture batch modal lists one-card retries and already-saved drafts', () => {
   const html = renderModal({
     type:'lecture-batch', fileName:'notes.pdf', running:false,
     progress:{ completed:2, total:3 }, saved:[{ key:'0', concept:'Queue', id:'analogy-1' }],
+    concepts:[
+      { key:'0', concept:'Queue', status:'saved' },
+      { key:'1', concept:'Stack', status:'failed', message:'Temporary error' },
+      { key:'2', concept:'Tree', status:'waiting' },
+    ],
     failures:[{ key:'1', concept:'Stack', message:'Temporary error', summary:'LIFO', familiarContext:'Stack of plates', evidence:'Page 3' }],
   }, data, 'en');
   assert.match(html, /1 drafts saved/);
@@ -262,6 +272,25 @@ test('lecture batch modal lists one-card retries and already-saved drafts', () =
   assert.match(html, /Retry this card/);
   assert.match(html, /data-action="retry-lecture-concept"/);
   assert.match(html, /data-action="view-lecture-drafts"/);
+  assert.match(html, /Waiting/);
+  assert.match(html, /Saved/);
+  assert.match(html, /Failed/);
+});
+
+test('background lecture indicator reopens running or failed batches', () => {
+  const running = renderLectureBatchIndicator({ running:true, progress:{completed:3,total:10}, failures:[] }, 'en');
+  assert.match(running, /Study drafts: 3 \/ 10 complete/);
+  assert.match(running, /data-action="open-lecture-batch"/);
+  const failed = renderLectureBatchIndicator({ running:false, failures:[{},{}] }, 'en');
+  assert.match(failed, /2 study drafts failed/);
+  assert.equal(renderLectureBatchIndicator({ running:false, failures:[] }, 'en'), '');
+});
+
+test('review outcomes show remembered, fuzzy, and forgotten self-rating counts', () => {
+  const reviewData=structuredClone(data);
+  reviewData.analogies[0].reviewStats={count:1,rememberedCount:0,ratingCounts:{total:1,remembered:0,fuzzy:1,forgotten:0}};
+  const html=renderApp({page:'history',data:reviewData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(html,/Remembered 0 · Fuzzy 1 · Forgot 0/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

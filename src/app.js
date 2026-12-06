@@ -12,7 +12,7 @@ import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
-import { escapeHtml, renderApp, renderLogin, renderModal, renderSearchResults } from './ui/view.js';
+import { escapeHtml, renderApp, renderLogin, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
@@ -32,7 +32,10 @@ let loginNotice = '';
 let pendingImportContents = '';
 let aiGenerationController = null;
 let studyFileController = null;
+let lectureBatchController = null;
+let lectureBatch = null;
 let studyRequestId = 0;
+let lectureBatchRequestId = 0;
 let lastReminderVisibility = null;
 let searchDebounceTimer = 0;
 let cloudSyncStatus = 'local';
@@ -190,6 +193,7 @@ function render() {
   const now = new Date();
   app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt) });
   const modalRoot = app.querySelector('#modal-root');
+  if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
   translateRenderedApp(app, uiPreferences.language);
   const activityForm = app.querySelector('form[data-form="activity"]');
@@ -581,6 +585,9 @@ async function startGoogleLogin() {
 
 async function logOut() {
   studyFileController?.abort();
+  lectureBatchController?.abort();
+  lectureBatchController = null;
+  lectureBatch = null;
   modal = null;
   location.hash = '#/today';
   if (firebaseUser) {
@@ -692,9 +699,9 @@ async function handleClick(event) {
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
-    if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading', 'lecture-batch'].includes(modal?.type)) return;
+    if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
-    if (modal?.type === 'lecture-loading' || modal?.type === 'lecture-batch' && modal.running) studyFileController?.abort();
+    if (modal?.type === 'lecture-loading') studyFileController?.abort();
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
     modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
     render(); return;
@@ -763,10 +770,11 @@ async function handleClick(event) {
     render(); return;
   }
   if (action === 'cancel-lecture-batch') {
-    if (modal?.type === 'lecture-batch' && modal.running) { modal.cancelRequested = true; studyFileController?.abort(); render(); }
+    if (modal?.type === 'lecture-batch' && modal.running) { modal.cancelRequested = true; lectureBatchController?.abort(); render(); }
     return;
   }
   if (action === 'retry-lecture-concept') { await retryLectureConcept(actionButton.dataset.key); return; }
+  if (action === 'open-lecture-batch' && lectureBatch) { modal = lectureBatch; render(); return; }
   if (action === 'view-lecture-drafts') { modal = null; filters.analogyStatus = 'draft'; render(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
@@ -944,13 +952,16 @@ async function handleStudyFile(file) {
 
 async function handleGenerateLectureDrafts() {
   if (modal?.type !== 'lecture-concepts') return;
-  const concepts = (modal.concepts || []).map((item,index)=>({ ...item, key:String(index) })).filter((item) => item.selected);
+  if (lectureBatch?.running) { toast(t('lecture-batch-already-running',{},uiPreferences.language), 'error'); return; }
+  const skillId = modal.skillId || '';
+  const concepts = (modal.concepts || []).map((item,index)=>({ ...item, key:String(index), skillIds:skillId?[skillId]:[], status:'waiting', message:'' })).filter((item) => item.selected);
   if (!concepts.length) { toast(t('lecture-error-empty-selection',{},uiPreferences.language), 'error'); return; }
   if (concepts.some((item) => !item.concept?.trim() || !item.familiarContext?.trim() || !item.summary?.trim())) {
     toast(t('lecture-error-context',{},uiPreferences.language), 'error'); return;
   }
-  modal = { type:'lecture-batch', fileName:modal.fileName, concepts, selectedCount:concepts.length, saved:[], failures:[], running:false };
-  await runLectureBatch(modal, concepts);
+  lectureBatch = { type:'lecture-batch', fileName:modal.fileName, concepts, selectedCount:concepts.length, skillId, storageKey:repository.storageKey, saved:[], failures:[], running:false };
+  modal = lectureBatch;
+  await runLectureBatch(lectureBatch, concepts);
 }
 
 async function retryLectureConcept(key) {
@@ -960,20 +971,30 @@ async function retryLectureConcept(key) {
 }
 
 function upsertLectureFailure(batch, item, message) {
-  batch.failures = (batch.failures || []).filter((failure) => failure.key !== item.key);
-  batch.failures.push({ ...item, message });
+  item.status = 'failed';
+  item.message = message;
+  refreshLectureBatchState(batch);
+}
+
+function refreshLectureBatchState(batch) {
+  batch.saved = batch.concepts.filter((item) => item.status === 'saved');
+  batch.failures = batch.concepts.filter((item) => item.status === 'failed');
+  batch.progress = {
+    completed:batch.concepts.filter((item) => item.status === 'saved' || item.status === 'failed').length,
+    total:batch.selectedCount,
+  };
 }
 
 async function runLectureBatch(batch, jobs) {
   const activeJobs = jobs.filter((item) => !batch.saved.some((saved) => saved.key === item.key));
   if (!activeJobs.length) return;
-  const requestId = ++studyRequestId;
+  const requestId = ++lectureBatchRequestId;
   const controller = new AbortController();
-  studyFileController = controller;
+  lectureBatchController = controller;
   batch.running = true;
   batch.cancelRequested = false;
   batch.requestId = requestId;
-  batch.progress = { completed:batch.saved.length + batch.failures.length, total:batch.selectedCount || activeJobs.length };
+  refreshLectureBatchState(batch);
   modal = batch;
   render();
   let cursor = 0;
@@ -982,8 +1003,9 @@ async function runLectureBatch(batch, jobs) {
     while (cursor < activeJobs.length && !controller.signal.aborted) {
       const item = activeJobs[cursor++];
       attempted.add(item.key);
-      batch.failures = (batch.failures || []).filter((failure) => failure.key !== item.key);
-      batch.progress.completed = batch.saved.length + batch.failures.length;
+      item.status = 'generating';
+      item.message = '';
+      refreshLectureBatchState(batch);
       render();
       const jobController = new AbortController();
       let timedOut = false;
@@ -993,15 +1015,20 @@ async function runLectureBatch(batch, jobs) {
       try {
         const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
         const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, { signal:jobController.signal });
-        if (controller.signal.aborted) {
-          if (modal === batch && batch.requestId === requestId) upsertLectureFailure(batch, item, '生成已取消，可單獨重試。');
+        if (controller.signal.aborted || lectureBatch !== batch) {
+          if (lectureBatch === batch) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
           continue;
         }
-        if (modal !== batch || batch.requestId !== requestId) continue;
+        if (repository.storageKey !== batch.storageKey) {
+          upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
+          continue;
+        }
+        draft.skillIds = [...(item.skillIds || [])];
         const id = saveAnalogy(draft);
-        batch.saved = [...batch.saved.filter((saved) => saved.key !== item.key), { key:item.key, concept:item.concept, id }];
+        item.id = id;
+        item.status = 'saved';
       } catch (error) {
-        if (modal !== batch || batch.requestId !== requestId) continue;
+        if (lectureBatch !== batch) continue;
         const message = timedOut
           ? t('lecture-card-timeout',{},uiPreferences.language)
           : controller.signal.aborted || error?.name === 'AbortError'
@@ -1011,10 +1038,8 @@ async function runLectureBatch(batch, jobs) {
       } finally {
         window.clearTimeout(timeoutId);
         controller.signal.removeEventListener('abort', abortJob);
-        if (modal === batch && batch.requestId === requestId) {
-          batch.progress.completed = batch.saved.length + batch.failures.length;
-          render();
-        }
+        refreshLectureBatchState(batch);
+        if (lectureBatch === batch) render();
       }
     }
   }
@@ -1024,10 +1049,11 @@ async function runLectureBatch(batch, jobs) {
       activeJobs.filter((item) => !attempted.has(item.key)).forEach((item) => upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language)));
     }
   } finally {
-    if (studyFileController === controller) studyFileController = null;
-    if (modal === batch && batch.requestId === requestId) {
+    if (lectureBatchController === controller) lectureBatchController = null;
+    if (lectureBatch === batch && batch.requestId === requestId) {
       batch.running = false;
       batch.cancelRequested = false;
+      refreshLectureBatchState(batch);
       render();
       if (!batch.failures.length) toast(t('lecture-success',{n:batch.saved.length},uiPreferences.language));
       else toast(t('lecture-batch-partial',{success:batch.saved.length,failed:batch.failures.length},uiPreferences.language), 'error');
@@ -1336,6 +1362,10 @@ function syncActivityVerificationFields(form) {
 
 async function handleChange(event) {
   const target=event.target;
+  if (modal?.type === 'lecture-concepts' && target.matches('[data-study-skill]')) {
+    modal.skillId = target.value;
+    return;
+  }
   if (modal?.type === 'lecture-concepts' && target.matches('[data-study-selected]')) {
     const item = modal.concepts[Number(target.dataset.studySelected)];
     if (item) item.selected = target.checked;
@@ -1431,7 +1461,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading'||modal?.type==='lecture-batch'&&modal.running)studyFileController?.abort();mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();mobileNavOpen=false;modal=null;render();});
 document.addEventListener('click',(event)=>{
   if(!event.target.closest('.global-search')){
     const results=app.querySelector('#global-search-results'); if(results) results.hidden=true;

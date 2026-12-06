@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalogyDraft, validateAnalogyInput } from '../src/domain/analogyDraft.js';
 import { parseStructuredJson } from '../src/domain/structuredJson.js';
-import { generateAnalogyDraftWithModel } from '../src/services/firebaseAiService.js';
+import { buildStudyConceptPrompt, generateAnalogyDraftWithModel } from '../src/services/firebaseAiService.js';
 
 const generated = {
   summary: '奈許均衡是每位參與者在其他人策略固定時，都沒有單方面改變策略來改善自身結果的狀態。',
@@ -72,8 +72,16 @@ test('AI draft generation retries once with a shorter prompt after truncated JSO
   const draft = await generateAnalogyDraftWithModel(model, { concept: '奈許均衡', sourceContext: '籃球比賽中的球員和策略' });
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /上一份回覆被截斷/);
+  assert.match(prompts[0], /來源摘要與依據僅供生成時參考/);
+  assert.match(prompts[0], /不要在摘要、類比說明或範例中提及提示詞規則/);
   assert.equal(draft.concept, '奈許均衡');
   assert.equal(draft.mapping.length, 2);
+});
+
+test('study concept extraction asks for neutral contexts without revealing concept mappings', () => {
+  const prompt=buildStudyConceptPrompt();
+  assert.match(prompt,/情境描述；可用人物、物件、規則或流程/);
+  assert.match(prompt,/不要提及知識點名稱、解答、機制解釋或情境元素與知識點之間的對應/);
 });
 
 test('AI draft generation gives a clear message if the recovery response is also truncated', async () => {
