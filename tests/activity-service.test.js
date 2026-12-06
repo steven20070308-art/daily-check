@@ -68,6 +68,17 @@ test('undoing the latest practice restores XP, skill activity, analogy verificat
   assert.equal(after.activityLogs[0].id, before.activityLogs[0].id);
 });
 
+test('undo ignores repository generated daily progress updatedAt and finds latest log outside array index zero', () => {
+  let clockTick = 0;
+  const repo = new MockRepository(new MemoryStorage(), () => new Date(Date.parse('2026-12-04T05:00:00.000Z') + clockTick++ * 1000));
+  const log = createActivity({ questId: 'quest-js-example', durationMin: 30 }, fixedNow(), repo);
+  repo.transact((state) => { state.activityLogs.reverse(); });
+  const shuffled = repo.load();
+  assert.equal(shuffled.activityLogs[0].id === log.id, false);
+  undoActivity(log.id, repo);
+  assert.equal(repo.load().activityLogs.some((item) => item.id === log.id), false);
+});
+
 test('only the latest activity can be undone and old records without snapshots stay unchanged', () => {
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
   const first = createActivity({ questId: 'quest-js-example', durationMin: 15 }, fixedNow(), repo);

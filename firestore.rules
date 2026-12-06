@@ -22,7 +22,7 @@ service cloud.firestore {
 
     function validSyncMarker(uid) {
       return request.resource.data.keys().hasAll(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
-        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision', 'appSchemaVersion', 'userSeedCleanupVersion', 'dataUpdatedAt', 'writeLockId', 'writeLockExpiresAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision', 'appSchemaVersion', 'userSeedCleanupVersion', 'dataUpdatedAt', 'writeLockId', 'writeLockExpiresAt', 'writerId', 'changeSet'])
         && request.resource.data.ownerUid == uid
         && request.resource.data.schemaVersion is int
         && request.resource.data.schemaVersion == 2
@@ -35,7 +35,10 @@ service cloud.firestore {
           && 'writeLockExpiresAt' in request.resource.data && validTimestamp(request.resource.data.writeLockExpiresAt))
           || (!('writeLockId' in request.resource.data) && !('writeLockExpiresAt' in request.resource.data)))
         && (!('appSchemaVersion' in request.resource.data) || request.resource.data.appSchemaVersion is int)
-        && (!('userSeedCleanupVersion' in request.resource.data) || request.resource.data.userSeedCleanupVersion is int);
+        && (!('userSeedCleanupVersion' in request.resource.data) || request.resource.data.userSeedCleanupVersion is int)
+        && (!('writerId' in request.resource.data) || (request.resource.data.writerId is string && request.resource.data.writerId.size() <= 120))
+        && (!('changeSet' in request.resource.data) || request.resource.data.changeSet == null
+          || (request.resource.data.changeSet is list && request.resource.data.changeSet.size() <= 200));
     }
 
     function validLegacyEnvelope(uid) {

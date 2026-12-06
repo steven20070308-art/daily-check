@@ -1,9 +1,12 @@
 const FIREBASE_SDK_VERSION = '13.4.0';
 const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs'];
 const USER_COLLECTIONS = [...RECORD_COLLECTIONS, 'dailyProgress', 'syncTombstones'];
-const WRITE_CHUNK_SIZE = 25;
-const WRITE_LOCK_MS = 5 * 60 * 1000;
+const WRITE_CHUNK_SIZE = 10;
+export const FIRESTORE_WRITE_LOCK_MS = 60 * 1000;
+const CHANGE_SET_LIMIT = 200;
+const CLIENT_INSTANCE_ID = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let firestoreClientPromise;
+const activeWatchers = new Map();
 
 async function getFirestoreClient() {
   firestoreClientPromise ??= (async () => {
@@ -49,7 +52,12 @@ function plainRecord(record, removeId = false) {
 }
 
 function collectionSnapshotToItems(snapshot, collection) {
-  return snapshot.docs.map((document) => plainRecord(document.data()));
+  const items = snapshot.docs.map((document) => plainRecord(document.data()));
+  if (collection === 'activityLogs' || collection === 'analogies') {
+    return items.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
+      - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
+  }
+  return items;
 }
 
 function applyTombstones(state) {
@@ -100,6 +108,86 @@ async function readSplitState(db, sdk, uid, meta) {
   return applyTombstones(data);
 }
 
+function addChange(changes, collection, id) {
+  changes.push({ collection, id: String(id) });
+}
+
+export function buildFirestoreChangeSet(previousState, state, limit = CHANGE_SET_LIMIT) {
+  const changes = [];
+  for (const collection of RECORD_COLLECTIONS) {
+    const before = new Map((previousState?.[collection] || []).map((item) => [item.id, item]));
+    const after = new Map((state?.[collection] || []).map((item) => [item.id, item]));
+    for (const [id, item] of after) {
+      if (JSON.stringify(before.get(id)) !== JSON.stringify(item)) addChange(changes, collection, id);
+    }
+    for (const id of before.keys()) {
+      if (!after.has(id)) addChange(changes, 'syncTombstones', tombstoneId(collection, id));
+    }
+  }
+  if (!previousState || JSON.stringify(previousState.profile) !== JSON.stringify(state?.profile)) addChange(changes, 'profile', 'current');
+  const beforeProgress = previousState?.dailyProgress || {};
+  const afterProgress = state?.dailyProgress || {};
+  for (const [date, value] of Object.entries(afterProgress)) {
+    if (JSON.stringify(beforeProgress[date]) !== JSON.stringify(value)) addChange(changes, 'dailyProgress', date);
+  }
+  for (const date of Object.keys(beforeProgress)) {
+    if (!Object.hasOwn(afterProgress, date)) addChange(changes, 'syncTombstones', tombstoneId('dailyProgress', date));
+  }
+  const knownTombstones = new Set((previousState?.syncTombstones || []).map((item) => `${item.collection}:${item.itemId}:${item.deletedAt}`));
+  for (const item of state?.syncTombstones || []) {
+    if (!knownTombstones.has(`${item.collection}:${item.itemId}:${item.deletedAt}`)) {
+      addChange(changes, 'syncTombstones', tombstoneId(item.collection, item.itemId));
+    }
+  }
+  const unique = [...new Map(changes.map((item) => [`${item.collection}/${item.id}`, item])).values()];
+  return unique.length <= limit ? unique : null;
+}
+
+function validChangeSet(changes) {
+  return Array.isArray(changes) && changes.length <= CHANGE_SET_LIMIT && changes.every((item) =>
+    item && ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'syncTombstones', 'profile'].includes(item.collection)
+      && typeof item.id === 'string' && item.id.length > 0 && !item.id.includes('/'));
+}
+
+async function readChangedState(db, sdk, uid, baseState, changes, meta) {
+  if (!baseState || !validChangeSet(changes)) return null;
+  const state = structuredClone(baseState);
+  const reads = changes.map(async ({ collection, id }) => {
+    const ref = userDoc(db, sdk, uid, collection, id);
+    const snapshot = await sdk.getDoc(ref);
+    if (collection === 'profile') {
+      state.profile = snapshot.exists() ? plainRecord(snapshot.data(), true) : {};
+    } else if (collection === 'dailyProgress') {
+      if (!snapshot.exists()) delete state.dailyProgress[id];
+      else {
+        const { id: _id, ...value } = plainRecord(snapshot.data());
+        state.dailyProgress[id] = value;
+      }
+    } else {
+      const key = collection === 'syncTombstones' ? 'syncTombstones' : collection;
+      const items = state[key] || [];
+      const index = items.findIndex((item) => item.id === id);
+      if (!snapshot.exists()) {
+        if (index >= 0) items.splice(index, 1);
+      } else {
+        const item = plainRecord(snapshot.data());
+        if (index >= 0) items[index] = item;
+        else items.push(item);
+      }
+      state[key] = items;
+    }
+  });
+  await Promise.all(reads);
+  state.schemaVersion = Number(meta.appSchemaVersion) || state.schemaVersion || 1;
+  state.updatedAt = meta.dataUpdatedAt || meta.updatedAt || state.updatedAt;
+  if (meta.userSeedCleanupVersion) state.userSeedCleanupVersion = meta.userSeedCleanupVersion;
+  if (state.activityLogs) state.activityLogs.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
+    - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
+  if (state.analogies) state.analogies.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
+    - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
+  return applyTombstones(state);
+}
+
 function makeRevision() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -146,7 +234,7 @@ function changedItems(previous, current, collection) {
   return { changed, deleted };
 }
 
-async function updateRootRevision(db, sdk, uid, expectedRevision, state, allowLegacy = false) {
+async function updateRootRevision(db, sdk, uid, expectedRevision, state, changeSet, allowLegacy = false) {
   const ref = rootRef(db, sdk, uid);
   const updatedAt = new Date().toISOString();
   const revision = makeRevision();
@@ -164,6 +252,8 @@ async function updateRootRevision(db, sdk, uid, expectedRevision, state, allowLe
       updatedAt,
       dataUpdatedAt: state.updatedAt || updatedAt,
       revision,
+      writerId: CLIENT_INSTANCE_ID,
+      changeSet,
     });
   });
   return { ownerUid: uid, schemaVersion: 2, storageMode: 'split-v2', updatedAt, revision };
@@ -194,13 +284,13 @@ async function acquireRootWriteLock(db, sdk, uid, expectedRevision, state) {
       ...(current?.dataUpdatedAt ? { dataUpdatedAt: current.dataUpdatedAt } : {}),
       revision: current?.revision || '',
       writeLockId: lockId,
-      writeLockExpiresAt: new Date(Date.now() + WRITE_LOCK_MS).toISOString(),
+      writeLockExpiresAt: new Date(Date.now() + FIRESTORE_WRITE_LOCK_MS).toISOString(),
     });
   });
   return lockId;
 }
 
-async function finishRootWrite(db, sdk, uid, expectedRevision, lockId, state) {
+async function finishRootWrite(db, sdk, uid, expectedRevision, lockId, state, changeSet) {
   const ref = rootRef(db, sdk, uid);
   const updatedAt = new Date().toISOString();
   const revision = makeRevision();
@@ -217,6 +307,8 @@ async function finishRootWrite(db, sdk, uid, expectedRevision, lockId, state) {
       updatedAt,
       dataUpdatedAt: state.updatedAt || updatedAt,
       revision,
+      writerId: CLIENT_INSTANCE_ID,
+      changeSet,
     });
   });
   return { ownerUid: uid, schemaVersion: 2, storageMode: 'split-v2', updatedAt, revision };
@@ -228,7 +320,7 @@ async function renewRootWriteLock(db, sdk, uid, expectedRevision, lockId) {
     const snapshot = await transaction.get(ref);
     const current = snapshot.exists() ? snapshot.data() : null;
     if ((current?.revision || null) !== (expectedRevision || null) || current?.writeLockId !== lockId) throw createSyncConflictError();
-    transaction.update(ref, { writeLockExpiresAt: new Date(Date.now() + WRITE_LOCK_MS).toISOString() });
+    transaction.update(ref, { writeLockExpiresAt: new Date(Date.now() + FIRESTORE_WRITE_LOCK_MS).toISOString() });
   });
 }
 
@@ -319,9 +411,10 @@ export async function readUserData(uid) {
 export async function writeUserData(uid, state, options = {}) {
   const { db, firestoreSdk } = await getFirestoreClient();
   const fallbackTime = new Date().toISOString();
+  const changeSet = buildFirestoreChangeSet(options.previousState || null, state);
   if (options.allowLegacyMigration === true) {
     await writeStateRecords(db, firestoreSdk, uid, state, options.previousState, fallbackTime, options.force === true);
-    return updateRootRevision(db, firestoreSdk, uid, options.expectedRevision ?? null, state, true);
+    return updateRootRevision(db, firestoreSdk, uid, options.expectedRevision ?? null, state, changeSet, true);
   }
   const expectedRevision = options.expectedRevision ?? null;
   const lockId = await acquireRootWriteLock(db, firestoreSdk, uid, expectedRevision, state);
@@ -336,7 +429,7 @@ export async function writeUserData(uid, state, options = {}) {
       options.force === true,
       () => renewRootWriteLock(db, firestoreSdk, uid, expectedRevision, lockId),
     );
-    return await finishRootWrite(db, firestoreSdk, uid, expectedRevision, lockId, state);
+    return await finishRootWrite(db, firestoreSdk, uid, expectedRevision, lockId, state, changeSet);
   } catch (error) {
     await releaseRootWriteLock(db, firestoreSdk, uid, lockId);
     throw error;
@@ -360,29 +453,67 @@ export function isLocalStateNewer(localState, remoteUpdatedAt) {
   return Boolean(localUpdatedAt && remoteUpdatedAt && Date.parse(localUpdatedAt) > Date.parse(remoteUpdatedAt));
 }
 
+export function shouldSkipOwnRevision(rootData, deliveredRevision, clientId = CLIENT_INSTANCE_ID) {
+  return Boolean(rootData?.revision && rootData.revision !== deliveredRevision && rootData.writerId === clientId);
+}
+
+export function noteWatchedUserData(uid, payload) {
+  for (const watcher of activeWatchers.get(uid) || []) {
+    watcher.revision = payload?.revision || watcher.revision;
+    watcher.state = payload?.state ? structuredClone(payload.state) : watcher.state;
+  }
+}
+
 export async function watchUserData(uid, onData, onError, initialPayload = null) {
   const { db, firestoreSdk } = await getFirestoreClient();
   let cancelled = false;
   let refreshId = 0;
   let deliveredRevision = initialPayload?.revision || null;
+  const watcher = { revision: deliveredRevision, state: initialPayload?.state ? structuredClone(initialPayload.state) : null };
+  const watchers = activeWatchers.get(uid) || new Set();
+  watchers.add(watcher);
+  activeWatchers.set(uid, watchers);
   const unsubscribe = firestoreSdk.onSnapshot(rootRef(db, firestoreSdk, uid), (snapshot) => {
     const rootData = snapshot.exists() ? snapshot.data() : null;
     if (rootData?.writeLockId && Date.parse(rootData.writeLockExpiresAt || '') > Date.now()) return;
     const revision = rootData?.revision || null;
     if (revision === deliveredRevision) return;
+    if (shouldSkipOwnRevision(rootData, deliveredRevision)) {
+      deliveredRevision = revision;
+      watcher.revision = revision;
+      return;
+    }
     const currentRefresh = ++refreshId;
-    void readUserData(uid).then(async (payload) => {
+    const readPayload = async () => {
+      if (watcher.state && validChangeSet(rootData?.changeSet)) {
+        const state = await readChangedState(db, firestoreSdk, uid, watcher.state, rootData.changeSet, rootData);
+        const latest = await firestoreSdk.getDoc(rootRef(db, firestoreSdk, uid));
+        if (latest.exists() && latest.data().revision === revision) return { ...rootData, ownerUid: uid, state };
+      }
+      return readUserData(uid);
+    };
+    void readPayload().then(async (payload) => {
       if (cancelled || currentRefresh !== refreshId) return;
       if (payload) {
         deliveredRevision = payload.revision || null;
+        watcher.revision = deliveredRevision;
+        watcher.state = structuredClone(payload.state);
         await onData(payload);
       } else if (!snapshot.exists()) {
         deliveredRevision = null;
+        watcher.revision = null;
+        watcher.state = emptyUserState();
         await onData({ ownerUid: uid, state: emptyUserState() });
       }
     }).catch(onError);
   }, onError);
-  return () => { cancelled = true; refreshId += 1; unsubscribe(); };
+  return () => {
+    cancelled = true;
+    refreshId += 1;
+    unsubscribe();
+    watchers.delete(watcher);
+    if (!watchers.size) activeWatchers.delete(uid);
+  };
 }
 
 export const FIRESTORE_RECORD_COLLECTIONS = RECORD_COLLECTIONS;

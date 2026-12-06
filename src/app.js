@@ -7,7 +7,8 @@ import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
-import { isLocalStateNewer, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
+import { isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
+import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -93,7 +94,7 @@ function stableValue(value) {
 }
 
 function sameState(first, second) {
-  return JSON.stringify(stableValue(first)) === JSON.stringify(stableValue(second));
+  return sameSyncedState(first, second);
 }
 
 function setSyncConflict(localState, remotePayload) {
@@ -342,6 +343,7 @@ async function pushLocalStateToCloud(user, localState, remotePayload) {
       expectedRevision: remotePayload.revision || null,
       force: true,
     });
+    noteWatchedUserData(user.uid, { ...written, state: localState });
     cloudRevision = written.revision;
     cloudBaseState = structuredClone(localState);
     const unchangedWhileSaving = sameState(repository.load(), localState);
@@ -379,6 +381,7 @@ async function flushCloudSync() {
   const snapshot = JSON.stringify(stableValue(state));
   try {
     const result = await writeUserData(uid, state, { previousState: cloudBaseState, expectedRevision: cloudRevision });
+    noteWatchedUserData(uid, { ...result, state });
     cloudRevision = result.revision;
     cloudBaseState = structuredClone(state);
     const current = repository.load();
@@ -459,6 +462,7 @@ async function resolveSyncConflict(choice) {
       expectedRevision: conflict.remotePayload.revision || null,
       force: true,
     });
+    noteWatchedUserData(uid, { ...result, state: localState });
     cloudRevision = result.revision;
     cloudBaseState = structuredClone(localState);
     writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });

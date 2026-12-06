@@ -6,6 +6,7 @@ import { getRecommendations } from '../services/questService.js';
 import { getDueAnalogyReviews } from '../services/reviewService.js';
 import { LANGUAGE_OPTIONS, localizeDemoData, t, translateText } from '../domain/localization.js';
 import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement } from '../domain/achievements.js';
+import { getLatestActivityLog } from '../services/activityService.js';
 
 export function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -482,7 +483,7 @@ function logDetail(log,data){
   const lines=[['任務基礎 XP',breakdown.baseXp],['時長加成',breakdown.durationBonus],['難度加成',breakdown.difficultyBonus],['同任務當日遞減',breakdown.repeatTaskReduction],['連續練習加成',breakdown.streakBonus],['首次類比驗證',breakdown.analogyBonus],['每日 XP 軟上限調整',breakdown.dailySoftCapReduction]];
   const task=data.quests.find((item)=>item.id===log.questId); const skill=data.skills.find((item)=>item.id===log.skillId); const analogy=data.analogies.find((item)=>item.id===log.analogyId);
   const breakdownRows=lines.filter(([,value])=>Number(value||0)!==0).map(([label,value])=>`<div><span>${label}</span><b>${Number(value)>0?'+':''}${Number(value||0)} XP</b></div>`).join('');
-  const undo=log.id===data.activityLogs[0]?.id&&log.undoSnapshot?`<div class="modal-actions"><button type="button" class="button button-danger" data-action="undo-log" data-id="${escapeHtml(log.id)}">撤銷這筆練習紀錄</button></div><p class="muted-empty">撤銷紀錄只開放最新一筆，且資料未被後續修改時才能安全還原。</p>`:'';
+  const undo=log.id===getLatestActivityLog(data.activityLogs)?.id&&log.undoSnapshot?`<div class="modal-actions"><button type="button" class="button button-danger" data-action="undo-log" data-id="${escapeHtml(log.id)}">撤銷這筆練習紀錄</button></div><p class="muted-empty">撤銷紀錄只開放最新一筆，且資料未被後續修改時才能安全還原。</p>`:'';
   return `<div class="detail-summary"><div class="detail-level">+${log.xpGained}</div><div><strong>XP</strong><small>${escapeHtml(log.localDate)} · ${log.durationMin} 分鐘</small></div></div><div class="detail-section"><h3>練習內容</h3><p><b>${escapeHtml(task?.title||(analogy?`類比驗證：${analogy.concept}`:'練習活動'))}</b><br/>${escapeHtml(skill?.name||'技能')}</p><p>${escapeHtml(log.result||'')}</p>${log.reflection?`<blockquote>${escapeHtml(log.reflection)}</blockquote>`:''}${analogy?`<p>驗證類比：${escapeHtml(analogy.concept)} · ${escapeHtml(log.verificationType)}</p><small>${escapeHtml(log.verificationEvidence||'')}</small>`:''}</div><div class="detail-section"><h3>XP 結算明細</h3><div class="xp-breakdown">${breakdownRows}<div class="xp-total"><span>本次合計</span><b>+${log.xpGained} XP</b></div></div></div>${undo}`;
 }
 

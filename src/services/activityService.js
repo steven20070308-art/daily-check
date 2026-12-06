@@ -26,6 +26,24 @@ function restoreSnapshot(item, snapshot) {
   }
 }
 
+export function getLatestActivityLog(logs = []) {
+  const undoable = logs.filter((item) => item?.undoSnapshot);
+  return (undoable.length ? undoable : logs).reduce((latest, item) => {
+    if (!latest) return item;
+    const itemTime = Date.parse(item.createdAt || item.updatedAt || '') || 0;
+    const latestTime = Date.parse(latest.createdAt || latest.updatedAt || '') || 0;
+    return itemTime > latestTime ? item : latest;
+  }, null);
+}
+
+function withoutSyncMetadata(value) {
+  if (Array.isArray(value)) return value.map(withoutSyncMetadata);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => key !== 'updatedAt' && key !== 'ownerUid')
+    .map(([key, item]) => [key, withoutSyncMetadata(item)]));
+}
+
 export function createActivity(values, now = new Date(), dataRepository = repository) {
   const durationMin = Number(values.durationMin);
   if (!Number.isInteger(durationMin) || durationMin <= 0) throw new Error('實際練習時間請填寫大於 0 的整數分鐘。');
@@ -131,8 +149,9 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
 
 export function undoActivity(logId, dataRepository = repository) {
   return dataRepository.transact((state) => {
-    const log = state.activityLogs[0];
+    const log = getLatestActivityLog(state.activityLogs);
     if (!log || log.id !== logId) throw new Error('為避免影響後續結算，只能撤銷最新一筆練習紀錄。');
+    const logIndex = state.activityLogs.findIndex((item) => item.id === logId);
     const snapshot = log.undoSnapshot;
     if (!snapshot) throw new Error('這筆舊紀錄沒有完整的撤銷資料，為避免造成錯誤，無法安全撤銷。');
     const skill = state.skills.find((item) => item.id === log.skillId);
@@ -149,7 +168,7 @@ export function undoActivity(logId, dataRepository = repository) {
     const currentProgress = Object.hasOwn(state.dailyProgress, progress.localDate)
       ? { exists: true, value: state.dailyProgress[progress.localDate] }
       : { exists: false, value: null };
-    if (JSON.stringify(currentProgress) !== JSON.stringify(progress.after)) {
+    if (JSON.stringify(withoutSyncMetadata(currentProgress)) !== JSON.stringify(withoutSyncMetadata(progress.after))) {
       throw new Error('每日進度已在紀錄後改變，可能已有其他練習紀錄，請先確認最新紀錄。');
     }
 
@@ -159,7 +178,7 @@ export function undoActivity(logId, dataRepository = repository) {
     if (progress.before.exists) state.dailyProgress[progress.localDate] = structuredClone(progress.before.value);
     else delete state.dailyProgress[progress.localDate];
     state.profile.undoCount = (Number(state.profile.undoCount) || 0) + 1;
-    state.activityLogs.shift();
+    state.activityLogs.splice(logIndex, 1);
     return structuredClone(log);
   }).result;
 }

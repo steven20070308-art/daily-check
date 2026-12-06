@@ -2,6 +2,7 @@ import { dateKey, daysAgoIso, shiftDateKey } from '../domain/date.js';
 import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achievements.js';
 import { localizeDemoData } from '../domain/localization.js';
+import { sortByCreatedAtDescending } from '../services/syncState.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -211,6 +212,12 @@ export class MockRepository {
         const state = JSON.parse(saved);
         let changed = false;
         state.profile ||= createProfile(this.now());
+        state.syncTombstones = (state.syncTombstones || []).map((entry) => {
+          const id = entry.id || `${entry.collection}__${encodeURIComponent(entry.itemId)}`;
+          const updatedAt = entry.updatedAt || entry.deletedAt;
+          if (entry.id !== id || entry.updatedAt !== updatedAt) changed = true;
+          return { ...entry, id, updatedAt };
+        });
         if (isDemoNamespace && state.profile) {
           changed = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
           state.profile.uid = 'demo-user';
@@ -232,8 +239,9 @@ export class MockRepository {
           state.profile.achievementRulesVersion = ACHIEVEMENT_RULES_VERSION;
           changed = true;
         }
-        state.activityLogs?.slice(1).forEach((log) => {
-          if (log?.undoSnapshot) {
+        const latestActivity = sortByCreatedAtDescending(state.activityLogs || []).find((log) => log?.undoSnapshot);
+        state.activityLogs?.forEach((log) => {
+          if (log?.undoSnapshot && log.id !== latestActivity?.id) {
             delete log.undoSnapshot;
             changed = true;
           }
@@ -272,7 +280,7 @@ export class MockRepository {
         for (const id of before.keys()) {
           if (after.has(id)) continue;
           if (!state.syncTombstones.some((entry) => entry.collection === collection && entry.itemId === id)) {
-            state.syncTombstones.push({ collection, itemId: id, deletedAt: updatedAt });
+            state.syncTombstones.push({ id: `${collection}__${encodeURIComponent(id)}`, collection, itemId: id, deletedAt: updatedAt, updatedAt });
           }
         }
       }
