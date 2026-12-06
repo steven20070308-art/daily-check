@@ -1058,11 +1058,28 @@ html[data-theme="dark"] .sync-success { color: #a8e4bb !important; border-color:
 .lecture-concept-option p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .lecture-concept-option p b { color: var(--navy); }
 .lecture-context-field { margin: 12px 0; }
+.lecture-apply-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; margin: 12px 0 4px; }
+.lecture-apply-context .field { margin: 0; }
+.lecture-apply-context .button { min-height: 42px; }
+.lecture-apply-help { margin: 0 0 12px; font-size: 11px; }
+.lecture-batch-status { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--canvas); }
+.lecture-batch-status strong { font-size: 15px; }
+.lecture-batch-status span { color: var(--muted); font-size: 12px; }
+.lecture-failures { display: grid; gap: 9px; margin-top: 14px; }
+.lecture-failures h3 { margin: 0; color: var(--ink); font-size: 14px; }
+.lecture-failure { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border: 1px solid #e6c5a9; border-radius: 12px; background: #fff8f1; }
+.lecture-failure strong { color: var(--ink); font-size: 13px; }
+.lecture-failure p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+html[data-theme="dark"] .lecture-batch-status { border-color: var(--line); color: #e8f1ed; background: var(--canvas); }
+html[data-theme="dark"] .lecture-batch-status span { color: #b5c6c0; }
+html[data-theme="dark"] .lecture-failure { border-color: #624a3a; background: #342a24; }
+html[data-theme="dark"] .lecture-failure strong { color: #f4e9df; }
 html[data-theme="dark"] .review-outcome-grid article, html[data-theme="dark"] .lecture-concept-option { border-color: var(--line); background: var(--canvas); }
 html[data-theme="dark"] .review-outcome-grid article strong, html[data-theme="dark"] .lecture-concept-option p b { color: #e8f1ed; }
 html[data-theme="dark"] .lecture-loading-body p { color: #e3eeea; }
 html[data-theme="dark"] .lecture-concept-option p { color: #b5c6c0; }
 @media(max-width:680px){.review-outcomes{padding:13px}.review-outcome-grid{grid-template-columns:1fr}.review-outcome-grid article{grid-template-columns:1fr auto;align-items:center;padding:12px}.review-outcome-grid article strong{font-size:22px}.study-file-disclosure{font-size:10px}.lecture-concept-list{max-height:50vh}}
+@media(max-width:680px){.lecture-apply-context{grid-template-columns:1fr}.lecture-apply-context .button{width:100%}.lecture-failure{align-items:stretch;flex-direction:column}.lecture-failure .button{width:100%}}
 @media(max-width:680px){.weekly-review-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-review-columns{grid-template-columns:1fr}.weekly-goal-form,.pwa-settings{align-items:stretch;flex-direction:column}.due-review-item{align-items:flex-start;flex-direction:column}.heatmap-panel{padding:13px}.heatmap-week{grid-template-rows:repeat(7,9px)}.heatmap-cell{width:9px;height:9px}}
 html[data-theme="dark"] .advanced-settings { border-color: #394946; background: #202c2c; }
 html[data-theme="dark"] .advanced-settings > summary { color: #e6f0ec; }

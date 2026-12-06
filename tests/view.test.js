@@ -188,8 +188,8 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   const input = renderModal({ type: 'ai' }, data);
   assert.match(input, /想學習的知識點/);
   assert.match(input, /熟悉的情境與其中元素/);
-  assert.match(input, /Firebase AI Logic 傳給 Gemini/);
-  assert.match(input, /完成後會自動保存，請先檢視再確認/);
+  assert.match(input, /Firebase AI Logic 傳給 Google Gemini/);
+  assert.match(input, /自我檢查批改會傳送題目、回答及參考答案/);
 
   const draft = createAnalogyDraft({
     concept: '奈許均衡',
@@ -230,6 +230,38 @@ test('analogy generator clearly asks for a knowledge point and familiar context 
   const readOnly = renderModal({ type: 'analogy-view', item: draft }, analogyData);
   assert.match(readOnly, /看參考答案/);
   assert.doesNotMatch(readOnly, /name="selfCheckAnswer"/);
+});
+
+test('English analogy library translates the lecture extraction action', () => {
+  const html = renderApp({ page:'analogies', data, now, uiPreferences:{ theme:'light', language:'en' } });
+  assert.match(html, /Extract concepts from notes/);
+  assert.doesNotMatch(html, /從講義擷取概念/);
+});
+
+test('lecture concept review exposes editable summaries and explicit apply-to-all action', () => {
+  const html = renderModal({
+    type:'lecture-concepts', fileName:'notes.pdf', applyAllContext:'', concepts:[{
+      concept:'Opportunity cost', summary:'The value of the next best option given up.', evidence:'Page 2', familiarContext:'', selected:true,
+    }],
+  }, data, 'en');
+  assert.match(html, /Apply to all/);
+  assert.match(html, /data-action="apply-study-context"/);
+  assert.match(html, /data-study-summary="0"/);
+  assert.match(html, /The value of the next best option given up\./);
+  assert.match(html, /Page 2/);
+});
+
+test('lecture batch modal lists one-card retries and already-saved drafts', () => {
+  const html = renderModal({
+    type:'lecture-batch', fileName:'notes.pdf', running:false,
+    progress:{ completed:2, total:3 }, saved:[{ key:'0', concept:'Queue', id:'analogy-1' }],
+    failures:[{ key:'1', concept:'Stack', message:'Temporary error', summary:'LIFO', familiarContext:'Stack of plates', evidence:'Page 3' }],
+  }, data, 'en');
+  assert.match(html, /1 drafts saved/);
+  assert.match(html, /Stack/);
+  assert.match(html, /Retry this card/);
+  assert.match(html, /data-action="retry-lecture-concept"/);
+  assert.match(html, /data-action="view-lecture-drafts"/);
 });
 
 test('task and activity history screens filter by skill, and history filters by date and task', () => {

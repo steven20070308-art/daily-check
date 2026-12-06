@@ -8,7 +8,7 @@ import { archiveAnalogy, restoreAnalogy, saveAnalogy, parseAnalogyMapping } from
 import { nextWeeklyDueDate } from '../src/services/questService.js';
 import { buildStats, buildWeeklyReview } from '../src/services/statsService.js';
 import { reminderIsDue } from '../src/services/reminderService.js';
-import { completeAnalogyReview, REVIEW_INTERVALS } from '../src/services/reviewService.js';
+import { completeAnalogyReview, getAnalogyReviewStats, REVIEW_INTERVALS } from '../src/services/reviewService.js';
 import { isLocalStateNewer } from '../src/services/firestoreSyncService.js';
 import { buildAnswerGradingBasis } from '../src/services/firebaseAiService.js';
 import { exportUserData, importUserData, prepareUserDataImport } from '../src/services/profileService.js';
@@ -216,6 +216,42 @@ test('review intervals extend to 120 days and missing reference answers use card
   assert.match(gradingBasis, /佇列依先進先出/);
   assert.match(gradingBasis, /不要補造標準答案/);
   assert.throws(() => buildAnswerGradingBasis({ referenceAnswer: '', summary: '', analogyText: '', mapping: [], limitations: [] }), /缺少參考答案/);
+});
+
+test('review stats retain all self-ratings but exclude archived cards from active interval metrics', () => {
+  const data = {
+    analogies:[
+      { id:'active', status:'verified', reviewCount:3, reviewIntervalDays:120, reviewStats:{ count:3, ratingCounts:{ total:3, remembered:1, fuzzy:1, forgotten:1 } } },
+      { id:'archived', status:'archived', reviewCount:1, reviewIntervalDays:120, reviewStats:{ count:1, ratingCounts:{ total:1, remembered:1, fuzzy:0, forgotten:0 } } },
+      { id:'unreviewed', status:'verified', reviewCount:0, reviewIntervalDays:1, reviewStats:{ count:0, ratingCounts:{ total:0, remembered:0, fuzzy:0, forgotten:0 } } },
+    ],
+  };
+  const stats = getAnalogyReviewStats(data);
+  assert.equal(stats.reviewCount, 4);
+  assert.equal(stats.rememberedCount, 2);
+  assert.equal(stats.fuzzyCount, 1);
+  assert.equal(stats.forgottenCount, 1);
+  assert.equal(stats.accuracy, 50);
+  assert.equal(stats.averageIntervalDays, 120);
+  assert.equal(stats.graduatedCards, 1);
+  assert.equal(stats.reviewedCards, 1);
+});
+
+test('review rating counts extend legacy totals without discarding remembered-rate history', () => {
+  const repo = new MockRepository(new MemoryStorage(), () => now);
+  const card = repo.load().analogies.find((item) => item.id === 'analogy-queue');
+  repo.transact((state) => {
+    const saved = state.analogies.find((item) => item.id === card.id);
+    saved.reviewStats = { count:4, rememberedCount:3, ratingCounts:null };
+    saved.reviewCount = 4;
+  });
+  completeAnalogyReview(card.id, { rating:'fuzzy' }, now, repo);
+  const saved = repo.load().analogies.find((item) => item.id === card.id);
+  assert.deepEqual(saved.reviewStats.ratingCounts, { total:5, remembered:3, fuzzy:1, forgotten:0 });
+  const stats = getAnalogyReviewStats({ analogies:[saved] });
+  assert.equal(stats.reviewCount, 5);
+  assert.equal(stats.rememberedCount, 3);
+  assert.equal(stats.accuracy, 60);
 });
 
 test('local updatedAt is compared to the remote committed timestamp before replacing device data', () => {

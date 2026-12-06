@@ -5,8 +5,8 @@ import { getAchievementCatalog, getUnlockedAchievements } from './domain/achieve
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
-import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy, saveAnalogyDrafts } from './services/analogyService.js';
-import { extractStudyConcepts, generateAiAnalogy, generateAnalogyDraftsFromConcepts, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
+import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
+import { extractStudyConcepts, generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
 import { deleteUserCloudData, isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
@@ -692,9 +692,9 @@ async function handleClick(event) {
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
-    if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading'].includes(modal?.type)) return;
+    if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading', 'lecture-batch'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
-    if (modal?.type === 'lecture-loading') studyFileController?.abort();
+    if (modal?.type === 'lecture-loading' || modal?.type === 'lecture-batch' && modal.running) studyFileController?.abort();
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
     modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
     render(); return;
@@ -756,6 +756,18 @@ async function handleClick(event) {
   if (action === 'choose-study-file') { app.querySelector('[data-study-file]')?.click(); return; }
   if (action === 'cancel-lecture') { studyFileController?.abort(); modal = null; render(); return; }
   if (action === 'generate-lecture-drafts') { await handleGenerateLectureDrafts(); return; }
+  if (action === 'apply-study-context') {
+    const context = modal?.applyAllContext?.trim() || '';
+    if (!context) { toast(t('lecture-error-apply-context',{},uiPreferences.language), 'error'); return; }
+    modal.concepts = (modal.concepts || []).map((item) => ({ ...item, familiarContext:context }));
+    render(); return;
+  }
+  if (action === 'cancel-lecture-batch') {
+    if (modal?.type === 'lecture-batch' && modal.running) { modal.cancelRequested = true; studyFileController?.abort(); render(); }
+    return;
+  }
+  if (action === 'retry-lecture-concept') { await retryLectureConcept(actionButton.dataset.key); return; }
+  if (action === 'view-lecture-drafts') { modal = null; filters.analogyStatus = 'draft'; render(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
@@ -895,7 +907,7 @@ async function handleStudyFile(file) {
     toast(t('lecture-error-file',{},uiPreferences.language), 'error');
     return;
   }
-  if (mimeType === 'application/pdf' && file.size > 20 * 1024 * 1024) {
+  if (mimeType === 'application/pdf' && file.size > 14 * 1024 * 1024) {
     toast(t('lecture-error-pdf-size',{},uiPreferences.language), 'error');
     return;
   }
@@ -932,44 +944,94 @@ async function handleStudyFile(file) {
 
 async function handleGenerateLectureDrafts() {
   if (modal?.type !== 'lecture-concepts') return;
-  const requestModal = modal;
-  const root = app.querySelector('#modal-root');
-  const editedConcepts = (requestModal.concepts || []).map((item, index) => ({
-    ...item,
-    selected:root?.querySelector(`[data-study-selected="${index}"]`)?.checked === true,
-    concept:root?.querySelector(`[data-study-concept="${index}"]`)?.value?.trim() || '',
-    sourceContext:root?.querySelector(`[data-study-context="${index}"]`)?.value?.trim() || '',
-  }));
-  const concepts = editedConcepts.filter((item) => item.selected);
-  const sharedContext = root?.querySelector('[name="sharedStudyContext"]')?.value?.trim() || '';
+  const concepts = (modal.concepts || []).map((item,index)=>({ ...item, key:String(index) })).filter((item) => item.selected);
   if (!concepts.length) { toast(t('lecture-error-empty-selection',{},uiPreferences.language), 'error'); return; }
-  if (concepts.some((item) => !item.concept || !(sharedContext || item.sourceContext))) {
+  if (concepts.some((item) => !item.concept?.trim() || !item.familiarContext?.trim() || !item.summary?.trim())) {
     toast(t('lecture-error-context',{},uiPreferences.language), 'error'); return;
   }
-  const prepared = concepts.map((item) => ({ ...item, sourceContext:sharedContext || item.sourceContext }));
+  modal = { type:'lecture-batch', fileName:modal.fileName, concepts, selectedCount:concepts.length, saved:[], failures:[], running:false };
+  await runLectureBatch(modal, concepts);
+}
+
+async function retryLectureConcept(key) {
+  if (modal?.type !== 'lecture-batch' || modal.running) return;
+  const failed = modal.failures.find((item) => item.key === String(key));
+  if (failed) await runLectureBatch(modal, [failed]);
+}
+
+function upsertLectureFailure(batch, item, message) {
+  batch.failures = (batch.failures || []).filter((failure) => failure.key !== item.key);
+  batch.failures.push({ ...item, message });
+}
+
+async function runLectureBatch(batch, jobs) {
+  const activeJobs = jobs.filter((item) => !batch.saved.some((saved) => saved.key === item.key));
+  if (!activeJobs.length) return;
   const requestId = ++studyRequestId;
   const controller = new AbortController();
   studyFileController = controller;
-  let timedOut = false;
-  modal = { type:'lecture-loading', stage:'drafts', fileName:requestModal.fileName, requestId };
+  batch.running = true;
+  batch.cancelRequested = false;
+  batch.requestId = requestId;
+  batch.progress = { completed:batch.saved.length + batch.failures.length, total:batch.selectedCount || activeJobs.length };
+  modal = batch;
   render();
-  const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
+  let cursor = 0;
+  const attempted = new Set();
+  async function worker() {
+    while (cursor < activeJobs.length && !controller.signal.aborted) {
+      const item = activeJobs[cursor++];
+      attempted.add(item.key);
+      batch.failures = (batch.failures || []).filter((failure) => failure.key !== item.key);
+      batch.progress.completed = batch.saved.length + batch.failures.length;
+      render();
+      const jobController = new AbortController();
+      let timedOut = false;
+      const abortJob = () => jobController.abort();
+      controller.signal.addEventListener('abort', abortJob, { once:true });
+      const timeoutId = window.setTimeout(() => { timedOut = true; jobController.abort(); }, 120000);
+      try {
+        const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
+        const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, { signal:jobController.signal });
+        if (controller.signal.aborted) {
+          if (modal === batch && batch.requestId === requestId) upsertLectureFailure(batch, item, '生成已取消，可單獨重試。');
+          continue;
+        }
+        if (modal !== batch || batch.requestId !== requestId) continue;
+        const id = saveAnalogy(draft);
+        batch.saved = [...batch.saved.filter((saved) => saved.key !== item.key), { key:item.key, concept:item.concept, id }];
+      } catch (error) {
+        if (modal !== batch || batch.requestId !== requestId) continue;
+        const message = timedOut
+          ? t('lecture-card-timeout',{},uiPreferences.language)
+          : controller.signal.aborted || error?.name === 'AbortError'
+            ? t('lecture-card-cancelled',{},uiPreferences.language)
+            : error?.message || t('lecture-card-error',{},uiPreferences.language);
+        upsertLectureFailure(batch, item, message);
+      } finally {
+        window.clearTimeout(timeoutId);
+        controller.signal.removeEventListener('abort', abortJob);
+        if (modal === batch && batch.requestId === requestId) {
+          batch.progress.completed = batch.saved.length + batch.failures.length;
+          render();
+        }
+      }
+    }
+  }
   try {
-    const drafts = await generateAnalogyDraftsFromConcepts(prepared, { signal:controller.signal });
-    if (controller.signal.aborted || modal?.requestId !== requestId) return;
-    const ids = saveAnalogyDrafts(drafts);
-    modal = null;
-    filters.analogyStatus = 'draft';
-    render();
-    toast(t('lecture-success',{n:ids.length},uiPreferences.language));
-  } catch (error) {
-    if (modal?.requestId !== requestId) return;
-    modal = { ...requestModal, concepts:editedConcepts, sharedContext, error:timedOut ? t('lecture-timeout-generate',{},uiPreferences.language) : error?.name === 'AbortError' ? t('lecture-cancel-generate',{},uiPreferences.language) : error.message || '批次生成失敗，請稍後再試。' };
-    render();
-    toast(modal.error, 'error');
+    await Promise.all(Array.from({ length:Math.min(2,activeJobs.length) }, () => worker()));
+    if (controller.signal.aborted) {
+      activeJobs.filter((item) => !attempted.has(item.key)).forEach((item) => upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language)));
+    }
   } finally {
-    window.clearTimeout(timeoutId);
     if (studyFileController === controller) studyFileController = null;
+    if (modal === batch && batch.requestId === requestId) {
+      batch.running = false;
+      batch.cancelRequested = false;
+      render();
+      if (!batch.failures.length) toast(t('lecture-success',{n:batch.saved.length},uiPreferences.language));
+      else toast(t('lecture-batch-partial',{success:batch.saved.length,failed:batch.failures.length},uiPreferences.language), 'error');
+    }
   }
 }
 
@@ -1187,6 +1249,13 @@ async function handleSubmit(event) {
 
 function handleInput(event) {
   const target = event.target;
+  if (modal?.type === 'lecture-concepts') {
+    if (target.matches('[data-study-apply-all]')) modal.applyAllContext = target.value;
+    else if (target.matches('[data-study-concept]')) modal.concepts[Number(target.dataset.studyConcept)].concept = target.value;
+    else if (target.matches('[data-study-summary]')) modal.concepts[Number(target.dataset.studySummary)].summary = target.value;
+    else if (target.matches('[data-study-context]')) modal.concepts[Number(target.dataset.studyContext)].familiarContext = target.value;
+    if (target.matches('[data-study-apply-all], [data-study-concept], [data-study-summary], [data-study-context]')) return;
+  }
   if (target.matches('[data-filter="searchQuery"]')) {
     filters.searchQuery = target.value;
     window.clearTimeout(searchDebounceTimer);
@@ -1267,6 +1336,11 @@ function syncActivityVerificationFields(form) {
 
 async function handleChange(event) {
   const target=event.target;
+  if (modal?.type === 'lecture-concepts' && target.matches('[data-study-selected]')) {
+    const item = modal.concepts[Number(target.dataset.studySelected)];
+    if (item) item.selected = target.checked;
+    return;
+  }
   if (target.matches('[data-study-file]')) {
     const file = target.files?.[0];
     target.value = '';
@@ -1357,7 +1431,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading'||modal?.type==='lecture-batch'&&modal.running)studyFileController?.abort();mobileNavOpen=false;modal=null;render();});
 document.addEventListener('click',(event)=>{
   if(!event.target.closest('.global-search')){
     const results=app.querySelector('#global-search-results'); if(results) results.hidden=true;
