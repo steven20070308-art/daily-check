@@ -40,6 +40,32 @@ test('skill prerequisites reject circular dependencies', () => {
   assert.throws(() => saveSkill({ id: javascript.id, name: javascript.name, attributeId: javascript.attributeId, prerequisiteSkillId: react.id, unlockRequiredLevel: 2, decayDays: 14 }, repo), /循環依賴/);
 });
 
+test('adding a prerequisite to a zero-XP skill clears its former base-skill unlock', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);
+  const initial = repo.load();
+  const javascript = initial.skills.find((skill) => skill.id === 'skill-js');
+  saveSkill({ name: 'React', attributeId: javascript.attributeId, decayDays: 14 }, repo);
+  let react = repo.load().skills.find((skill) => skill.name === 'React');
+  assert.equal(react.unlockedAt, undefined);
+
+  // Simulate an older release that stored an unlock timestamp on every skill.
+  repo.transact((draft) => { draft.skills.find((skill) => skill.id === react.id).unlockedAt = '2026-12-01T00:00:00.000Z'; });
+  saveSkill({ id: react.id, name: react.name, attributeId: react.attributeId, prerequisiteSkillId: javascript.id, unlockRequiredLevel: 8, decayDays: 14 }, repo);
+
+  let state = repo.load();
+  react = state.skills.find((skill) => skill.id === react.id);
+  assert.equal(react.unlockedAt, undefined);
+  assert.equal(isSkillUnlocked(react, state), false);
+  assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), false);
+
+  repo.transact((draft) => { draft.skills.find((skill) => skill.id === javascript.id).totalXp = 2800; });
+  state = repo.load();
+  react = state.skills.find((skill) => skill.id === react.id);
+  assert.ok(react.unlockedAt);
+  assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), true);
+});
+
 test('skill unlocks stay permanent after level rules change or earned XP is undone', () => {
   const values = new Map();
   const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);

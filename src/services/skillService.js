@@ -64,6 +64,10 @@ export function saveSkill(values, dataRepository = repository) {
         throw new Error('這個技能已有練習 XP，不能提高到尚未達成的解鎖等級。');
       }
     }
+    const unlockConditionsChanged = Boolean(existing && (
+      (existing.prerequisiteSkillId || '') !== prerequisiteSkillId
+      || (prerequisiteSkillId && (Number(existing.unlockRequiredLevel) || 2) !== unlockRequiredLevel)
+    ));
     const payload = {
       attributeId: values.attributeId,
       name: values.name.trim(),
@@ -73,8 +77,10 @@ export function saveSkill(values, dataRepository = repository) {
       unlockRequiredLevel,
       updatedAt: new Date().toISOString(),
     };
-    if (existing) Object.assign(existing, payload);
-    else state.skills.push({ ...payload, id: id('skill'), totalXp: 0, lastActiveAt: '', activityScore: 100, activityStatus: 'active', archived: false, createdAt: new Date().toISOString() });
+    if (existing) {
+      Object.assign(existing, payload);
+      if (unlockConditionsChanged && Number(existing.totalXp || 0) <= 0) delete existing.unlockedAt;
+    } else state.skills.push({ ...payload, id: id('skill'), totalXp: 0, lastActiveAt: '', activityScore: 100, activityStatus: 'active', archived: false, createdAt: new Date().toISOString() });
   }).state;
 }
 

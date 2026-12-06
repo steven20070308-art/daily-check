@@ -36,9 +36,13 @@ export function persistSkillUnlocks(data, previousData, now = new Date()) {
   const previousSkills = new Map((previousData?.skills || []).map((skill) => [skill.id, skill]));
   const unlockedAt = now.toISOString();
   for (const skill of data.skills || []) {
+    if (!skill.prerequisiteSkillId) continue;
     if (skill.unlockedAt) continue;
     const previousSkill = previousSkills.get(skill.id);
-    if (previousSkill && isSkillUnlocked(previousSkill, previousData)) skill.unlockedAt = previousSkill.unlockedAt || unlockedAt;
+    const conditionsUnchanged = previousSkill
+      && previousSkill.prerequisiteSkillId === skill.prerequisiteSkillId
+      && (Number(previousSkill.unlockRequiredLevel) || 2) === (Number(skill.unlockRequiredLevel) || 2);
+    if (conditionsUnchanged && isSkillUnlocked(previousSkill, previousData)) skill.unlockedAt = previousSkill.unlockedAt || unlockedAt;
     else if (isSkillUnlocked(skill, data)) skill.unlockedAt = unlockedAt;
   }
   return data;
