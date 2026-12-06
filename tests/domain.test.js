@@ -5,8 +5,39 @@ import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src
 import { getRecommendations } from '../src/services/questService.js';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { buildStats } from '../src/services/statsService.js';
+import { getAvailableSkills, isSkillUnlocked } from '../src/domain/skillUnlocks.js';
+import { saveSkill } from '../src/services/skillService.js';
 
 const now = new Date('2026-12-04T05:00:00.000Z');
+
+test('advanced skills stay locked until the prerequisite reaches its required level', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);
+  const initial = repo.load();
+  const javascript = initial.skills.find((skill) => skill.id === 'skill-js');
+  saveSkill({ name: 'React', attributeId: javascript.attributeId, prerequisiteSkillId: javascript.id, unlockRequiredLevel: 5, decayDays: 14 }, repo);
+
+  let state = repo.load();
+  const react = state.skills.find((skill) => skill.name === 'React');
+  assert.equal(isSkillUnlocked(react, state), false);
+  assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), false);
+
+  repo.transact((draft) => { draft.skills.find((skill) => skill.id === javascript.id).totalXp = 1000; });
+  state = repo.load();
+  assert.equal(isSkillUnlocked(state.skills.find((skill) => skill.id === react.id), state), true);
+  assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), true);
+});
+
+test('skill prerequisites reject circular dependencies', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);
+  const state = repo.load();
+  const javascript = state.skills.find((skill) => skill.id === 'skill-js');
+  saveSkill({ name: 'React', attributeId: javascript.attributeId, prerequisiteSkillId: javascript.id, unlockRequiredLevel: 5, decayDays: 14 }, repo);
+  const react = repo.load().skills.find((skill) => skill.name === 'React');
+
+  assert.throws(() => saveSkill({ id: javascript.id, name: javascript.name, attributeId: javascript.attributeId, prerequisiteSkillId: react.id, unlockRequiredLevel: 2, decayDays: 14 }, repo), /循環依賴/);
+});
 
 test('Taipei date keys and day arithmetic stay calendar based', () => {
   assert.equal(dateKey(now, 'Asia/Taipei'), '2026-12-04');

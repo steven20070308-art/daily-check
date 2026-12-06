@@ -2,6 +2,7 @@ import { repository } from '../data/mockRepository.js';
 import { getActivityStatus } from '../domain/xpEngine.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
 import { t } from '../domain/localization.js';
+import { getAvailableSkills } from '../domain/skillUnlocks.js';
 
 export function nextWeeklyDueDate(originalDueAt, today) {
   let next = originalDueAt || shiftDateKey(today, 7);
@@ -18,7 +19,7 @@ function sortDue(a, b) {
 }
 
 export function getRecommendations(data, now = new Date(), language = 'zh-TW') {
-  const activeSkills = data.skills.filter((skill) => !skill.archived);
+  const activeSkills = getAvailableSkills(data);
   const skillMap = new Map(activeSkills.map((skill) => [skill.id, { ...skill, ...getActivityStatus(skill, data.profile, now) }]));
   const candidates = data.quests
     .filter((quest) => !quest.archived && quest.status !== 'archived' && quest.status !== 'completed')
@@ -51,6 +52,7 @@ export function saveQuest(values) {
   return repository.transact((state) => {
     const now = new Date().toISOString();
     const existing = state.quests.find((quest) => quest.id === values.id);
+    if (!getAvailableSkills(state).some((skill) => skill.id === values.skillId)) throw new Error('請選擇已解鎖的技能。');
     const payload = { ...values, estimatedDurationMin: Number(values.estimatedDurationMin), baseXp: Number(values.baseXp), priority: Number(values.priority), updatedAt: now };
     if (existing) Object.assign(existing, payload);
     else state.quests.unshift({ ...payload, id: `quest-${globalThis.crypto?.randomUUID?.() || Date.now()}`, status: 'todo', createdAt: now });

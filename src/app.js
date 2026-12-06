@@ -19,6 +19,7 @@ import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/f
 import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
+import { getAvailableSkills } from './domain/skillUnlocks.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
@@ -671,7 +672,7 @@ function findItem(collection, id) {
 function openActivity({ questId = '', analogyId = '', markComplete = false } = {}) {
   const data = repository.load();
   const analogy = data.analogies.find((item) => item.id === analogyId);
-  const skillId = analogy?.skillIds?.find((id) => data.skills.some((skill) => skill.id === id && !skill.archived)) || '';
+  const skillId = analogy?.skillIds?.find((id) => getAvailableSkills(data).some((skill) => skill.id === id)) || '';
   modal = { type: 'activity', questId, analogyId, skillId, markComplete };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
@@ -738,7 +739,7 @@ async function handleClick(event) {
   if (action === 'onboarding-create-task') { modal = { type: 'quest', item: null }; render(); return; }
   if (action === 'onboarding-create-analogy') { modal = { type: 'ai' }; render(); return; }
   if (action === 'onboarding-first-practice') {
-    const firstQuest = data.quests.find((quest) => quest.status !== 'archived' && data.skills.some((skill) => skill.id === quest.skillId && !skill.archived));
+    const firstQuest = data.quests.find((quest) => quest.status !== 'archived' && getAvailableSkills(data).some((skill) => skill.id === quest.skillId));
     if (firstQuest) openActivity({ questId: firstQuest.id });
     else toast('請先建立一項任務。', 'error');
     return;
@@ -1312,23 +1313,26 @@ async function handleSubmit(event) {
       const before = repository.load();
       const previousLevel = buildStats(before).playerLevel;
       const previousSkillLevels = new Map(before.skills.map((skill) => [skill.id, getSkillLevel(skill, before.profile.xpRules.levelStepXp)]));
+      const previousAvailableSkillIds = new Set(getAvailableSkills(before).map((skill) => skill.id));
       const log = createActivity({ ...values, markComplete:form.elements.markComplete?.checked === true });
       const after = repository.load();
       const nextLevel = buildStats(after).playerLevel;
       const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));
+      const newlyUnlockedSkills = getAvailableSkills(after).filter((skill) => !previousAvailableSkillIds.has(skill.id));
       modal = null; render();
       const skillMessage = skillUpgrades.length
         ? ` · 技能升級：${skillUpgrades.map((skill) => `${skill.name} Lv. ${getSkillLevel(skill, after.profile.xpRules.levelStepXp)}`).join('、')}`
         : '';
       const specialtyMessage = achievementToast(before,after);
+      const newBranchMessage = newlyUnlockedSkills.length ? ` · ${t('skill-new-branch',{skills:newlyUnlockedSkills.map((skill) => skill.name).join('、')},uiPreferences.language)}` : '';
       if (nextLevel > previousLevel) {
         const newlyUnlocked = getUnlockedAchievements(nextLevel).filter((achievement) => achievement.level > previousLevel);
         const unlockMessage = newlyUnlocked.length
           ? ` · ${translateText('解鎖新封號', uiPreferences.language)}：${newlyUnlocked.map((achievement) => `${translateText(achievement.title, uiPreferences.language)} (Lv. ${achievement.level})`).join('、')}`
           : '';
-        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}${specialtyMessage}${skillMessage}`);
+        toast(`${translateText('玩家升級', uiPreferences.language)} Lv. ${nextLevel} · +${log.xpGained} XP${unlockMessage}${specialtyMessage}${skillMessage}${newBranchMessage}`);
       }
-      else toast(`練習已記錄，獲得 ${log.xpGained} XP。${specialtyMessage}${skillMessage}`);
+      else toast(`練習已記錄，獲得 ${log.xpGained} XP。${specialtyMessage}${skillMessage}${newBranchMessage}`);
       return;
     }
     if (formType === 'equip-title') {
@@ -1431,7 +1435,7 @@ function syncActivityVerificationFields(form) {
   if (skillWrap) skillWrap.hidden = !needsSkill;
   if (skillSelect) {
     const analogy = data.analogies.find((item) => item.id === analogyId);
-    const skills = data.skills.filter((skill) => !skill.archived && (!analogy || analogy.skillIds?.includes(skill.id)));
+    const skills = getAvailableSkills(data).filter((skill) => !analogy || analogy.skillIds?.includes(skill.id));
     const previous = skillSelect.value;
     skillSelect.replaceChildren(new Option('請選擇關聯技能', ''));
     skills.forEach((skill) => skillSelect.add(new Option(skill.name, skill.id)));

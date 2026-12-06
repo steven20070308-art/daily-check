@@ -2,6 +2,7 @@ import { repository } from '../data/mockRepository.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
 import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
 import { nextWeeklyDueDate } from './questService.js';
+import { getAvailableSkills } from '../domain/skillUnlocks.js';
 
 const SKILL_UNDO_FIELDS = ['totalXp', 'lastActiveAt', 'activityScore', 'activityStatus'];
 const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'reviewIntervalDays', 'nextReviewAt', 'lastReviewedAt', 'lastRecallRating', 'lastRecallAnswer', 'reviewCount', 'reviewStats'];
@@ -64,9 +65,10 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
     if (values.analogyId && !analogy) throw new Error('找不到選取的類比卡。');
     if (analogy?.status === 'archived') throw new Error('封存的類比卡無法用於新的練習紀錄。');
     if (verificationType && analogy?.status === 'draft') throw new Error('請先確認並整理類比草稿，再記錄驗證。');
-    const skillId = quest?.skillId || values.skillId || analogy?.skillIds?.find((id) => state.skills.some((skill) => skill.id === id && !skill.archived));
+    const availableSkills = getAvailableSkills(state);
+    const skillId = quest?.skillId || values.skillId || analogy?.skillIds?.find((id) => availableSkills.some((skill) => skill.id === id));
     const skill = state.skills.find((item) => item.id === skillId);
-    if (!skill || skill.archived) throw new Error('請先將類比卡連結至一項可用技能，或選擇一項關聯任務。');
+    if (!skill || !getAvailableSkills(state).some((item) => item.id === skill.id)) throw new Error('請先選擇已解鎖技能，或將類比卡連結至可用技能。');
     if (!quest && analogy && !analogy.skillIds?.includes(skill.id)) throw new Error('直接驗證時，請選擇這張類比卡已關聯的技能。');
     const localDate = dateKey(now, state.profile.timezone);
     const skillBefore = snapshotFields(skill, SKILL_UNDO_FIELDS);

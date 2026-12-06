@@ -1,5 +1,6 @@
 import { dayDifference } from './date.js';
 import { getDailyStreak, getLevel } from './xpEngine.js';
+import { getAvailableSkills } from './skillUnlocks.js';
 
 const levelTitles = [
   [1, '見習冒險者'], [5, '初階探索者'], [10, '技能追尋者'], [15, '成長旅行家'],
@@ -68,7 +69,7 @@ const stateBasedAchievementIds = new Set([
 function currentMeasures(data, now) {
   const profile = data.profile || {};
   const logs = [...(data.activityLogs || [])].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-  const skills = data.skills || [];
+  const skills = getAvailableSkills(data);
   const analogies = data.analogies || [];
   const establishedAnalogies = analogies.filter((item) => ['organized', 'verified'].includes(item.status));
   const practicedSkills = skills.filter((skill) => !skill.archived && Number(skill.totalXp || 0) >= 50);
@@ -83,7 +84,7 @@ function currentMeasures(data, now) {
   const distinctVerified = verifiedIds.size;
   const completedTasks = quests.reduce((sum, quest) => sum + Math.max(Number(quest.completionCount) || 0, quest.status === 'completed' && !quest.completionCount ? 1 : 0), 0);
   const skillCount = practicedSkills.length;
-  const totalXp = skills.reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), 0);
+  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), 0);
   const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
   const byDay = new Map();
   for (const log of logs.filter((item) => item.taskCompleted && item.skillId)) {
@@ -118,7 +119,7 @@ function currentMeasures(data, now) {
     tasksCompleted: completedTasks,
     skillCount,
     skillCreatedCount: skills.length,
-    maxSkillLevel: Math.max(0, ...skills.map((skill) => getLevel(skill.totalXp, levelStep))),
+    maxSkillLevel: Math.max(0, ...(data.skills || []).map((skill) => getLevel(skill.totalXp, levelStep))),
     nightLogs,
     dawnLogs,
     totalXp,

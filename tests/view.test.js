@@ -137,6 +137,23 @@ test('skill creation can preselect its parent attribute and archive actions expo
   assert.match(html, /data-action="toggle-skill" data-id="skill-js" data-archived="false"/);
 });
 
+test('skill tree shows locked advanced skills as buds and only offers them after unlock', () => {
+  const progression = structuredClone(data);
+  progression.skills.push({
+    id: 'skill-react', attributeId: 'attr-programming', name: 'React', description: '', totalXp: 0,
+    prerequisiteSkillId: 'skill-js', unlockRequiredLevel: 5, decayDays: 14, archived: false,
+    lastActiveAt: '', activityScore: 100, activityStatus: 'active',
+  });
+
+  const lockedTree = renderApp({ page: 'skills', data: progression, now });
+  assert.match(lockedTree, /class="skill-tree-leaf is-locked"/);
+  assert.match(lockedTree, /需要 JavaScript Lv\. 5/);
+  assert.doesNotMatch(renderModal({ type: 'quest', item: null }, progression), /value="skill-react"/);
+
+  progression.skills.find((skill) => skill.id === 'skill-js').totalXp = 1000;
+  assert.match(renderModal({ type: 'quest', item: null }, progression), /value="skill-react"/);
+});
+
 test('activity form follows required-field rules and supports a custom verification method', () => {
   const html = renderModal({ type: 'activity', questId: 'quest-login-model' }, data);
   assert.match(html, /name="durationMin"[^>]*required[^>]*max="600"/);

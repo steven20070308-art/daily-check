@@ -1,12 +1,13 @@
 import { dateKey, shiftDateKey } from '../domain/date.js';
 import { getActivityStatus, getDailyStreak, getLevel, levelThreshold } from '../domain/xpEngine.js';
+import { getAvailableSkills } from '../domain/skillUnlocks.js';
 
 export function buildStats(data, now = new Date()) {
   const { timezone } = data.profile;
   const today = dateKey(now, timezone);
   const weekStart = shiftDateKey(today, -6);
   const thisWeekLogs = data.activityLogs.filter((log) => log.localDate >= weekStart && log.localDate <= today);
-  const activeSkills = data.skills.filter((skill) => !skill.archived);
+  const activeSkills = getAvailableSkills(data);
   const scoredSkills = activeSkills.map((skill) => ({ ...skill, ...getActivityStatus(skill, data.profile, now), level: getLevel(skill.totalXp, data.profile.xpRules.levelStepXp) }));
   const totalXp = data.skills.reduce((sum, skill) => sum + Number(skill.totalXp || 0), 0);
   const levelStepXp = data.profile.xpRules.levelStepXp;
@@ -109,7 +110,7 @@ export function buildWeeklyReview(data, now = new Date()) {
     return verifiedDate >= from && verifiedDate <= to;
   }).length;
   const practicedSkillIds = new Set(logs.map((log) => log.skillId).filter(Boolean));
-  const inactiveSkills = data.skills.filter((skill) => !skill.archived && !practicedSkillIds.has(skill.id)).slice(0, 5);
+  const inactiveSkills = getAvailableSkills(data).filter((skill) => !practicedSkillIds.has(skill.id)).slice(0, 5);
   return {
     from,
     to,

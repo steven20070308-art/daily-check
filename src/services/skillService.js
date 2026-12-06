@@ -1,4 +1,5 @@
 import { repository } from '../data/mockRepository.js';
+import { getLevel } from '../domain/xpEngine.js';
 
 function id(prefix) {
   return `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
@@ -34,16 +35,42 @@ export function moveAttribute(attributeId, direction) {
   }).state;
 }
 
-export function saveSkill(values) {
-  return repository.transact((state) => {
+export function saveSkill(values, dataRepository = repository) {
+  return dataRepository.transact((state) => {
     if (!values.name?.trim()) throw new Error('請輸入技能名稱。');
     if (!state.attributes.some((item) => item.id === values.attributeId && !item.archived)) throw new Error('請選擇有效的領域。');
     const existing = state.skills.find((item) => item.id === values.id);
+    const prerequisiteSkillId = String(values.prerequisiteSkillId || '').trim();
+    let unlockRequiredLevel = 0;
+    if (prerequisiteSkillId) {
+      const prerequisite = state.skills.find((item) => item.id === prerequisiteSkillId);
+      if (!prerequisite || (prerequisite.archived && prerequisiteSkillId !== existing?.prerequisiteSkillId)) throw new Error('請選擇有效的前置技能。');
+      const visited = new Set();
+      let cursor = prerequisite;
+      while (cursor) {
+        if (cursor.id === existing?.id) throw new Error('前置技能不能形成循環依賴。');
+        if (visited.has(cursor.id)) throw new Error('技能已有循環前置條件，請先修正後再編輯。');
+        visited.add(cursor.id);
+        cursor = state.skills.find((item) => item.id === cursor.prerequisiteSkillId);
+      }
+      unlockRequiredLevel = Number(values.unlockRequiredLevel);
+      if (!Number.isInteger(unlockRequiredLevel) || unlockRequiredLevel < 2 || unlockRequiredLevel > 100) throw new Error('解鎖等級請填寫 2 到 100 的整數。');
+      if (existing && Number(existing.totalXp || 0) > 0 && prerequisiteSkillId !== existing.prerequisiteSkillId) {
+        throw new Error('已有練習 XP 的技能不能新增或更換前置技能；可以移除前置條件，避免隱藏既有進度。');
+      }
+      if (existing && Number(existing.totalXp || 0) > 0 && prerequisiteSkillId === existing.prerequisiteSkillId
+        && unlockRequiredLevel > (Number(existing.unlockRequiredLevel) || 2)
+        && getLevel(prerequisite.totalXp, state.profile.xpRules.levelStepXp) < unlockRequiredLevel) {
+        throw new Error('這個技能已有練習 XP，不能提高到尚未達成的解鎖等級。');
+      }
+    }
     const payload = {
       attributeId: values.attributeId,
       name: values.name.trim(),
       description: String(values.description || '').trim(),
       decayDays: Math.max(1, Number(values.decayDays) || state.profile.decayDefaults.decayDays),
+      prerequisiteSkillId,
+      unlockRequiredLevel,
       updatedAt: new Date().toISOString(),
     };
     if (existing) Object.assign(existing, payload);
