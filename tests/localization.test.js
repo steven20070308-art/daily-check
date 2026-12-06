@@ -18,6 +18,14 @@ test('daily XP soft-cap labels are translated in every supported language', () =
   }
 });
 
+test('lecture batch end and cleanup notices are translated in every supported language', () => {
+  for (const [language] of LANGUAGE_OPTIONS) {
+    assert.doesNotMatch(t('lecture-batch-end',{},language), /undefined/);
+    assert.doesNotMatch(t('lecture-batch-ended',{saved:2},language), /undefined/);
+    assert.match(t('lecture-batch-ended',{saved:2},language), /2/);
+  }
+});
+
 test('appearance preferences normalize, persist, and recover from invalid stored values', () => {
   const values = new Map();
   const storage = {

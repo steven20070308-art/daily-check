@@ -1,4 +1,4 @@
-import { repository, DEMO_SESSION_KEY } from './data/mockRepository.js';
+import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY } from './data/mockRepository.js';
 import { dateKey } from './domain/date.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
@@ -69,6 +69,7 @@ function syncMetaKey(uid) { return `${SYNC_META_PREFIX}${encodeURIComponent(uid)
 function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComponent(uid)}.${side}`; }
 
 function clearLocalAccountData(uid) {
+  discardLectureBatch(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   repository.clear();
   for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), reminderDismissalKeyFor(uid)]) {
     try { localStorage.removeItem(key); } catch { /* Local storage can be unavailable. */ }
@@ -592,9 +593,8 @@ async function startGoogleLogin() {
 
 async function logOut() {
   studyFileController?.abort();
-  lectureBatchController?.abort();
+  discardLectureBatch(repository.storageKey);
   lectureBatchController = null;
-  lectureBatch = null;
   modal = null;
   location.hash = '#/today';
   if (firebaseUser) {
@@ -780,6 +780,7 @@ async function handleClick(event) {
     if (modal?.type === 'lecture-batch' && modal.running) { modal.cancelRequested = true; lectureBatchController?.abort(); render(); }
     return;
   }
+  if (action === 'end-lecture-batch') { endLectureBatch(); return; }
   if (action === 'retry-lecture-concept') { await retryLectureConcept(actionButton.dataset.key); return; }
   if (action === 'open-lecture-batch' && lectureBatch) { modal = lectureBatch; render(); return; }
   if (action === 'resume-lecture-batch' && lectureBatch && !lectureBatch.running) {
@@ -995,7 +996,28 @@ function refreshLectureBatchState(batch) {
     completed:batch.concepts.filter((item) => item.status === 'saved' || item.status === 'failed').length,
     total:batch.selectedCount,
   };
-  writeLectureBatch(localStorage, batch);
+  if (!batch.discarded) writeLectureBatch(localStorage, batch);
+}
+
+function discardLectureBatch(storageKey) {
+  const batch = lectureBatch?.storageKey === storageKey ? lectureBatch : null;
+  if (batch) {
+    batch.discarded = true;
+    lectureBatchController?.abort();
+    if (modal === batch) modal = null;
+    lectureBatch = null;
+  }
+  clearLectureBatch(localStorage, storageKey);
+}
+
+function endLectureBatch() {
+  const batch = lectureBatch;
+  if (!batch) return;
+  const savedCount = batch.saved?.length || 0;
+  discardLectureBatch(batch.storageKey);
+  modal = null;
+  render();
+  toast(t('lecture-batch-ended',{saved:savedCount},uiPreferences.language));
 }
 
 function updateLectureBatchPresentation(batch) {
@@ -1136,8 +1158,8 @@ async function runConfirmation() {
       return;
     }
   }
-  if (operation.type === 'reset-data') resetDemoData();
-  if (operation.type === 'delete-demo') { deleteDemoAccount(); writeSession(false); }
+  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); resetDemoData(); }
+  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); deleteDemoAccount(); writeSession(false); }
   if (operation.type === 'import-data') {
     try {
       importUserData(pendingImportContents, repository.load());

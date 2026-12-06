@@ -270,6 +270,8 @@ test('lecture batch modal lists one-card retries and already-saved drafts', () =
   assert.match(html, /1 drafts saved/);
   assert.match(html, /Stack/);
   assert.match(html, /Retry this card/);
+  assert.match(html, /End this batch/);
+  assert.match(html, /data-action="end-lecture-batch"/);
   assert.match(html, /Continue 2 remaining/);
   assert.match(html, /data-action="resume-lecture-batch"/);
   assert.match(html, /data-action="retry-lecture-concept"/);
