@@ -302,7 +302,7 @@ function renderSkillTreeVisualization(attributes,data,now,language='zh-TW') {
       const status=skill.lastActiveAt?getActivityStatus(skill,data.profile,now).status:'unstarted';
       counts[status]=(counts[status]||0)+1;
       return counts;
-    },{});
+    },{active:0,warning:0,decaying:0,unstarted:0});
     const branchState=stateCounts.decaying>stateCounts.active?'decaying':stateCounts.active?'active':stateCounts.warning?'warning':'unstarted';
     return `<section class="skill-tree-branch is-${branchState}"><div class="skill-tree-branch-heading"><span class="skill-tree-branch-knot" aria-hidden="true"></span><strong>${escapeHtml(attribute.name)}</strong><small>${skills.length}</small></div><div class="skill-tree-leaves">${leaves.length?leaves.join(''):`<span class="skill-tree-empty">${escapeHtml(translateText('這個領域尚無技能。',language))}</span>`}</div></section>`;
   });
