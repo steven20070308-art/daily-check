@@ -9,7 +9,7 @@ export function buildStats(data, now = new Date()) {
   const thisWeekLogs = data.activityLogs.filter((log) => log.localDate >= weekStart && log.localDate <= today);
   const activeSkills = getAvailableSkills(data);
   const scoredSkills = activeSkills.map((skill) => ({ ...skill, ...getActivityStatus(skill, data.profile, now), level: getLevel(skill.totalXp, data.profile.xpRules.levelStepXp) }));
-  const totalXp = data.skills.reduce((sum, skill) => sum + Number(skill.totalXp || 0), 0);
+  const totalXp = data.skills.reduce((sum, skill) => sum + Number(skill.totalXp || 0), Number(data.profile.bossBonusXp) || 0);
   const levelStepXp = data.profile.xpRules.levelStepXp;
   const playerLevel = getLevel(totalXp, levelStepXp);
   const currentLevelXp = levelThreshold(playerLevel, levelStepXp);

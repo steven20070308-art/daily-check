@@ -1,5 +1,6 @@
 import { repository } from '../data/mockRepository.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
+import { recordBossBattleReviewInState } from './bossBattleService.js';
 
 export const REVIEW_INTERVALS = [1, 3, 7, 14, 30, 60, 120];
 
@@ -125,6 +126,7 @@ export function completeAnalogyReview(id, { rating, answer = '', advanceOnlyWhen
       analogy.lastPracticeRating = rating;
       analogy.lastPracticeAnswer = String(answer).trim().slice(0, 4000);
     }
+    recordBossBattleReviewInState(state, id, rating, now);
     analogy.updatedAt = now.toISOString();
     return structuredClone(analogy);
   }).result;

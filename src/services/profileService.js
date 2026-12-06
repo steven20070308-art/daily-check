@@ -9,7 +9,8 @@ export function updateProfile(values) {
     if (values.reminderTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.reminderTime)) throw new Error('提醒時間格式不正確。');
     if (Object.hasOwn(values, 'equippedAchievementId')) {
       const catalog = getAchievementCatalog(state);
-      const owned = [...catalog.specialty, ...catalog.level].some((item) => item.id === values.equippedAchievementId && item.unlocked);
+      const bossTitleOwned = (state.bossBattles || []).some((boss) => boss.status === 'defeated' && values.equippedAchievementId === `boss-title:${boss.id}`);
+      const owned = bossTitleOwned || [...catalog.specialty, ...catalog.level].some((item) => item.id === values.equippedAchievementId && item.unlocked);
       if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的稱號。');
     }
     state.profile = {
@@ -96,6 +97,22 @@ export function prepareUserDataImport(contents, currentState) {
     photoURL: identity.photoURL || '',
   };
   safeData.dailyProgress ||= {};
+  safeData.bossBattles = Array.isArray(safeData.bossBattles) ? safeData.bossBattles : [];
+  if (safeData.bossBattles.some((boss) => !boss || typeof boss !== 'object' || Array.isArray(boss)
+    || typeof boss.id !== 'string' || !boss.id.trim()
+    || typeof boss.name !== 'string' || boss.name.length > 120
+    || !Array.isArray(boss.cardIds) || boss.cardIds.length > 500
+    || !Array.isArray(boss.lectures) || boss.lectures.length > 20
+    || !/^\d{4}-\d{2}-\d{2}$/.test(boss.deadline || '')
+    || !['active', 'defeated', 'retreated'].includes(boss.status)
+    || !boss.hits || typeof boss.hits !== 'object' || Array.isArray(boss.hits))) {
+    throw new Error('備份中的 Boss 戰資料不完整，未匯入任何資料。');
+  }
+  if (safeData.profile.bossBonusXp !== undefined
+    && (!Number.isFinite(Number(safeData.profile.bossBonusXp)) || Number(safeData.profile.bossBonusXp) < 0)) {
+    throw new Error('備份中的 Boss XP 數值無效，未匯入任何資料。');
+  }
+  safeData.profile.bossBonusXp = Number(safeData.profile.bossBonusXp) || 0;
   // Imported backups may intentionally contain demo seed records. Mark the
   // current cleanup migration as complete so MockRepository.load() does not
   // mistake those imported records for disposable starter content.

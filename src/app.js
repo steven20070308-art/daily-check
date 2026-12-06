@@ -1,5 +1,5 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY } from './data/mockRepository.js';
-import { dateKey } from './domain/date.js';
+import { dateKey, shiftDateKey } from './domain/date.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
@@ -20,6 +20,7 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
+import { createBossBattle, getBossState, settleBossBattles } from './services/bossBattleService.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
@@ -100,7 +101,7 @@ function storeSyncBackup(uid, side, state) {
 
 function hasUserData(state) {
   if (!state) return false;
-  if (['attributes','skills','analogies','quests','activityLogs'].some((key) => (state[key] || []).length > 0)) return true;
+  if (['attributes','skills','analogies','quests','activityLogs','bossBattles'].some((key) => (state[key] || []).length > 0)) return true;
   if (Object.keys(state.dailyProgress || {}).length) return true;
   const profile = state.profile || {};
   return Boolean(profile.updatedAt || profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
@@ -177,7 +178,7 @@ function writeSession(active) {
 
 function currentPage() {
   const page = location.hash.replace(/^#\/?/, '').split('/')[0];
-  return ['today','skills','analogies','tasks','history','achievements','settings'].includes(page) ? page : 'today';
+  return ['today','skills','analogies','tasks','bosses','history','achievements','settings'].includes(page) ? page : 'today';
 }
 
 function render() {
@@ -194,6 +195,7 @@ function render() {
     return;
   }
   if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
+  settleBossBattles(new Date());
   const data = repository.load();
   if (lectureBatch && lectureBatch.storageKey !== repository.storageKey) {
     lectureBatchController?.abort();
@@ -811,6 +813,55 @@ async function handleClick(event) {
     modal = { type:'analogy-review', item:cards[0], revealed:false, sessionProgress:{current:1,total:cards.length} };
     render(); return;
   }
+  if (action === 'new-boss') {
+    modal = { type:'boss-create', minDate:shiftDateKey(dateKey(new Date(),data.profile.timezone),1), lectures:[] };
+    render(); return;
+  }
+  if (action === 'start-boss-attack') {
+    const boss = (data.bossBattles || []).find((item) => item.id === id);
+    if (!boss) { toast('找不到這場 Boss 戰。', 'error'); return; }
+    const today = dateKey(new Date(),data.profile.timezone);
+    const state = getBossState(boss,data.analogies,today);
+    const weakIds = new Set(boss.weakCardIds || []);
+    const cards = [...state.readyCards].sort((first,second) => Number(weakIds.has(second.id))-Number(weakIds.has(first.id)));
+    if (!cards.length) { toast('今天可攻擊的卡片都已完成；明天再回來繼續。'); return; }
+    lectureReviewSession = {
+      type:'boss', bossId:boss.id, bossName:boss.name, ids:cards.map((item)=>item.id),
+      index:0, total:cards.length, completed:0, remembered:0, fuzzy:0, forgotten:0,
+      damage:0, damagedCards:[],
+    };
+    modal = { type:'analogy-review', item:cards[0], revealed:false, bossBattleName:boss.name, sessionProgress:{current:1,total:cards.length} };
+    render(); return;
+  }
+  if (action === 'retry-boss') {
+    const boss = (data.bossBattles || []).find((item) => item.id === id);
+    if (!boss) { toast('找不到這場 Boss 戰。', 'error'); return; }
+    const remaining = (boss.cardIds || []).filter((cardId) => {
+      const card = data.analogies.find((item) => item.id === cardId && item.status === 'verified');
+      return card && new Set(boss.hits?.[cardId] || []).size < 2;
+    });
+    if (!remaining.length) { toast('沒有可再戰的已驗證卡片。', 'error'); return; }
+    try {
+      const today = dateKey(new Date(),data.profile.timezone);
+      const retry = createBossBattle({
+        name:`${boss.name.slice(0,108)}（再戰）`, lectures:boss.lectures || [], cardIds:remaining,
+        deadline:shiftDateKey(today,7),
+      },data);
+      location.hash = '#/bosses';
+      modal = null;
+      render();
+      toast(`已建立「${retry.name}」，沿用 ${remaining.length} 張未擊破卡片。`);
+    } catch (error) { toast(error.message || '建立再戰 Boss 失敗。','error'); }
+    return;
+  }
+  if (action === 'equip-boss-title') {
+    const boss = (data.bossBattles || []).find((item) => item.id === id && item.status === 'defeated');
+    if (!boss) { toast('只有擊敗的 Boss 才會解鎖討伐稱號。','error'); return; }
+    updateProfile({ equippedAchievementId:`boss-title:${boss.id}` });
+    modal = null;
+    location.hash = '#/bosses';
+    render(); toast(`已佩戴「${boss.name} 討伐者」稱號。`); return;
+  }
   if (action === 'reveal-review-answer') {
     modal.answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
     if (!modal.answer) { toast('先用自己的話回答，再查看參考答案。', 'error'); return; }
@@ -1209,21 +1260,45 @@ async function handleSubmit(event) {
     if (formType === 'analogy-review') {
       const rating = event.submitter?.value;
       if (!rating) return;
+      const reviewSession = lectureReviewSession;
+      const beforeData = reviewSession?.type === 'boss' ? repository.load() : null;
+      const beforeBoss = beforeData?.bossBattles.find((boss) => boss.id === reviewSession.bossId);
+      const beforeHp = beforeBoss ? getBossState(beforeBoss,beforeData.analogies,dateKey(new Date(),beforeData.profile.timezone)).hp : 0;
       completeAnalogyReview(values.id, { rating, answer:values.answer || '', advanceOnlyWhenDue:Boolean(lectureReviewSession) });
       if (lectureReviewSession) {
         const session = lectureReviewSession;
         session[rating] += 1;
         session.completed += 1;
+        if (session.type === 'boss') {
+          const afterData = repository.load();
+          const afterBoss = afterData.bossBattles.find((boss) => boss.id === session.bossId);
+          const afterHp = afterBoss ? getBossState(afterBoss,afterData.analogies,dateKey(new Date(),afterData.profile.timezone)).hp : beforeHp;
+          const damage = Math.max(0,beforeHp-afterHp);
+          session.damage += damage;
+          if (damage) session.damagedCards.push(afterData.analogies.find((item)=>item.id===values.id)?.concept || '');
+        }
         session.index += 1;
         const remainingIds = session.ids.slice(session.index);
         const refreshed = repository.load();
         const nextCard = remainingIds.map((itemId) => refreshed.analogies.find((item) => item.id === itemId && item.status === 'verified')).find(Boolean);
         if (nextCard) {
-          modal = { type:'analogy-review', item:nextCard, revealed:false, sessionProgress:{current:session.index + 1,total:session.total} };
+          modal = { type:'analogy-review', item:nextCard, revealed:false, bossBattleName:session.type==='boss'?session.bossName:'', sessionProgress:{current:session.index + 1,total:session.total} };
           render(); return;
         }
         lectureReviewSession = null;
-        modal = { type:'lecture-review-summary', lecture:session.lecture, total:session.completed, remembered:session.remembered, fuzzy:session.fuzzy, forgotten:session.forgotten };
+        if (session.type === 'boss') {
+          const afterData = repository.load();
+          const boss = afterData.bossBattles.find((item)=>item.id===session.bossId);
+          modal = {
+            type:'boss-attack-summary', bossId:session.bossId, bossName:session.bossName, total:session.completed,
+            remembered:session.remembered, fuzzy:session.fuzzy, forgotten:session.forgotten,
+            damage:session.damage, damagedCards:[...new Set(session.damagedCards.filter(Boolean))],
+            status:boss?.status || 'active', rewardXp:boss?.rewardXp || 0,
+            weakCards:(boss?.weakCardIds||[]).map((cardId)=>afterData.analogies.find((item)=>item.id===cardId)?.concept).filter(Boolean),
+          };
+        } else {
+          modal = { type:'lecture-review-summary', lecture:session.lecture, total:session.completed, remembered:session.remembered, fuzzy:session.fuzzy, forgotten:session.forgotten };
+        }
         render(); return;
       }
       modal = null; render();
@@ -1233,6 +1308,14 @@ async function handleSubmit(event) {
     if (formType === 'weekly-review') {
       updateProfile({ weeklyReviewGoal: values.weeklyReviewGoal || '' });
       render(); toast('下週目標已保存。'); return;
+    }
+    if (formType === 'boss-create') {
+      values.lectures = formData.getAll('lectures');
+      const boss = createBossBattle(values,repository.load());
+      modal = null;
+      location.hash = '#/bosses';
+      render();
+      toast(`Boss「${boss.name}」已建立，包含 ${boss.cardIds.length} 張固定卡片。`); return;
     }
     if (formType === 'quest') {
       values.isBlocked = form.elements.isBlocked.checked;

@@ -1224,3 +1224,71 @@ html[data-theme="dark"] .skill-tree-bud{border-color:#66746a;color:#b2bcb4;backg
 html[data-theme="dark"] .skill-tree-leaf.is-locked small{color:#a5afa7}
 html[data-theme="dark"] .skill-tree-legend i.is-locked{border-color:#66746a;background:#3a443d}
 html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-empty-state{color:var(--muted)}
+
+/* Exam Boss battles */
+.boss-dashboard,.boss-battle-history,.boss-battle-list{display:grid;gap:18px;margin:24px 0}
+.boss-battle-list{grid-template-columns:1fr}
+.boss-battle-card{overflow:hidden;border:1px solid var(--line);background:var(--surface)}
+.boss-battle-card.status-defeated{border-color:#86b990;background:linear-gradient(135deg,var(--surface),rgba(218,244,221,.5))}
+.boss-battle-card.status-retreated{border-color:#d8b77b}
+.boss-card-heading{display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:18px}
+.boss-monster{width:108px;height:76px;filter:drop-shadow(0 7px 7px rgba(50,40,40,.13))}
+.boss-heading-copy{min-width:0}
+.boss-heading-copy h2{margin:8px 0 4px;overflow-wrap:anywhere}
+.boss-heading-copy small,.boss-hp-copy small{color:var(--muted)}
+.boss-hp-copy{display:grid;gap:6px;text-align:right;white-space:nowrap}
+.boss-hp-copy strong{font-size:18px;color:var(--ink)}
+.boss-health-track{height:13px;margin:16px 0 12px;overflow:hidden;border-radius:99px;background:#eadfe0;box-shadow:inset 0 1px 2px rgba(40,30,30,.12)}
+.boss-health-track>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#a83e56,#e1755c);transition:width .45s ease}
+.status-defeated .boss-health-track>span{background:linear-gradient(90deg,#54a66d,#8ac477)}
+.boss-battle-meta{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.boss-battle-meta>div{margin-left:auto}
+.boss-weak-note{padding:10px 12px;border:1px solid #e5a3a0;border-radius:12px;background:rgba(255,231,229,.68);color:#8e343b}
+.boss-card-details{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.boss-card-details>summary{cursor:pointer;font-weight:700}
+.boss-card-details h3{margin:20px 0 10px;font-size:14px}
+.boss-card-list,.boss-attack-log{display:grid;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.boss-card-row{display:grid;grid-template-columns:70px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)}
+.boss-card-row.is-weak{border-color:#db7775;box-shadow:inset 3px 0 #cf5c5d}
+.boss-card-row.is-shield{grid-template-columns:26px minmax(0,1fr) auto;border-style:dashed;color:var(--muted)}
+.boss-card-row>small{color:var(--muted);text-align:right}
+.armor-pips{display:flex;gap:6px}
+.armor-pips i{width:19px;height:12px;border:1.5px solid #b75b62;border-radius:5px;background:#d97878;transform:skew(-14deg)}
+.armor-pips i.is-broken{border-color:#c6c4c1;background:transparent;opacity:.56}
+.boss-attack-log li{display:grid;grid-template-columns:100px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
+.boss-attack-log li span,.boss-attack-log li em{color:var(--muted);font-style:normal}
+.boss-empty-cta{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:24px 0}
+.boss-empty-cta p{margin:5px 0 0;color:var(--muted)}
+.boss-create-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.boss-lecture-picker{display:grid;gap:8px;margin:18px 0;padding:14px;border:1px solid var(--line);border-radius:14px}
+.boss-lecture-picker legend{padding:0 6px;font-weight:700}
+.boss-summary-result{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--surface-soft)}
+.boss-summary-result>strong{font-size:24px;color:var(--brand-strong,var(--ink))}
+.boss-summary-result.is-victory{border-color:#8ac191;background:linear-gradient(135deg,rgba(226,248,225,.9),rgba(255,255,255,.8))}
+.boss-reward-line{font-weight:800;color:#32804a}
+html[data-theme="dark"] .boss-battle-card.status-defeated{border-color:#477b56;background:linear-gradient(135deg,var(--surface),rgba(40,82,51,.28))}
+html[data-theme="dark"] .boss-battle-card.status-retreated{border-color:#80683d}
+html[data-theme="dark"] .boss-health-track{background:#49393d}
+html[data-theme="dark"] .boss-card-row{background:#252d2a}
+html[data-theme="dark"] .boss-card-row.is-weak{border-color:#a65c5b}
+html[data-theme="dark"] .boss-card-row.is-shield{color:#aeb7b0}
+html[data-theme="dark"] .boss-weak-note{border-color:#895050;background:#432d2e;color:#f1b8b4}
+html[data-theme="dark"] .boss-summary-result.is-victory{border-color:#477b56;background:#26392b}
+html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
+@media(max-width:700px){
+  .boss-card-heading{grid-template-columns:72px minmax(0,1fr);gap:10px}
+  .boss-monster{width:72px;height:60px}
+  .boss-hp-copy{grid-column:1/-1;display:flex;justify-content:space-between;text-align:left;padding-top:8px;border-top:1px solid var(--line)}
+  .boss-battle-meta{align-items:flex-start}
+  .boss-battle-meta>div{width:100%;margin-left:0}
+  .boss-battle-meta .button{width:100%}
+  .boss-card-row{grid-template-columns:54px minmax(0,1fr);gap:8px}
+  .boss-card-row>small{grid-column:2;text-align:left}
+  .boss-card-row.is-shield{grid-template-columns:22px minmax(0,1fr)}
+  .boss-card-row.is-shield>small{grid-column:2}
+  .boss-attack-log li{grid-template-columns:76px minmax(0,1fr)}
+  .boss-attack-log li em{grid-column:2}
+  .boss-empty-cta{align-items:stretch;flex-direction:column}
+  .boss-empty-cta .button{width:100%}
+  .boss-create-fields{grid-template-columns:1fr}
+}

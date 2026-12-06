@@ -84,7 +84,7 @@ function currentMeasures(data, now) {
   const distinctVerified = verifiedIds.size;
   const completedTasks = quests.reduce((sum, quest) => sum + Math.max(Number(quest.completionCount) || 0, quest.status === 'completed' && !quest.completionCount ? 1 : 0), 0);
   const skillCount = practicedSkills.length;
-  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), 0);
+  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), Number(profile.bossBonusXp) || 0);
   const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
   const byDay = new Map();
   for (const log of logs.filter((item) => item.taskCompleted && item.skillId)) {
@@ -153,7 +153,7 @@ export function migrateAchievementUnlocks(data, now = new Date()) {
   const { earned } = currentMeasures(data, now);
   const currentlyEligible = new Set(specialtyDefinitions.filter((definition) => earned(definition)).map(([id]) => id));
   const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
-  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), 0);
+  const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), Number(profile.bossBonusXp) || 0);
   levelTitles.forEach(([threshold]) => {
     if (getLevel(totalXp, levelStep) >= threshold) currentlyEligible.add(`player-level-${threshold}`);
   });
@@ -223,6 +223,8 @@ export function getEquippedAchievement(data, now = new Date()) {
   const catalog = getAchievementCatalog(data, now);
   const unlocked = catalog.specialty.filter((item) => item.unlocked);
   const selectedId = data.profile?.equippedAchievementId;
+  const bossTitle = (data.bossBattles || []).find((boss) => boss.status === 'defeated' && `boss-title:${boss.id}` === selectedId);
+  if (bossTitle) return { id: selectedId, title: `${bossTitle.name} 討伐者`, icon: 'trophy', category: 'boss' };
   const unlockedTitles = [...unlocked, ...catalog.level.filter((item) => item.unlocked)];
   const categoryPriority = { beginner: 0, streak: 1, tasks: 2, skills: 3, analogy: 4, legendary: 5 };
   const defaultSpecialty = unlocked.filter((item) => !item.hidden && item.category !== 'beginner')

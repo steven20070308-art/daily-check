@@ -1,5 +1,5 @@
 const FIREBASE_SDK_VERSION = '13.4.0';
-const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs'];
+const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles'];
 const USER_COLLECTIONS = [...RECORD_COLLECTIONS, 'dailyProgress', 'syncTombstones'];
 const WRITE_CHUNK_SIZE = 10;
 export const FIRESTORE_WRITE_LOCK_MS = 60 * 1000;
@@ -82,7 +82,7 @@ function applyTombstones(state) {
 function emptyUserState(profile = null, meta = {}) {
   return {
     profile: plainRecord(profile, true) || {},
-    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [],
+    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [], bossBattles: [],
     dailyProgress: {}, syncTombstones: [], schemaVersion: Number(meta.appSchemaVersion) || 1,
     ...(meta.dataUpdatedAt || meta.updatedAt ? { updatedAt: meta.dataUpdatedAt || meta.updatedAt } : {}),
     ...(meta.userSeedCleanupVersion ? { userSeedCleanupVersion: meta.userSeedCleanupVersion } : {}),
@@ -231,7 +231,7 @@ export function buildFirestoreChangeSet(previousState, state, limit = CHANGE_SET
 
 function validChangeSet(changes) {
   return Array.isArray(changes) && changes.length <= CHANGE_SET_LIMIT && changes.every((item) =>
-    item && ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'syncTombstones', 'profile'].includes(item.collection)
+    item && ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'dailyProgress', 'syncTombstones', 'profile'].includes(item.collection)
       && typeof item.id === 'string' && item.id.length > 0 && !item.id.includes('/'));
 }
 
@@ -270,6 +270,8 @@ async function readChangedState(db, sdk, uid, baseState, changes, meta) {
   if (state.activityLogs) state.activityLogs.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
     - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
   if (state.analogies) state.analogies.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
+    - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
+  if (state.bossBattles) state.bossBattles.sort((first, second) => (Date.parse(second.createdAt || second.updatedAt || '') || 0)
     - (Date.parse(first.createdAt || first.updatedAt || '') || 0));
   return applyTombstones(state);
 }

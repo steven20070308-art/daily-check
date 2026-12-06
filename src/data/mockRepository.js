@@ -33,6 +33,7 @@ function createProfile(now, identity = {}) {
     weeklyGoalDays: 0,
     weeklyReviewGoal: '',
     equippedAchievementId: '',
+    bossBonusXp: 0,
     undoCount: 0,
     achievementUnlockIds: [],
     achievementRulesVersion: ACHIEVEMENT_RULES_VERSION,
@@ -52,6 +53,7 @@ function createEmptyUserData(now = new Date()) {
     analogies: [],
     quests: [],
     activityLogs: [],
+    bossBattles: [],
     dailyProgress: {},
     updatedAt: now.toISOString(),
     schemaVersion: 1,
@@ -168,6 +170,7 @@ function createSeedData(now = new Date()) {
     analogies,
     quests,
     activityLogs,
+    bossBattles: [],
     dailyProgress: {},
     schemaVersion: 1,
   };
@@ -213,6 +216,7 @@ export class MockRepository {
         const state = JSON.parse(saved);
         let changed = false;
         state.profile ||= createProfile(this.now());
+        state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
         state.syncTombstones = (state.syncTombstones || []).map((entry) => {
           const id = entry.id || `${entry.collection}__${encodeURIComponent(entry.itemId)}`;
           const updatedAt = entry.updatedAt || entry.deletedAt;
@@ -292,6 +296,7 @@ export class MockRepository {
       }
     }
     state.profile ||= createProfile(this.now());
+    state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
     state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
     if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
       const previousUnlocks = new Set(state.profile.achievementUnlockIds);

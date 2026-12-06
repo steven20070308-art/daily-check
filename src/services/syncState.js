@@ -1,5 +1,5 @@
 const ENTITY_COLLECTIONS = new Set([
-  'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'syncTombstones',
+  'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'syncTombstones',
 ]);
 
 function normalizeSyncValue(value, key = '') {
