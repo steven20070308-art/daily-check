@@ -272,6 +272,54 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .skill-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; }
 .skill-card-foot .badge { min-height: 20px; font-size: 9px; }
 .skill-card-foot small { color: #9aa4a6; font-size: 9px; }
+.skill-tree-visualization { position: relative; overflow: hidden; margin: 0 0 17px; padding: 20px; }
+.skill-tree-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+.skill-tree-heading h2 { margin: 0; color: var(--navy); font-size: 16px; }
+.skill-tree-heading p { max-width: 620px; margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.skill-tree-player-level { display: grid; grid-template-columns: 34px auto; align-items: center; column-gap: 8px; min-width: 116px; padding: 9px 12px; border: 1px solid #b8dec8; border-radius: 15px; color: #236348; background: #f0faf3; }
+.skill-tree-player-level > span { grid-row: span 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #27885b; background: #d9f0e1; }
+.skill-tree-player-level strong { font-size: 13px; }
+.skill-tree-player-level small { color: var(--muted); font-size: 9px; }
+.skill-tree-map { position: relative; padding: 2px 0 4px 10px; }
+.skill-tree-trunk { position: absolute; top: 13px; bottom: 15px; left: 7px; width: 4px; border-radius: 6px; background: linear-gradient(180deg,#56aa78 0%,#85bb74 55%,#c4a95b 100%); box-shadow: 0 0 12px rgba(84,173,116,.24); }
+.skill-tree-branches { position: relative; display: grid; gap: 12px; padding-left: 19px; }
+.skill-tree-branch { position: relative; min-width: 0; padding: 10px 12px 11px 15px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb,var(--canvas) 88%,#e7f3e9); }
+.skill-tree-branch::before { position: absolute; top: 20px; left: -16px; width: 16px; height: 2px; content: ''; background: #a8cbae; }
+.skill-tree-branch-heading { display: flex; align-items: center; gap: 8px; min-height: 21px; color: var(--navy); }
+.skill-tree-branch-heading strong { font-size: 12px; }
+.skill-tree-branch-heading small { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; color: var(--muted); background: var(--canvas); font-size: 9px; }
+.skill-tree-branch-knot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: #a5b4a8; }
+.skill-tree-branch.is-active { border-color: #a4d2b2; box-shadow: 0 0 17px rgba(77,163,103,.13); }
+.skill-tree-branch.is-active::before { background: #54aa76; box-shadow: 0 0 8px rgba(63,165,100,.55); }
+.skill-tree-branch.is-active .skill-tree-branch-knot { background: #42a76b; box-shadow: 0 0 9px rgba(61,180,104,.75); }
+.skill-tree-branch.is-warning { border-color: #e8d49b; }
+.skill-tree-branch.is-warning::before,.skill-tree-branch.is-warning .skill-tree-branch-knot { background: #d5ad4f; }
+.skill-tree-branch.is-decaying { border-color: #e1c97b; background: #fff9e8; }
+.skill-tree-branch.is-decaying::before,.skill-tree-branch.is-decaying .skill-tree-branch-knot { background: #c69e37; }
+.skill-tree-leaves { position: relative; display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0 7px; padding: 5px 0 0 13px; border-left: 1px solid #bfd1c1; }
+.skill-tree-leaves::before { position: absolute; top: 0; left: -1px; width: 12px; height: 1px; content: ''; background: #bfd1c1; }
+.skill-tree-leaf { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 6px 10px; border: 1px solid #d8e8dc; border-radius: 999px; color: var(--ink); background: #f8fcf8; font: inherit; font-size: 10px; cursor: pointer; transition: box-shadow .2s ease,transform .2s ease; }
+.skill-tree-leaf:hover { transform: translateY(-1px); }
+.skill-tree-leaf:focus-visible { outline: 3px solid #4d9e75; outline-offset: 2px; }
+.skill-tree-leaf-shape { width: 11px; height: 8px; flex: 0 0 auto; border-radius: 100% 0 100% 0; transform: rotate(-30deg); background: #9cae9f; }
+.skill-tree-leaf-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-tree-leaf small { color: var(--muted); font-size: 9px; }
+.skill-tree-leaf.is-active { border-color: #a4d2b2; background: #eff9f0; box-shadow: 0 0 12px rgba(70,170,102,.17); }
+.skill-tree-leaf.is-active .skill-tree-leaf-shape { background: #4eaa70; box-shadow: 0 0 8px rgba(59,179,98,.8); }
+.skill-tree-leaf.is-warning { border-color: #e6d18e; background: #fffbef; }
+.skill-tree-leaf.is-warning .skill-tree-leaf-shape { background: #d7b54d; }
+.skill-tree-leaf.is-decaying { border-color: #e0ca87; color: #775f29; background: #fff7dd; }
+.skill-tree-leaf.is-decaying .skill-tree-leaf-shape { background: #bf9837; }
+.skill-tree-leaf.is-unstarted { color: var(--muted); }
+.skill-tree-empty,.skill-tree-empty-state { color: var(--muted); font-size: 10px; }
+.skill-tree-legend { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 16px 0 0 28px; color: var(--muted); font-size: 9px; }
+.skill-tree-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.skill-tree-legend i { width: 8px; height: 8px; border-radius: 50%; background: #adb8ad; }
+.skill-tree-legend i.is-active { background: #4eaa70; box-shadow: 0 0 8px rgba(59,179,98,.8); }
+.skill-tree-legend i.is-warning { background: #d7b54d; }
+.skill-tree-legend i.is-decaying { background: #bf9837; }
+.skill-tree-empty-state { display: flex; align-items: center; gap: 12px; padding: 18px 8px 14px 30px; }
+.skill-tree-empty-state svg { color: #62a77a; }
 
 /* Analogy library */
 .filter-panel { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 14px; padding: 15px; }
@@ -1150,3 +1198,19 @@ html[data-theme="dark"] .onboarding-progress-line { background: #334642; }
 @media(max-width:680px){.review-comparison-grid{grid-template-columns:1fr}.lecture-chapter-review{align-items:stretch;flex-direction:column}.lecture-chapter-review .button{width:100%}}
 .filter-panel{flex-wrap:wrap}.filter-search{flex:1 1 230px}.filter-selects{display:grid;flex:1 1 100%;grid-template-columns:repeat(4,minmax(0,1fr))}.filter-selects .field{min-width:0}
 @media(max-width:760px){.filter-selects{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.skill-tree-visualization{padding:15px 12px}.skill-tree-heading{align-items:flex-start}.skill-tree-heading p{font-size:10px}.skill-tree-player-level{grid-template-columns:28px auto;min-width:95px;padding:7px 8px}.skill-tree-player-level>span{width:27px;height:27px}.skill-tree-branches{padding-left:14px}.skill-tree-branch{padding:9px 8px 10px 11px}.skill-tree-leaves{gap:6px;margin-left:3px;padding-left:9px}.skill-tree-leaf{gap:5px;max-width:100%;padding:6px 8px;font-size:9px}.skill-tree-leaf-name{max-width:130px}.skill-tree-legend{margin-left:21px;gap:9px 12px;font-size:8px}}
+html[data-theme="dark"] .skill-tree-player-level{border-color:#385d4b;color:#c4e9d0;background:#23382d}
+html[data-theme="dark"] .skill-tree-player-level>span{color:#a8dfbb;background:#314d3b}
+html[data-theme="dark"] .skill-tree-trunk{background:linear-gradient(180deg,#58a77a 0%,#8cae68 55%,#ad9148 100%);box-shadow:0 0 12px rgba(70,161,103,.28)}
+html[data-theme="dark"] .skill-tree-branch{border-color:var(--line);background:#202f2c}
+html[data-theme="dark"] .skill-tree-branch.is-active{border-color:#41694e;box-shadow:0 0 17px rgba(77,163,103,.12)}
+html[data-theme="dark"] .skill-tree-branch.is-warning{border-color:#6b5a36}
+html[data-theme="dark"] .skill-tree-branch.is-decaying{border-color:#6c5d35;background:#353122}
+html[data-theme="dark"] .skill-tree-branch-heading{color:var(--navy)}
+html[data-theme="dark"] .skill-tree-leaves{border-color:#485e50}
+html[data-theme="dark"] .skill-tree-leaves::before{background:#485e50}
+html[data-theme="dark"] .skill-tree-leaf{border-color:#3c5445;color:var(--ink);background:#24332f}
+html[data-theme="dark"] .skill-tree-leaf.is-active{border-color:#4a7557;background:#293c31;box-shadow:0 0 13px rgba(70,170,102,.18)}
+html[data-theme="dark"] .skill-tree-leaf.is-warning{border-color:#75623a;background:#383321}
+html[data-theme="dark"] .skill-tree-leaf.is-decaying{border-color:#75633b;color:#ead49a;background:#3b3524}
+html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-empty-state{color:var(--muted)}

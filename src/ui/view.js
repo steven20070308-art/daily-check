@@ -280,10 +280,36 @@ function renderAnalogySpotlight(data, language = 'zh-TW') {
 function renderSkillPage(data, now, includeArchived = false, language = 'zh-TW') {
   const attributes = [...data.attributes].sort((a,b)=>a.sortOrder-b.sortOrder).filter((item)=>includeArchived || !item.archived);
   const actions = `${button('new-attribute','新增領域',{kind:'secondary',iconName:'plus'})}${button('new-skill','新增技能',{kind:'primary',iconName:'plus'})}`;
-  return `${pageHeader('技能樹','把持續練習的能力，整理成看得見的成長。',actions)}<div class="toolbar-row"><label class="toggle-control"><input type="checkbox" data-setting="showArchivedSkills" ${includeArchived?'checked':''}/><span>顯示封存項目</span></label><span class="toolbar-note">XP 永久累積；活躍度只反映近期練習。</span></div><div class="attribute-list">${attributes.length ? attributes.map((attribute,index)=>{
+  const attributeSections = attributes.map((attribute,index)=>{
     const skills=data.skills.filter((item)=>item.attributeId===attribute.id && (includeArchived||!item.archived));
     return `<section class="attribute-card panel ${attribute.archived?'is-archived':''}"><div class="attribute-heading"><div class="attribute-mark">${icon('skills',20)}</div><div class="attribute-title"><h2>${escapeHtml(attribute.name)} ${attribute.archived?badge(translateText('已封存',language),'neutral'):''}</h2><p>${escapeHtml(attribute.description || translateText('為這個領域累積可持續的練習。',language))}</p></div><div class="attribute-actions"><button class="icon-button" aria-label="${escapeHtml(translateText('向上排序',language))}" data-action="move-attribute" data-id="${attribute.id}" data-direction="-1" ${index===0?'disabled':''}>↑</button><button class="icon-button" aria-label="${escapeHtml(translateText('向下排序',language))}" data-action="move-attribute" data-id="${attribute.id}" data-direction="1" ${index===attributes.length-1?'disabled':''}>↓</button><button class="icon-button" aria-label="${escapeHtml(translateText('編輯領域',language))}" data-action="edit-attribute" data-id="${attribute.id}">${icon('edit',17)}</button><button class="icon-button" aria-label="${escapeHtml(translateText(attribute.archived?'恢復':'封存',language))}${escapeHtml(translateText('領域',language))}" data-action="toggle-attribute" data-id="${attribute.id}" data-archived="${attribute.archived}">${icon(attribute.archived?'check':'archive',17)}</button></div></div><div class="skill-grid">${skills.length?skills.map((skill)=>renderSkillCard(skill,data,now,language)).join(''):`<div class="empty-inline">${escapeHtml(translateText('這個領域尚無技能。',language))}${button('new-skill',translateText('新增技能',language),{iconName:'plus',extra:`data-attribute-id="${attribute.id}"`})}</div>`}</div></section>`;
-  }).join(''):`<article class="panel empty-card"><h2>還沒有領域</h2><p>新增一個領域，開始整理技能。</p>${button('new-attribute','新增領域',{kind:'primary',iconName:'plus'})}</article>`}</div>`;
+  }).join('');
+  const tree = renderSkillTreeVisualization(attributes.filter((item)=>!item.archived), data, now, language);
+  return `${pageHeader('技能樹','把持續練習的能力，整理成看得見的成長。',actions)}<div class="toolbar-row"><label class="toggle-control"><input type="checkbox" data-setting="showArchivedSkills" ${includeArchived?'checked':''}/><span>顯示封存項目</span></label><span class="toolbar-note">XP 永久累積；活躍度只反映近期練習。</span></div>${tree}<div class="attribute-list">${attributeSections||`<article class="panel empty-card"><h2>${escapeHtml(translateText('還沒有領域',language))}</h2><p>${escapeHtml(translateText('新增一個領域，開始整理技能。',language))}</p>${button('new-attribute',translateText('新增領域',language),{kind:'primary',iconName:'plus'})}</article>`}</div>`;
+}
+
+function renderSkillTreeVisualization(attributes,data,now,language='zh-TW') {
+  const branches=attributes.map((attribute)=>{
+    const skills=data.skills.filter((skill)=>skill.attributeId===attribute.id&&!skill.archived);
+    const leaves=skills.map((skill)=>{
+      const activity=getActivityStatus(skill,data.profile,now);
+      const state=skill.lastActiveAt?activity.status:'unstarted';
+      const level=getLevel(skill.totalXp,data.profile.xpRules.levelStepXp);
+      const label=state==='unstarted'?'尚無練習紀錄':activityLabels[state];
+      return `<button type="button" class="skill-tree-leaf is-${state}" data-action="skill-details" data-id="${escapeHtml(skill.id)}" aria-label="${escapeHtml(`${skill.name}，Lv. ${level}，${translateText(label,language)}`)}"><span class="skill-tree-leaf-shape" aria-hidden="true"></span><span class="skill-tree-leaf-name">${escapeHtml(skill.name)}</span><small>Lv. ${level}</small></button>`;
+    });
+    const stateCounts=skills.reduce((counts,skill)=>{
+      const status=skill.lastActiveAt?getActivityStatus(skill,data.profile,now).status:'unstarted';
+      counts[status]=(counts[status]||0)+1;
+      return counts;
+    },{});
+    const branchState=stateCounts.decaying>stateCounts.active?'decaying':stateCounts.active?'active':stateCounts.warning?'warning':'unstarted';
+    return `<section class="skill-tree-branch is-${branchState}"><div class="skill-tree-branch-heading"><span class="skill-tree-branch-knot" aria-hidden="true"></span><strong>${escapeHtml(attribute.name)}</strong><small>${skills.length}</small></div><div class="skill-tree-leaves">${leaves.length?leaves.join(''):`<span class="skill-tree-empty">${escapeHtml(translateText('這個領域尚無技能。',language))}</span>`}</div></section>`;
+  });
+  const activeCount=data.skills.filter((skill)=>!skill.archived&&skill.lastActiveAt&&getActivityStatus(skill,data.profile,now).status==='active').length;
+  const totalXp=data.skills.reduce((sum,skill)=>sum+Number(skill.totalXp||0),0);
+  const playerLevel=getLevel(totalXp,data.profile.xpRules.levelStepXp);
+  return `<section class="panel skill-tree-visualization"><div class="skill-tree-heading"><div><h2>${escapeHtml(translateText('能力之樹',language))}</h2><p>${escapeHtml(translateText('活躍的枝幹會發光；久未練習的枝葉會轉為暖黃色。XP 與等級仍保留在下方技能卡。',language))}</p></div><div class="skill-tree-player-level"><span>${icon('skills',18)}</span><strong>Lv. ${playerLevel}</strong><small>${totalXp.toLocaleString()} XP</small></div></div>${branches.length?`<div class="skill-tree-map"><div class="skill-tree-trunk" aria-hidden="true"></div><div class="skill-tree-branches">${branches.join('')}</div></div>`:`<div class="skill-tree-empty-state">${icon('skills',24)}<span>${escapeHtml(translateText('建立領域與技能後，成長樹會在這裡展開。',language))}</span></div>`}<div class="skill-tree-legend"><span><i class="is-active"></i>${escapeHtml(translateText('近期穩定',language))} · ${activeCount}</span><span><i class="is-warning"></i>${escapeHtml(translateText('需要練習',language))}</span><span><i class="is-decaying"></i>${escapeHtml(translateText('衰減中',language))}</span><span><i class="is-unstarted"></i>${escapeHtml(translateText('尚無練習紀錄',language))}</span></div></section>`;
 }
 
 function renderSkillCard(skill,data,now,language='zh-TW'){
