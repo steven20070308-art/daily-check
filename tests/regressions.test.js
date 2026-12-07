@@ -102,7 +102,7 @@ test('demo JSON import preserves seed skills, XP, and logs in Google data while 
   assert.equal(restored.skills.length, 5);
   assert.equal(restored.skills.reduce((sum, skill) => sum + skill.totalXp, 0), 1060);
   assert.equal(restored.activityLogs.length, 4);
-  assert.equal(restored.userSeedCleanupVersion, 1);
+  assert.equal(restored.userSeedCleanupVersion, 2);
 
   const reloadedGoogleRepo = new MockRepository(storage, () => now);
   reloadedGoogleRepo.setNamespace('google-learner');

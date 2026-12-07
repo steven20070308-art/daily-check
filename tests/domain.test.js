@@ -8,8 +8,40 @@ import { buildStats } from '../src/services/statsService.js';
 import { getAvailableSkills, isSkillUnlocked } from '../src/domain/skillUnlocks.js';
 import { saveSkill } from '../src/services/skillService.js';
 import { createActivity, undoActivity } from '../src/services/activityService.js';
+import { buildPersonalDemoTransfer } from '../src/domain/demoTransfer.js';
 
 const now = new Date('2026-12-04T05:00:00.000Z');
+
+test('demo transfer keeps personal cards and records without importing starter progress or rewards', () => {
+  const storage = new Map();
+  const demoRepo = new MockRepository({ getItem:(key)=>storage.get(key)??null, setItem:(key,value)=>storage.set(key,value), removeItem:(key)=>storage.delete(key) }, () => now);
+  const demo = structuredClone(demoRepo.load());
+  const jsSkill = demo.skills.find((skill) => skill.id === 'skill-js');
+  jsSkill.totalXp += 25;
+  demo.analogies.push({ id:'analogy-personal', concept:'個人概念', status:'draft', skillIds:['skill-js'], createdAt:now.toISOString() });
+  demo.quests.push({ id:'quest-personal-transfer', title:'我的練習', skillId:'skill-js', analogyId:'analogy-personal', status:'todo' });
+  demo.activityLogs.push({ id:'log-personal-transfer', questId:'quest-personal-transfer', skillId:'skill-js', analogyId:'analogy-personal', xpGained:25 });
+  demo.profile.bossBonusXp = 75;
+  demo.profile.achievementUnlockIds = ['skills_5'];
+  demo.profile.equippedAchievementId = 'skills_5';
+
+  demoRepo.setNamespace('transfer-account');
+  const account = structuredClone(demoRepo.load());
+  account.profile.achievementUnlockIds = ['existing-account-title'];
+  account.profile.equippedAchievementId = 'existing-account-title';
+  const transfer = buildPersonalDemoTransfer(demo, account);
+
+  assert.deepEqual(transfer.analogies.map((card) => card.id), ['analogy-personal']);
+  assert.deepEqual(transfer.quests.map((quest) => quest.id), ['quest-personal-transfer']);
+  assert.deepEqual(transfer.activityLogs.map((log) => log.id), ['log-personal-transfer']);
+  assert.equal(transfer.bossBattles.length, 0);
+  assert.equal(transfer.profile.bossBonusXp, 0);
+  assert.deepEqual(transfer.profile.achievementUnlockIds, ['existing-account-title']);
+  assert.equal(transfer.profile.equippedAchievementId, 'existing-account-title');
+  assert.equal(transfer.skills.find((skill) => skill.id === 'skill-from-demo-skill-js').totalXp, 25);
+  assert.equal(transfer.analogies[0].skillIds[0], 'skill-from-demo-skill-js');
+  assert.equal(transfer.activityLogs[0].undoSnapshot, undefined);
+});
 
 test('advanced skills stay locked until the prerequisite reaches its required level', () => {
   const values = new Map();
@@ -227,7 +259,8 @@ test('only the demo showcase Boss resets after a day, once, without affecting ac
   assert.equal(sameDay.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures').status, 'defeated');
   assert.equal(sameDay.profile.bossBonusXp, 75);
   const accountCopy = structuredClone(sameDay);
-  accountCopy.userSeedCleanupVersion = 1;
+  accountCopy.userSeedCleanupVersion = 2;
+  delete accountCopy.profile.demoBossShowcaseVersion;
   values.set(`${MOCK_DATA_KEY}.user.reset-scope-check`, JSON.stringify(accountCopy));
 
   clock = new Date('2026-12-05T05:00:00.000Z');
@@ -255,7 +288,11 @@ test('Google namespace migration removes bundled samples once and preserves pers
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
   const legacy = new MockRepository(storage, () => now).load();
+  legacy.userSeedCleanupVersion = 1;
   legacy.skills.find((skill) => skill.id === 'skill-js').totalXp += 25;
+  legacy.profile.bossBonusXp = 75;
+  legacy.profile.achievementUnlockIds = ['skills_5', 'player-level-5'];
+  legacy.profile.equippedAchievementId = 'skills_5';
   legacy.quests.push({ id: 'quest-personal', title: '我的 JavaScript 練習', skillId: 'skill-js', analogyId: '', status: 'todo' });
   legacy.activityLogs.push({ id: 'log-personal', questId: 'quest-personal', skillId: 'skill-js', analogyId: '', xpGained: 25 });
   values.set('analogy-rpg.mock-data.v1.user.google-user-legacy', JSON.stringify(legacy));
@@ -268,6 +305,10 @@ test('Google namespace migration removes bundled samples once and preserves pers
   assert.deepEqual(migrated.skills.map((skill) => skill.id), ['skill-js']);
   assert.deepEqual(migrated.analogies, []);
   assert.equal(migrated.skills[0].totalXp, 25);
+  assert.deepEqual(migrated.bossBattles, []);
+  assert.equal(migrated.profile.bossBonusXp, 0);
+  assert.deepEqual(migrated.profile.achievementUnlockIds, ['player-level-1', 'first_skill', 'first_xp']);
+  assert.equal(migrated.profile.equippedAchievementId, '');
   assert.equal(repo.load().skills[0].totalXp, 25);
 });
 

@@ -1,4 +1,4 @@
-import { repository, DEMO_SESSION_KEY } from '../data/mockRepository.js';
+import { repository, DEMO_SESSION_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
 import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
@@ -127,7 +127,7 @@ export function prepareUserDataImport(contents, currentState) {
   // Imported backups may intentionally contain demo seed records. Mark the
   // current cleanup migration as complete so MockRepository.load() does not
   // mistake those imported records for disposable starter content.
-  safeData.userSeedCleanupVersion = 1;
+  safeData.userSeedCleanupVersion = USER_SEED_CLEANUP_VERSION;
   return safeData;
 }
 

@@ -9,6 +9,7 @@ const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
 const XP_RULES_VERSION = 3;
 const ACHIEVEMENT_RULES_VERSION = 1;
+export const USER_SEED_CLEANUP_VERSION = 2;
 const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
 const SEEDED_SKILL_XP = new Map([
   ['skill-js', 360],
@@ -61,42 +62,117 @@ function createEmptyUserData(now = new Date()) {
     dailyProgress: {},
     updatedAt: now.toISOString(),
     schemaVersion: 1,
-    userSeedCleanupVersion: 1,
+    userSeedCleanupVersion: USER_SEED_CLEANUP_VERSION,
   };
 }
 
 function removeDemoSeedContent(state) {
   const before = JSON.stringify(state);
+  const migratedFullDemo = Number(state.profile?.demoBossShowcaseVersion) > 0;
   state.attributes = Array.isArray(state.attributes) ? state.attributes : [];
   state.skills = Array.isArray(state.skills) ? state.skills : [];
   state.analogies = Array.isArray(state.analogies) ? state.analogies : [];
   state.quests = Array.isArray(state.quests) ? state.quests : [];
   state.activityLogs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+  state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
 
-  // The seed activity records are always examples. Keep real practice logs and
-  // any seed records they reference so existing personal work remains intact.
   state.activityLogs = state.activityLogs.filter((log) => !String(log.id || '').startsWith('seed-log-'));
-  const referencedQuestIds = new Set(state.activityLogs.map((log) => log.questId).filter(Boolean));
-  state.quests = state.quests.filter((quest) => !SEEDED_QUEST_IDS.has(quest.id) || referencedQuestIds.has(quest.id));
+  if (migratedFullDemo) {
+    state.bossBattles = state.bossBattles.filter((boss) => boss.id !== 'boss-demo-data-structures');
+    state.profile.bossBonusXp = state.bossBattles
+      .filter((boss) => boss.status === 'defeated')
+      .reduce((sum, boss) => sum + Math.max(0, Number(boss.rewardXp) || 0), 0);
+    state.quests = state.quests.filter((quest) => !SEEDED_QUEST_IDS.has(quest.id));
+    state.analogies = state.analogies.filter((analogy) => !SEEDED_ANALOGY_IDS.has(analogy.id));
+  } else {
+    const referencedQuestIds = new Set(state.activityLogs.map((log) => log.questId).filter(Boolean));
+    state.quests = state.quests.filter((quest) => !SEEDED_QUEST_IDS.has(quest.id) || referencedQuestIds.has(quest.id));
+  }
 
   const referencedSkillIds = new Set([
     ...state.quests.map((quest) => quest.skillId),
     ...state.activityLogs.map((log) => log.skillId),
+    ...state.analogies.flatMap((analogy) => analogy.skillIds || []),
+    ...state.skills.map((skill) => skill.prerequisiteSkillId),
   ].filter(Boolean));
   state.skills = state.skills.filter((skill) => !SEEDED_SKILL_XP.has(skill.id) || referencedSkillIds.has(skill.id));
   state.skills.forEach((skill) => {
     const seedXp = SEEDED_SKILL_XP.get(skill.id);
     if (seedXp) skill.totalXp = Math.max(0, Number(skill.totalXp || 0) - seedXp);
+    if (migratedFullDemo && seedXp) {
+      const personalLogs = state.activityLogs.filter((log) => log.skillId === skill.id)
+        .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      skill.lastActiveAt = personalLogs.at(-1)?.createdAt || '';
+      if (!personalLogs.length && Number(skill.totalXp) === 0) {
+        skill.activityScore = 0;
+        skill.activityStatus = 'unstarted';
+        delete skill.unlockedAt;
+      }
+    }
   });
 
   const referencedAttributeIds = new Set(state.skills.map((skill) => skill.attributeId).filter(Boolean));
   state.attributes = state.attributes.filter((attribute) => !SEEDED_ATTRIBUTE_IDS.has(attribute.id) || referencedAttributeIds.has(attribute.id));
 
-  const referencedAnalogyIds = new Set([
-    ...state.quests.map((quest) => quest.analogyId),
-    ...state.activityLogs.map((log) => log.analogyId),
-  ].filter(Boolean));
-  state.analogies = state.analogies.filter((analogy) => !SEEDED_ANALOGY_IDS.has(analogy.id) || referencedAnalogyIds.has(analogy.id));
+  if (!migratedFullDemo) {
+    const referencedAnalogyIds = new Set([
+      ...state.quests.map((quest) => quest.analogyId),
+      ...state.activityLogs.map((log) => log.analogyId),
+    ].filter(Boolean));
+    state.analogies = state.analogies.filter((analogy) => !SEEDED_ANALOGY_IDS.has(analogy.id) || referencedAnalogyIds.has(analogy.id));
+  }
+
+  if (migratedFullDemo) {
+    const questIds = new Set(state.quests.map((quest) => quest.id));
+    const analogyIds = new Set(state.analogies.map((analogy) => analogy.id));
+    const skillIds = new Set(state.skills.map((skill) => skill.id));
+    state.quests.forEach((quest) => { if (!analogyIds.has(quest.analogyId)) quest.analogyId = ''; });
+    state.activityLogs.forEach((log) => {
+      if (!questIds.has(log.questId)) log.questId = '';
+      if (!analogyIds.has(log.analogyId)) log.analogyId = '';
+      if (!skillIds.has(log.skillId)) log.skillId = '';
+      delete log.undoSnapshot;
+      delete log.levelAfter;
+    });
+    state.skills.forEach((skill) => { if (!skillIds.has(skill.prerequisiteSkillId)) skill.prerequisiteSkillId = ''; });
+    state.dailyProgress = {};
+    const logsByDate = new Map();
+    for (const log of state.activityLogs) {
+      const timestamp = log.createdAt && !Number.isNaN(Date.parse(log.createdAt)) ? new Date(log.createdAt) : null;
+      const date = log.localDate || (timestamp ? dateKey(timestamp, state.profile.timezone) : '');
+      if (!date) continue;
+      log.localDate ||= date;
+      const rows = logsByDate.get(date) || [];
+      rows.push(log);
+      logsByDate.set(date, rows);
+    }
+    for (const [date, rows] of logsByDate) {
+      rows.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      state.dailyProgress[date] = {
+        localDate:date,
+        activityCount:rows.length,
+        streakBonusAwarded:rows.some((log) => Number(log.xpBreakdown?.streakBonus) > 0),
+        streakDays:Math.max(0, ...rows.map((log) => Number(log.xpBreakdown?.streakDays) || 0)),
+        firstActivityId:rows[0].id,
+        updatedAt:rows.at(-1).updatedAt || rows.at(-1).createdAt || '',
+      };
+    }
+    state.profile.undoCount = 0;
+    delete state.profile.demoBossShowcaseVersion;
+    state.profile.demoTransferCleanupVersion = 1;
+
+    state.profile.achievementUnlockIds = [];
+    const achievementLogs = state.activityLogs.filter((log) => log.localDate
+      || (log.createdAt && Number.isFinite(Date.parse(log.createdAt))));
+    const catalog = getAchievementCatalog({ ...state, activityLogs:achievementLogs });
+    const stillEarned = [...catalog.level, ...catalog.specialty].filter((item) => item.unlocked).map((item) => item.id);
+    state.profile.achievementUnlockIds = stillEarned;
+    const personalBossTitleStillEarned = state.bossBattles.some((boss) => boss.status === 'defeated'
+      && state.profile.equippedAchievementId === `boss-title:${boss.id}`);
+    if (state.profile.equippedAchievementId && !stillEarned.includes(state.profile.equippedAchievementId) && !personalBossTitleStillEarned) {
+      state.profile.equippedAchievementId = '';
+    }
+  }
   return before !== JSON.stringify(state);
 }
 
@@ -360,9 +436,9 @@ export class MockRepository {
           state.profile.uid = 'demo-user';
           state.profile.displayName = '測試者';
           state.profile.email = 'demo@example.test';
-        } else if (!isDemoNamespace && state.userSeedCleanupVersion !== 1) {
+        } else if (!isDemoNamespace && (Number(state.userSeedCleanupVersion) || 0) < USER_SEED_CLEANUP_VERSION) {
           changed = removeDemoSeedContent(state);
-          state.userSeedCleanupVersion = 1;
+          state.userSeedCleanupVersion = USER_SEED_CLEANUP_VERSION;
           changed = true;
         }
         if (isDemoNamespace && migrateDemoBossShowcase(state, this.now())) changed = true;

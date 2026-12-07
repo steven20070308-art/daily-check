@@ -1,4 +1,4 @@
-import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY } from './data/mockRepository.js';
+import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
@@ -20,7 +20,8 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
-import { clearAiUsage, consumeAiUsage } from './domain/aiUsageLimit.js';
+import { clearAiUsage, consumeAiUsage, refundAiUsage } from './domain/aiUsageLimit.js';
+import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
 
 const app = document.querySelector('#app');
@@ -116,31 +117,17 @@ function hasAccountRecords(state) {
     || Object.keys(state?.dailyProgress || {}).length);
 }
 
-function hasCustomDemoContent(state) {
-  const seeded = {
-    attributes:new Set(['attr-programming','attr-analysis','attr-communication','attr-fitness']),
-    skills:new Set(['skill-js','skill-data-structures','skill-system-analysis','skill-speaking','skill-strength']),
-    analogies:new Set(['analogy-queue','analogy-http','analogy-firestore','analogy-demo-array','analogy-demo-stack','analogy-demo-tree','analogy-demo-hash','analogy-demo-graph']),
-    quests:new Set(['quest-login-model','quest-queue-card','quest-speaking-weekly','quest-js-example','quest-strength']),
-  };
-  if (Object.entries(seeded).some(([key,ids]) => (state?.[key] || []).some((item) => !ids.has(item.id)))) return true;
-  if ((state?.activityLogs || []).some((item) => !String(item.id || '').startsWith('seed-log-'))) return true;
-  if ((state?.bossBattles || []).some((item) => item.id !== 'boss-demo-data-structures')) return true;
-  const showcaseBoss = (state?.bossBattles || []).find((item) => item.id === 'boss-demo-data-structures');
-  if (showcaseBoss && (showcaseBoss.status !== 'active' || Number(showcaseBoss.totalAttacks) > 5 || (showcaseBoss.attackLog || []).length > 1
-    || Object.values(showcaseBoss.hits || {}).reduce((sum, dates) => sum + new Set(dates || []).size, 0) > 4)) return true;
-  return Object.keys(state?.dailyProgress || {}).length > 0;
-}
-
 function consumeAiRequest() {
   const data = repository.load();
-  const result = consumeAiUsage(localStorage, firebaseUser?.uid || 'demo', dateKey(new Date(), data.profile.timezone), firebaseUser ? 50 : 10);
+  const result = consumeAiUsage(localStorage, firebaseUser?.uid || 'demo', dateKey(new Date(), data.profile.timezone), firebaseUser ? 50 : 15);
   if (!result.allowed) {
     toast(`今天的 AI 額度已用完（${result.limit} 次）；明天會自動重置。`, 'error');
-    return false;
+    return null;
   }
-  return true;
+  return result;
 }
+
+function refundAiRequest(reservation) { return refundAiUsage(localStorage, reservation?.reservation); }
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -290,7 +277,28 @@ async function initializeUserSync(user) {
       cloudRevision = remote.revision || null;
       const localHasData = hasUserData(localState);
       const remoteHasData = hasUserData(remote.state);
-      if (!localHasData && remoteHasData) {
+      const remoteNeedsSeedCleanup = Number(remote.state.userSeedCleanupVersion || 0) < USER_SEED_CLEANUP_VERSION;
+      const localCleanupAlreadySynced = localMeta.lastSyncedRevision === cloudRevision
+        && Number(localState.userSeedCleanupVersion || 0) >= USER_SEED_CLEANUP_VERSION;
+      if (remoteNeedsSeedCleanup && !localMeta.pending && (!localHasData || localCleanupAlreadySynced)) {
+        if (!storeSyncBackup(user.uid, 'cloud', remote.state)
+          || !storeSyncBackup(user.uid, 'device', localState)) {
+          setSyncConflict(localState, remote);
+        } else {
+          const canApplyRemote = localHasData || applyRemotePayload(user, remote);
+          if (canApplyRemote) {
+            const cleanedState = repository.load();
+            const written = await writeUserData(user.uid, cleanedState, {
+              previousState: remote.state,
+              expectedRevision: cloudRevision,
+              force: true,
+            });
+            cloudRevision = written.revision;
+            cloudBaseState = structuredClone(cleanedState);
+            writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
+          }
+        }
+      } else if (!localHasData && remoteHasData) {
         if (!storeSyncBackup(user.uid, 'device', localState)) {
           setSyncConflict(localState, remote);
         } else applyRemotePayload(user, remote);
@@ -751,14 +759,12 @@ async function handleClick(event) {
       return;
     }
     const account = repository.load();
-    const transfer = structuredClone(pendingDemoTransfer);
-    transfer.profile = { ...transfer.profile, uid:account.profile.uid, displayName:account.profile.displayName, email:account.profile.email, photoURL:account.profile.photoURL };
-    transfer.userSeedCleanupVersion = 1;
+    const transfer = buildPersonalDemoTransfer(pendingDemoTransfer, account);
     repository.save(transfer);
     pendingDemoTransfer = null;
     modal = null;
     render();
-    toast('示範模式的卡片、練習和頭目戰已搬到 Google 帳號；同步正在更新。');
+    toast('自建技能、任務、類比卡與練習紀錄已搬到 Google 帳號；同步正在更新。');
     return;
   }
   if (action === 'skip-demo-transfer') {
@@ -956,7 +962,9 @@ async function handleClick(event) {
   if (action === 'grade-review-answer') {
     const answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
     if (!answer) { toast('先寫下你的回答，再請 AI 批改。', 'error'); return; }
-    if (!consumeAiRequest()) return;
+    const aiRequest = consumeAiRequest();
+    if (!aiRequest) return;
+    let requestSucceeded = false;
     actionButton.disabled = true;
     actionButton.textContent = 'AI 正在整理回饋…';
     try {
@@ -972,8 +980,10 @@ async function handleClick(event) {
         limitations:item.limitations,
         learnerAnswer:answer,
       });
+      requestSucceeded = true;
       render();
     } catch (error) {
+      if (!requestSucceeded) refundAiRequest(aiRequest);
       actionButton.disabled = false;
       actionButton.textContent = '✦ AI 批改我的回答';
       toast(error.message || 'AI 批改失敗，請稍後重試。', 'error');
@@ -986,13 +996,17 @@ async function handleClick(event) {
     modal.concept = values.concept || '';
     modal.interests = values.interests || '';
     modal.sourceContext = values.sourceContext || '';
-    if (!consumeAiRequest()) return;
+    const aiRequest = consumeAiRequest();
+    if (!aiRequest) return;
+    let requestSucceeded = false;
     actionButton.disabled = true;
     actionButton.textContent = '正在尋找適合的情境…';
     try {
       modal.suggestions = await recommendFamiliarContexts({ concept:modal.concept, interests:modal.interests });
+      requestSucceeded = true;
       render();
     } catch (error) {
+      if (!requestSucceeded) refundAiRequest(aiRequest);
       actionButton.disabled = false;
       actionButton.textContent = '推薦三種熟悉情境';
       toast(error.message || '情境推薦失敗，請稍後重試。', 'error');
@@ -1085,7 +1099,8 @@ async function handleStudyFile(file) {
     toast(t('lecture-error-text-size',{},uiPreferences.language), 'error');
     return;
   }
-  if (!consumeAiRequest()) return;
+  const aiRequest = consumeAiRequest();
+  if (!aiRequest) return;
   const requestId = ++studyRequestId;
   const controller = new AbortController();
   studyFileController = controller;
@@ -1093,12 +1108,15 @@ async function handleStudyFile(file) {
   modal = { type:'lecture-loading', stage:'extract', fileName:file.name, requestId };
   render();
   const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
+  let requestSucceeded = false;
   try {
     const payload = mimeType === 'application/pdf'
       ? { fileName:file.name, mimeType, base64:encodeFileBase64(await file.arrayBuffer()) }
       : { fileName:file.name, mimeType, text:await file.text() };
     const extracted = await extractStudyConcepts(payload, { signal:controller.signal });
-    if (controller.signal.aborted || modal?.requestId !== requestId) return;
+    if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
+    requestSucceeded = true;
+    if (modal?.requestId !== requestId) return;
     const analogies = repository.load().analogies;
     const concepts = extracted.map((item) => {
       const duplicate = findExistingConceptCard(item.concept, analogies);
@@ -1107,6 +1125,7 @@ async function handleStudyFile(file) {
     modal = { type:'lecture-concepts', fileName:file.name, lectureName:file.name.replace(/\.[^.]+$/, '') || file.name, concepts };
     render();
   } catch (error) {
+    if (!requestSucceeded) refundAiRequest(aiRequest);
     if (modal?.requestId !== requestId) return;
     modal = null;
     render();
@@ -1204,7 +1223,8 @@ async function runLectureBatch(batch, jobs) {
     while (cursor < activeJobs.length && !controller.signal.aborted) {
       const item = activeJobs[cursor++];
       attempted.add(item.key);
-      if (!consumeAiRequest()) {
+      const aiRequest = consumeAiRequest();
+      if (!aiRequest) {
         upsertLectureFailure(batch, item, '今日 AI 額度已用完；明天可重試這張草稿。');
         refreshLectureBatchState(batch);
         updateLectureBatchPresentation(batch);
@@ -1219,13 +1239,17 @@ async function runLectureBatch(batch, jobs) {
       const abortJob = () => jobController.abort();
       controller.signal.addEventListener('abort', abortJob, { once:true });
       const timeoutId = window.setTimeout(() => { timedOut = true; jobController.abort(); }, 120000);
+      let requestSucceeded = false;
       try {
         const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
         const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, { signal:jobController.signal });
-        if (controller.signal.aborted || lectureBatch !== batch) {
+        if (controller.signal.aborted) {
+          refundAiRequest(aiRequest);
           if (lectureBatch === batch) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
           continue;
         }
+        requestSucceeded = true;
+        if (lectureBatch !== batch) continue;
         if (repository.storageKey !== batch.storageKey) {
           upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
           continue;
@@ -1236,6 +1260,7 @@ async function runLectureBatch(batch, jobs) {
         item.id = id;
         item.status = 'saved';
       } catch (error) {
+        if (!requestSucceeded) refundAiRequest(aiRequest);
         if (lectureBatch !== batch) continue;
         const message = timedOut
           ? t('lecture-card-timeout',{},uiPreferences.language)
@@ -1476,8 +1501,10 @@ async function handleSubmit(event) {
       const cancelButton = form.querySelector('[data-action="ai-cancel"]');
       const requestModal = modal;
       const controller = new AbortController();
-      if (!consumeAiRequest()) return;
+      const aiRequest = consumeAiRequest();
+      if (!aiRequest) return;
       let timedOut = false;
+      let requestSucceeded = false;
       aiGenerationController = controller;
       const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
@@ -1486,13 +1513,16 @@ async function handleSubmit(event) {
       if (status) status.textContent = '正在確認知識點的核心機制，並比對情境元素的實際功能…';
       try {
         const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal });
-        if (controller.signal.aborted || modal !== requestModal) return;
+        if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
+        requestSucceeded = true;
+        if (modal !== requestModal) return;
         saveAnalogy(draft);
         const savedDraft = repository.load().analogies.find((item) => item.id === draft.id) || draft;
         modal = { type: 'analogy', item: savedDraft };
         render();
         toast('Gemini 草稿已自動保存，請檢查內容後再整理。');
       } catch (error) {
+        if (!requestSucceeded) refundAiRequest(aiRequest);
         if (modal !== requestModal) return;
         form.removeAttribute('aria-busy');
         if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
