@@ -22,7 +22,7 @@ const SEEDED_ANALOGY_IDS = new Set([
   'analogy-demo-array', 'analogy-demo-stack', 'analogy-demo-tree', 'analogy-demo-hash', 'analogy-demo-graph',
 ]);
 const SEEDED_QUEST_IDS = new Set(['quest-login-model', 'quest-queue-card', 'quest-speaking-weekly', 'quest-js-example', 'quest-strength']);
-const DEMO_BOSS_SHOWCASE_VERSION = 1;
+const DEMO_BOSS_SHOWCASE_VERSION = 2;
 
 function createProfile(now, identity = {}) {
   const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
@@ -131,8 +131,8 @@ function migrateAnalogyReviewSchedule(state) {
   return changed;
 }
 
-function createDemoBossShowcase(now = new Date()) {
-  const today = dateKey(now, 'Asia/Taipei');
+function createDemoBossShowcase(now = new Date(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei') {
+  const today = dateKey(now, timezone);
   const previousDate = (days) => shiftDateKey(today, -days);
   const createdAt = daysAgoIso(6, now);
   const updatedAt = daysAgoIso(1, now);
@@ -141,10 +141,10 @@ function createDemoBossShowcase(now = new Date()) {
     verificationNote: '已用熟悉情境解釋核心概念。', verificationRewardGranted: true,
     createdAt, updatedAt, firstVerifiedAt: daysAgoIso(5, now), reviewIntervalDays: 3, reviewCount: 2 };
   const cards = [
-    { ...shared, id: 'analogy-demo-array', concept: '陣列（Array）', summary: '用索引快速存取依序排列的資料。', sourceContext: '一排編號置物櫃', analogyText: '陣列像一排有編號的置物櫃，可以用位置快速找到物品。', mapping: [{ conceptElement: '索引', familiarElement: '櫃子編號', relationship: '指出資料所在位置' }, { conceptElement: '元素', familiarElement: '櫃內物品', relationship: '存放在指定編號的位置' }], limitations: ['插入中間資料時，後續元素可能需要移動。'], confusionPoints: ['索引通常從 0 開始，第一格不是索引 1。'], tags: ['資料結構', '索引'] },
-    { ...shared, id: 'analogy-demo-stack', concept: '堆疊（Stack）', summary: '依後進先出原則新增與移除資料。', sourceContext: '一疊餐盤', analogyText: '堆疊像一疊餐盤，最後放上去的盤子會最先拿走。', mapping: [{ conceptElement: 'Push', familiarElement: '放上新餐盤', relationship: '把資料加到頂端' }, { conceptElement: 'Pop', familiarElement: '拿走最上層餐盤', relationship: '移除最後加入的資料' }], limitations: ['只能直接操作頂端，不能任意抽出中間項目。'], confusionPoints: ['堆疊是後進先出，和佇列的先進先出相反。'], tags: ['資料結構', '後進先出'] },
-    { ...shared, id: 'analogy-demo-tree', concept: '二元搜尋樹', summary: '利用節點大小關係逐層縮小搜尋範圍。', sourceContext: '圖書館書架的分類索引', analogyText: '二元搜尋樹像依分類一路往左或往右查找的索引，每次比較都能排除一側。', mapping: [{ conceptElement: '根節點', familiarElement: '第一層分類', relationship: '作為搜尋的起點' }, { conceptElement: '左右子樹', familiarElement: '較小與較大的分類區', relationship: '依比較結果選擇下一步' }], limitations: ['若樹形偏斜，搜尋可能退化成逐項檢查。'], confusionPoints: ['一般二元搜尋樹不保證自動平衡。'], tags: ['資料結構', '樹'] },
-    { ...shared, id: 'analogy-demo-hash', concept: '雜湊表（Hash Table）', summary: '用雜湊函式把鍵轉成儲存位置，支援快速查找。', sourceContext: '依姓名首字母分格的索引櫃', analogyText: '雜湊表像先用索引規則找到抽屜，再從抽屜取出對應資料。', mapping: [{ conceptElement: 'Key', familiarElement: '查詢名稱', relationship: '提供要尋找的資料標記' }, { conceptElement: 'Hash function', familiarElement: '分格規則', relationship: '把標記轉成儲存位置' }], limitations: ['不同鍵可能落在同一位置，需要碰撞處理。'], confusionPoints: ['平均查找很快，但不代表任何情況都固定為 O(1)。'], tags: ['資料結構', '查找'] },
+    { ...shared, id: 'analogy-demo-array', concept: '陣列（Array）', summary: '用索引快速存取依序排列的資料。', sourceContext: '一排編號置物櫃', analogyText: '陣列像一排有編號的置物櫃，可以用位置快速找到物品。', mapping: [{ conceptElement: '索引', familiarElement: '櫃子編號', relationship: '指出資料所在位置' }, { conceptElement: '元素', familiarElement: '櫃內物品', relationship: '存放在指定編號的位置' }], limitations: ['插入中間資料時，後續元素可能需要移動。'], confusionPoints: ['索引通常從 0 開始，第一格不是索引 1。'], selfCheckQuestion: '為什麼用索引找陣列元素很快？插入到中間時為什麼比較慢？', selfCheckAnswer: '索引可直接定位位置，因此隨機存取通常是 O(1)。中間插入可能要把後續元素逐一移動，時間通常是 O(n)。', tags: ['資料結構', '索引'] },
+    { ...shared, id: 'analogy-demo-stack', concept: '堆疊（Stack）', summary: '依後進先出原則新增與移除資料。', sourceContext: '一疊餐盤', analogyText: '堆疊像一疊餐盤，最後放上去的盤子會最先拿走。', mapping: [{ conceptElement: 'Push', familiarElement: '放上新餐盤', relationship: '把資料加到頂端' }, { conceptElement: 'Pop', familiarElement: '拿走最上層餐盤', relationship: '移除最後加入的資料' }], limitations: ['只能直接操作頂端，不能任意抽出中間項目。'], confusionPoints: ['堆疊是後進先出，和佇列的先進先出相反。'], selfCheckQuestion: '依照堆疊的規則，先 Push A、再 Push B，接著 Pop 會拿到哪個值？為什麼？', selfCheckAnswer: '會拿到 B。堆疊遵守後進先出，最後加入的元素位於頂端，因此先被取出。', tags: ['資料結構', '後進先出'] },
+    { ...shared, id: 'analogy-demo-tree', concept: '二元搜尋樹', summary: '利用節點大小關係逐層縮小搜尋範圍。', sourceContext: '圖書館書架的分類索引', analogyText: '二元搜尋樹像依分類一路往左或往右查找的索引，每次比較都能排除一側。', mapping: [{ conceptElement: '根節點', familiarElement: '第一層分類', relationship: '作為搜尋的起點' }, { conceptElement: '左右子樹', familiarElement: '較小與較大的分類區', relationship: '依比較結果選擇下一步' }], limitations: ['若樹形偏斜，搜尋可能退化成逐項檢查。'], confusionPoints: ['一般二元搜尋樹不保證自動平衡。'], selfCheckQuestion: '在二元搜尋樹中，搜尋值比目前節點小時該往哪邊走？樹偏斜時搜尋成本會如何變化？', selfCheckAnswer: '往左子樹走。若樹偏斜，搜尋高度可能接近節點數，成本會從平衡時約 O(log n) 退化到 O(n)。', tags: ['資料結構', '樹'] },
+    { ...shared, id: 'analogy-demo-hash', concept: '雜湊表（Hash Table）', summary: '用雜湊函式把鍵轉成儲存位置，支援快速查找。', sourceContext: '依姓名首字母分格的索引櫃', analogyText: '雜湊表像先用索引規則找到抽屜，再從抽屜取出對應資料。', mapping: [{ conceptElement: 'Key', familiarElement: '查詢名稱', relationship: '提供要尋找的資料標記' }, { conceptElement: 'Hash function', familiarElement: '分格規則', relationship: '把標記轉成儲存位置' }], limitations: ['不同鍵可能落在同一位置，需要碰撞處理。'], confusionPoints: ['平均查找很快，但不代表任何情況都固定為 O(1)。'], selfCheckQuestion: '雜湊表為什麼平均查找很快？發生碰撞時又需要處理什麼？', selfCheckAnswer: '雜湊函式通常能直接把鍵映射到位置，平均查找可接近 O(1)。不同鍵可能映射到同一位置，必須用鏈結或開放定址等方法處理碰撞。', tags: ['資料結構', '查找'] },
     { sourceLecture: lecture, skillIds: ['skill-data-structures'], id: 'analogy-demo-graph', concept: '圖形（Graph）', summary: '以頂點和邊表示物件及其連結關係。', sourceContext: '待補：選一個熟悉的網路情境', analogyText: '', mapping: [], limitations: [], confusionPoints: [], tags: ['資料結構', '關係'], status: 'draft', verifiedCount: 0, verificationNote: '', verificationRewardGranted: false, createdAt, updatedAt },
   ];
   const boss = {
@@ -163,21 +163,54 @@ function createDemoBossShowcase(now = new Date()) {
 }
 
 function migrateDemoBossShowcase(state, now) {
-  if ((Number(state.profile.demoBossShowcaseVersion) || 0) >= DEMO_BOSS_SHOWCASE_VERSION) return false;
+  const previousVersion = Number(state.profile.demoBossShowcaseVersion) || 0;
+  if (previousVersion >= DEMO_BOSS_SHOWCASE_VERSION) return false;
   state.analogies = Array.isArray(state.analogies) ? state.analogies : [];
   state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
-  const showcase = createDemoBossShowcase(now);
-  const existingCardIds = new Set(state.analogies.map((card) => card.id));
-  state.analogies.push(...showcase.cards.filter((card) => !existingCardIds.has(card.id)));
-  if (!state.bossBattles.length && !state.bossBattles.some((boss) => boss.id === showcase.boss.id)) {
-    state.bossBattles.push(showcase.boss);
+  const showcase = createDemoBossShowcase(now, state.profile?.timezone);
+  const targetLanguage = state.profile?.demoDataLanguage || 'zh-TW';
+  const sampleCards = targetLanguage === 'en'
+    ? showcase.cards.map((card) => localizeDemoData(card, 'en', 'zh-TW'))
+    : showcase.cards;
+  for (const sampleCard of sampleCards) {
+    const existing = state.analogies.find((card) => card.id === sampleCard.id);
+    if (!existing) {
+      state.analogies.push(sampleCard);
+      continue;
+    }
+    for (const field of ['selfCheckQuestion', 'selfCheckAnswer']) {
+      if (!existing[field] && sampleCard[field]) existing[field] = sampleCard[field];
+    }
+  }
+  if (previousVersion === 0 && !state.bossBattles.length && !state.bossBattles.some((boss) => boss.id === showcase.boss.id)) {
+    state.bossBattles.push(targetLanguage === 'en' ? localizeDemoData(showcase.boss, 'en', 'zh-TW') : showcase.boss);
   }
   state.profile.demoBossShowcaseVersion = DEMO_BOSS_SHOWCASE_VERSION;
   return true;
 }
 
+function refreshExpiredDemoBoss(state, now) {
+  const boss = (state.bossBattles || []).find((item) => item.id === 'boss-demo-data-structures');
+  if (!boss || ['defeated', 'abandoned'].includes(boss.status)) return false;
+  const timezone = state.profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
+  const today = dateKey(now, timezone);
+  if (!boss.deadline) return false;
+  if (today <= boss.deadline) {
+    if (boss.status !== 'retreated') return false;
+    boss.status = 'active';
+    boss.retreatedAt = '';
+    boss.updatedAt = now.toISOString();
+    return true;
+  }
+  boss.deadline = shiftDateKey(today, 5);
+  boss.status = 'active';
+  boss.retreatedAt = '';
+  boss.updatedAt = now.toISOString();
+  return true;
+}
+
 function createSeedData(now = new Date()) {
-  const timezone = 'Asia/Taipei';
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
   const attributes = [
     { id: 'attr-programming', name: '程式設計', description: '用程式將想法轉成可執行的作品。', sortOrder: 0, archived: false },
     { id: 'attr-analysis', name: '系統分析', description: '理解問題、需求與系統之間的關係。', sortOrder: 1, archived: false },
@@ -197,7 +230,7 @@ function createSeedData(now = new Date()) {
     { id: 'analogy-firestore', concept: 'Firestore 文件資料庫', summary: '把相關欄位收在文件中，再放進集合管理。', sourceContext: '有標籤的個人資料夾', analogyText: '像把一個人的資料放進有名稱的資料夾，再依使用者分區。', mapping: [{ conceptElement: 'Document', familiarElement: '單一資料夾', relationship: '保存一筆結構化資料' }], limitations: ['文件資料庫的查詢與關聯方式不同於傳統 SQL。'], confusionPoints: ['資料夾比喻不代表文件可以無限巢狀。'], tags: ['Firebase', '資料庫'], skillIds: ['skill-system-analysis'], status: 'organized', verifiedCount: 0, verificationNote: '', verificationRewardGranted: false, createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
   ];
   const today = dateKey(now, timezone);
-  const bossShowcase = createDemoBossShowcase(now);
+  const bossShowcase = createDemoBossShowcase(now, timezone);
   const quests = [
     { id: 'quest-login-model', title: '完成登入流程資料模型', description: '釐清 Google 登入後個人資料如何建立與同步。', skillId: 'skill-system-analysis', analogyId: 'analogy-firestore', type: 'practice', difficulty: 'medium', estimatedDurationMin: 25, baseXp: 10, priority: 5, dueAt: today, recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(1, now), updatedAt: daysAgoIso(1, now) },
     { id: 'quest-queue-card', title: '整理演算法類比卡', description: '補完整佇列類比的對應點與限制。', skillId: 'skill-data-structures', analogyId: 'analogy-queue', type: 'practice', difficulty: 'easy', estimatedDurationMin: 20, baseXp: 10, priority: 3, dueAt: '', recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
@@ -284,6 +317,7 @@ export class MockRepository {
           changed = true;
         }
         if (isDemoNamespace && migrateDemoBossShowcase(state, this.now())) changed = true;
+        if (isDemoNamespace && refreshExpiredDemoBoss(state, this.now())) changed = true;
         if (migrateXpRules(state.profile)) changed = true;
         if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
           const previousUnlocks = new Set(state.profile.achievementUnlockIds || []);

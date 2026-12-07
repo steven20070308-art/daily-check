@@ -1290,25 +1290,38 @@ async function handleSubmit(event) {
       const beforeData = reviewSession?.type === 'boss' ? repository.load() : null;
       const beforeBoss = beforeData?.bossBattles.find((boss) => boss.id === reviewSession.bossId);
       const beforeHp = beforeBoss ? getBossState(beforeBoss,beforeData.analogies,dateKey(new Date(),beforeData.profile.timezone)).hp : 0;
+      const beforeCardHits = beforeBoss ? new Set(beforeBoss.hits?.[values.id] || []).size : 0;
       completeAnalogyReview(values.id, { rating, answer:values.answer || '', advanceOnlyWhenDue:Boolean(lectureReviewSession) });
       if (lectureReviewSession) {
         const session = lectureReviewSession;
         session[rating] += 1;
         session.completed += 1;
+        let bossHitFeedback = '';
+        let bossHitConcept = '';
         if (session.type === 'boss') {
           const afterData = repository.load();
           const afterBoss = afterData.bossBattles.find((boss) => boss.id === session.bossId);
           const afterHp = afterBoss ? getBossState(afterBoss,afterData.analogies,dateKey(new Date(),afterData.profile.timezone)).hp : beforeHp;
           const damage = Math.max(0,beforeHp-afterHp);
           session.damage += damage;
-          if (damage) session.damagedCards.push(afterData.analogies.find((item)=>item.id===values.id)?.concept || '');
+          const card = afterData.analogies.find((item)=>item.id===values.id);
+          const afterCardHits = new Set(afterBoss?.hits?.[values.id] || []).size;
+          if (damage) {
+            bossHitFeedback = beforeCardHits < 2 && afterCardHits >= 2 ? 'break' : 'hit';
+            bossHitConcept = card?.concept || '';
+            session.damagedCards.push(bossHitConcept);
+          }
+        }
+        if (session.type === 'boss') {
+          session.lastHitFeedback = bossHitFeedback;
+          session.lastHitConcept = bossHitConcept;
         }
         session.index += 1;
         const remainingIds = session.ids.slice(session.index);
         const refreshed = repository.load();
         const nextCard = remainingIds.map((itemId) => refreshed.analogies.find((item) => item.id === itemId && item.status === 'verified')).find(Boolean);
         if (nextCard) {
-          modal = { type:'analogy-review', item:nextCard, revealed:false, bossBattleName:session.type==='boss'?session.bossName:'', sessionProgress:{current:session.index + 1,total:session.total} };
+          modal = { type:'analogy-review', item:nextCard, revealed:false, bossBattleName:session.type==='boss'?session.bossName:'', bossHitFeedback, bossHitConcept, sessionProgress:{current:session.index + 1,total:session.total} };
           render(); return;
         }
         lectureReviewSession = null;
@@ -1319,6 +1332,7 @@ async function handleSubmit(event) {
             type:'boss-attack-summary', bossId:session.bossId, bossName:session.bossName, total:session.completed,
             remembered:session.remembered, fuzzy:session.fuzzy, forgotten:session.forgotten,
             damage:session.damage, damagedCards:[...new Set(session.damagedCards.filter(Boolean))],
+            lastHitFeedback:session.lastHitFeedback, lastHitConcept:session.lastHitConcept,
             status:boss?.status || 'active', rewardXp:boss?.rewardXp || 0,
             weakCards:(boss?.weakCardIds||[]).map((cardId)=>afterData.analogies.find((item)=>item.id===cardId)?.concept).filter(Boolean),
           };

@@ -1245,6 +1245,15 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 .boss-battle-meta{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
 .boss-battle-meta>div{margin-left:auto}
 .boss-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.boss-abandon-link{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;padding:7px 4px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.boss-abandon-link:hover{color:#a83e56}
+.boss-abandon-link:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}
+.boss-hit-feedback{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 auto 12px;padding:10px 16px;width:max-content;max-width:100%;border:1px solid #d98278;border-radius:999px;background:linear-gradient(120deg,#fff2e9,#ffe1dc);color:#9b3e45;box-shadow:0 8px 20px rgba(136,52,60,.17);animation:bossHitPop 1.65s cubic-bezier(.2,.75,.25,1) both}
+.boss-hit-feedback strong{font-size:16px;font-weight:900}
+.boss-hit-feedback span{font-size:13px;font-weight:700}
+.boss-hit-feedback.is-break{border-color:#c68c42;background:linear-gradient(120deg,#fff7d8,#ffe6b0);color:#75450c}
+@keyframes bossHitPop{0%{opacity:0;transform:translateY(10px) scale(.86)}14%{opacity:1;transform:translateY(-2px) scale(1.08)}27%{transform:translateY(0) scale(1)}78%{opacity:1;transform:translateY(-3px) scale(1)}100%{opacity:0;transform:translateY(-16px) scale(.97)}}
+@media(prefers-reduced-motion:reduce){.boss-hit-feedback{animation:none}}
 .boss-impossible-note{margin:14px 0 0;padding:11px 13px;border:1px solid #e5a3a0;border-radius:12px;background:rgba(255,231,229,.68);color:#8e343b;font-size:13px}
 .boss-weak-note{padding:10px 12px;border:1px solid #e5a3a0;border-radius:12px;background:rgba(255,231,229,.68);color:#8e343b}
 .boss-card-details{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
@@ -1286,6 +1295,7 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
   .boss-battle-meta{align-items:flex-start}
   .boss-battle-meta>div{width:100%;margin-left:0}
   .boss-actions{display:grid;grid-template-columns:1fr;width:100%}
+  .boss-actions .boss-abandon-link{justify-self:end}
   .boss-battle-meta .button{width:100%}
   .boss-card-row{grid-template-columns:54px minmax(0,1fr);gap:8px}
   .boss-card-row>small{grid-column:2;text-align:left}

@@ -181,7 +181,7 @@ test('demo sample includes a playable Boss and migrates the showcase into existi
   storage.setItem(MOCK_DATA_KEY, JSON.stringify(legacy));
 
   const migrated = new MockRepository(storage, () => now).load();
-  assert.equal(migrated.profile.demoBossShowcaseVersion, 1);
+  assert.equal(migrated.profile.demoBossShowcaseVersion, 2);
   assert.equal(migrated.bossBattles.filter((item) => item.id === 'boss-demo-data-structures').length, 1);
   assert.equal(migrated.analogies.filter((card) => sampleIds.has(card.id)).length, 5);
 
