@@ -28,7 +28,7 @@ export function getBossState(boss, analogies, today) {
   const maxHp = cards.length * 2;
   const weakCards = verified.filter((card) => (boss.weakCardIds || []).includes(card.id));
   const daysLeft = Math.max(0, dayDifference(today, boss.deadline));
-  const hasDefeated = shields.length === 0 && hp === 0 && (cards.length > 0 || boss.status === 'defeated');
+  const hasDefeated = boss.status === 'defeated' || (shields.length === 0 && hp === 0 && cards.length > 0);
   const status = hasDefeated ? 'defeated'
     : boss.status === 'abandoned' ? 'abandoned'
       : boss.status === 'retreated' || (boss.status === 'active' && today > boss.deadline) ? 'retreated'
@@ -40,6 +40,7 @@ export function getBossState(boss, analogies, today) {
   const unfinishableCards = status === 'active'
     ? verified.filter((card) => 2 - rememberedDates(boss, card.id).length > availableAttackDays)
     : [];
+  const unfinishableShields = status === 'active' && availableAttackDays < 2 ? shields : [];
   const dailyTarget = readyCards.length && availableAttackDays
     ? Math.min(readyCards.length, Math.ceil(hp / availableAttackDays))
     : 0;
@@ -50,6 +51,7 @@ export function getBossState(boss, analogies, today) {
     shields,
     weakCards,
     unfinishableCards,
+    unfinishableShields,
     hp,
     maxHp,
     damagedArmor: maxHp - hp,
@@ -179,17 +181,19 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
 export function settleBossBattles(now = new Date(), dataRepository = repository) {
   const data = dataRepository.load();
   const today = dateKey(now, data.profile.timezone);
-  const hasSettlements = (data.bossBattles || []).some((boss) => {
+  const needsLegacyVictoryMigration = (Number(data.profile.bossBattleRepairVersion) || 0) < 1;
+  const hasSettlements = needsLegacyVictoryMigration || (data.bossBattles || []).some((boss) => {
     const state = getBossState(boss, data.analogies, today);
-    return (boss.status === 'active' && ['retreated','defeated'].includes(state.status))
-      || (boss.status === 'defeated' && (state.shields.length > 0 || state.hp > 0));
+    return boss.status === 'active' && ['retreated','defeated'].includes(state.status);
   });
   if (!hasSettlements) return [];
   return dataRepository.transact((state) => {
     const settled = [];
-    for (const boss of state.bossBattles || []) {
-      const battleState = getBossState(boss, state.analogies, today);
-      if (boss.status === 'defeated' && (battleState.shields.length > 0 || battleState.hp > 0)) {
+    if ((Number(state.profile.bossBattleRepairVersion) || 0) < 1) {
+      for (const boss of state.bossBattles || []) {
+        if (boss.status !== 'defeated') continue;
+        const battleState = getBossState(boss, state.analogies, today);
+        if (!battleState.shields.length && battleState.hp === 0) continue;
         state.profile.bossBonusXp = Math.max(0, (Number(state.profile.bossBonusXp) || 0) - (Number(boss.rewardXp) || 0));
         boss.status = today > boss.deadline ? 'retreated' : 'active';
         boss.defeatedAt = '';
@@ -197,8 +201,11 @@ export function settleBossBattles(now = new Date(), dataRepository = repository)
         boss.retreatedAt = boss.status === 'retreated' ? now.toISOString() : '';
         boss.updatedAt = now.toISOString();
         settled.push({ id:boss.id, status:boss.status, repaired:true });
-        continue;
       }
+      state.profile.bossBattleRepairVersion = 1;
+    }
+    for (const boss of state.bossBattles || []) {
+      const battleState = getBossState(boss, state.analogies, today);
       if (boss.status !== 'active') continue;
       const status = battleState.status;
       if (status === 'defeated') {

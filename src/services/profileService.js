@@ -82,6 +82,11 @@ export function prepareUserDataImport(contents, currentState) {
     || (rules.dailyXpOverCapMultiplier !== undefined && (Number(rules.dailyXpOverCapMultiplier) < 0 || Number(rules.dailyXpOverCapMultiplier) > 1))) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
+  if (imported.profile.bossBattleRepairVersion !== undefined
+    && (!Number.isInteger(Number(imported.profile.bossBattleRepairVersion))
+      || Number(imported.profile.bossBattleRepairVersion) < 0 || Number(imported.profile.bossBattleRepairVersion) > 1)) {
+    throw new Error('備份中的 Boss 修復版本無效，未匯入任何資料。');
+  }
   const identity = currentState?.profile || {};
   const safeData = structuredClone(imported);
   safeData.profile.xpRules = {
@@ -95,6 +100,12 @@ export function prepareUserDataImport(contents, currentState) {
     displayName: identity.displayName || '',
     email: identity.email || '',
     photoURL: identity.photoURL || '',
+    // One-time repairs belong to the current account, not an older backup.
+    // Restoring a backup must not make completed migrations run again.
+    bossBattleRepairVersion: Math.max(
+      Number(identity.bossBattleRepairVersion) || 0,
+      Number(safeData.profile.bossBattleRepairVersion) || 0,
+    ),
   };
   safeData.dailyProgress ||= {};
   safeData.bossBattles = Array.isArray(safeData.bossBattles) ? safeData.bossBattles : [];

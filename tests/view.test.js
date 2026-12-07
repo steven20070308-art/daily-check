@@ -63,16 +63,18 @@ test('signed-out view and all seven application routes render complete shells', 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {
   const verified=data.analogies.find((item)=>item.status==='verified');
   const draft={...verified,id:'boss-draft-card',concept:'Draft shield',status:'draft',sourceLecture:'Exam notes'};
+  const secondDraft={...draft,id:'boss-draft-card-2',concept:'Second draft shield'};
   const boss={
-    id:'boss-ui-check',name:'Exam boss',lectures:['Exam notes'],cardIds:[verified.id,draft.id],deadline:'2026-12-04',
+    id:'boss-ui-check',name:'Exam boss',lectures:['Exam notes'],cardIds:[verified.id,draft.id,secondDraft.id],deadline:'2026-12-04',
     status:'active',hits:{},weakCardIds:[],scratchCounts:{},attackLog:[],createdAt:'2026-12-01T00:00:00.000Z',
     updatedAt:'2026-12-01T00:00:00.000Z',defeatedAt:'',retreatedAt:'',abandonedAt:'',rewardXp:0,
   };
-  const bossData={...data,analogies:[...data.analogies,draft],bossBattles:[boss]};
+  const bossData={...data,analogies:[...data.analogies,draft,secondDraft],bossBattles:[boss]};
   const html=renderApp({page:'bosses',data:bossData,now});
-  assert.match(html,/4 \/ 4 格護甲/);
+  assert.match(html,/6 \/ 6 格護甲/);
   assert.match(html,/鎖住的護甲/);
-  assert.match(html,/已來不及在考前擊敗/);
+  assert.match(html,/需要更多複習日/);
+  assert.match(html,/2 張草稿未驗證，已來不及在考前擊破/);
   assert.match(html,/data-action="edit-boss-deadline"/);
   assert.match(html,/data-action="abandon-boss"/);
   const dateModal=renderModal({type:'boss-deadline',id:boss.id,bossName:boss.name,deadline:boss.deadline,minDate:'2026-12-05'},bossData);

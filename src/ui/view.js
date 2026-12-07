@@ -288,8 +288,16 @@ function renderBossCard(boss, data, now, language = 'zh-TW', compact = false) {
         : status === 'abandoned' ? bossText('已放棄這場戰鬥；沒有獲得獎勵。','Battle abandoned; no reward was granted.',language)
           : bossText('先整理並驗證一張卡','Verify a card to begin',language);
   const hpCopy = `${state.hp} / ${state.maxHp} ${bossText('格護甲','armor left',language)}`;
-  const impossibleNote = state.unfinishableCards.length
-    ? `<p class="boss-impossible-note">${escapeHtml(bossText(`有 ${state.unfinishableCards.length} 張卡已來不及在考前擊敗，建議先複習弱點卡。`,` ${state.unfinishableCards.length} cards need more days than remain. Prioritize weak cards.`.trim(),language))}</p>` : '';
+  const impossibleNotes = [];
+  if (state.unfinishableCards.length) impossibleNotes.push(bossText(
+    `有 ${state.unfinishableCards.length} 張已驗證卡需要更多複習日，建議優先複習弱點卡。`,
+    `${state.unfinishableCards.length} verified cards need more review days; prioritize weak cards.`,language,
+  ));
+  if (state.unfinishableShields.length) impossibleNotes.push(bossText(
+    `有 ${state.unfinishableShields.length} 張草稿未驗證，已來不及在考前擊破。`,
+    `${state.unfinishableShields.length} drafts are still unverified and cannot be defeated before the exam.`,language,
+  ));
+  const impossibleNote = impossibleNotes.length ? `<p class="boss-impossible-note">${impossibleNotes.map(escapeHtml).join('<br/>')}</p>` : '';
   return `<article class="panel boss-battle-card ${compact?'is-compact':''} status-${status}"><div class="boss-card-heading">${bossMonster(boss,language)}<div class="boss-heading-copy"><span class="badge ${status==='active'?'badge-warning':'badge-success'}">${escapeHtml(bossStatusLabel(status,language))}</span><h2>${escapeHtml(boss.name)}</h2><small>${escapeHtml(boss.lectures.join(' · ') || bossText('指定類比卡','Selected analogy cards',language))}</small></div><div class="boss-hp-copy"><strong>${escapeHtml(hpCopy)}</strong><small>${escapeHtml(bossText('考試日','Exam date',language))} · ${escapeHtml(boss.deadline)}</small></div></div><div class="boss-health-track" role="progressbar" aria-label="${escapeHtml(bossText('Boss 護甲進度','Boss armor progress',language))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress}"><span style="width:${state.progress}%"></span></div><div class="boss-battle-meta"><span>${escapeHtml(countdown)}</span>${state.shields.length?`<span>${state.shields.length} ${escapeHtml(bossText('張鎖住護甲','locked armor cards',language))}</span>`:''}<div class="boss-actions">${attackActions}</div></div>${impossibleNote}${state.weakCards.length?`<p class="boss-weak-note">${escapeHtml(bossText('需要補強：','Review these weak points: ',language))}${state.weakCards.map((card)=>escapeHtml(card.concept)).join('、')}</p>`:''}${!compact?`<details class="boss-card-details"><summary>${escapeHtml(bossText('查看講義卡片與攻擊紀錄','Cards and attack history',language))}</summary><ul class="boss-card-list">${cardRows || `<li>${escapeHtml(bossText('目前沒有可用卡片','No active cards',language))}</li>`}</ul><h3>${escapeHtml(bossText('最近攻擊','Recent attacks',language))}</h3><ul class="boss-attack-log">${attackRows || `<li>${escapeHtml(bossText('尚無攻擊紀錄','No attacks yet',language))}</li>`}</ul></details>`:''}</article>`;
 }
 

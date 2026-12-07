@@ -117,6 +117,25 @@ test('demo JSON import preserves seed skills, XP, and logs in Google data while 
   assert.equal(reloadedGoogleRepo.load().skills.length, 5, 'invalid imports do not alter saved data');
 });
 
+test('importing an older backup preserves the account one-time Boss repair marker', () => {
+  const current = new MockRepository(new MemoryStorage(), () => now).load();
+  current.profile.bossBattleRepairVersion = 1;
+  const oldBackup = structuredClone(current);
+  delete oldBackup.profile.bossBattleRepairVersion;
+
+  const prepared = prepareUserDataImport(exportUserData(oldBackup), current);
+  assert.equal(prepared.profile.bossBattleRepairVersion, 1);
+
+  const freshAccount = { ...current, profile: { ...current.profile, bossBattleRepairVersion: 0 } };
+  const newerBackup = structuredClone(oldBackup);
+  newerBackup.profile.bossBattleRepairVersion = 1;
+  assert.equal(prepareUserDataImport(exportUserData(newerBackup), freshAccount).profile.bossBattleRepairVersion, 1);
+
+  const malformedBackup = structuredClone(oldBackup);
+  malformedBackup.profile.bossBattleRepairVersion = 2;
+  assert.throws(() => prepareUserDataImport(exportUserData(malformedBackup), current), /Boss 修復版本/);
+});
+
 test('confirming edits to an already verified analogy preserves its status and count', () => {
   const repository = new MockRepository(new MemoryStorage(), () => now);
   const verified = repository.load().analogies.find((item) => item.status === 'verified');

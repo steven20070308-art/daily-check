@@ -168,6 +168,28 @@ test('legacy false victories with shields are reopened and their boss XP is reve
   assert.equal(state.profile.bossBonusXp,0);
 });
 
+test('legacy victory repair runs once and never revokes a valid Boss victory later', () => {
+  const { repository, boss, card } = createBattleRepository();
+  repository.transact((state)=>{
+    const saved=state.bossBattles.find((item)=>item.id===boss.id);
+    saved.status='defeated';
+    saved.hits[card.id]=['2026-12-03','2026-12-04'];
+    saved.defeatedAt='2026-12-04T12:00:00.000Z';
+    saved.rewardXp=55;
+    state.profile.bossBonusXp=55;
+  });
+  settleBossBattles(today,repository);
+  assert.equal(repository.load().profile.bossBattleRepairVersion,1);
+  repository.transact((state)=>{ state.analogies.find((item)=>item.id===card.id).status='draft'; });
+  assert.deepEqual(settleBossBattles(new Date('2026-12-06T12:00:00.000Z'),repository),[]);
+  const state=repository.load();
+  const saved=state.bossBattles.find((item)=>item.id===boss.id);
+  assert.equal(saved.status,'defeated');
+  assert.equal(saved.rewardXp,55);
+  assert.equal(state.profile.bossBonusXp,55);
+  assert.equal(getBossState(saved,state.analogies,'2026-12-06').status,'defeated');
+});
+
 test('a retreated Boss can resume with a future date, or be abandoned without rewards', () => {
   const { repository, boss } = createBattleRepository({ deadline:'2026-12-05' });
   settleBossBattles(new Date('2026-12-06T12:00:00.000Z'),repository);
