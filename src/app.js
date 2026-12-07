@@ -27,6 +27,8 @@ import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, u
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
 let modal = null;
+let mountedModal = null;
+let modalOpener = null;
 let mobileNavOpen = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
@@ -202,7 +204,94 @@ function currentPage() {
   return ['today','skills','analogies','tasks','bosses','history','achievements','settings'].includes(page) ? page : 'today';
 }
 
+function describeFocusTarget(element) {
+  if (!element || element === document.body) return null;
+  if (element.dataset?.action) return { kind:'action', action:element.dataset.action, id:element.dataset.id || '' };
+  if (element.id) return { kind:'id', id:element.id };
+  if (element.name) return { kind:'field', name:element.name, value:element.value, tag:element.tagName };
+  return null;
+}
+
+function findFocusTarget(root, descriptor) {
+  if (!descriptor || !root) return null;
+  if (descriptor.kind === 'id') return [...root.querySelectorAll('[id]')].find((element) => element.id === descriptor.id) || null;
+  if (descriptor.kind === 'action') {
+    return [...root.querySelectorAll('[data-action]')].find((element) => element.dataset.action === descriptor.action && (element.dataset.id || '') === descriptor.id) || null;
+  }
+  if (descriptor.kind === 'field') {
+    return [...root.querySelectorAll('input,select,textarea,button')].find((element) => element.tagName === descriptor.tag && element.name === descriptor.name && element.value === descriptor.value) || null;
+  }
+  return null;
+}
+
+function updateModalFocus(previousDialogFocus = null) {
+  const dialog = app.querySelector('[role="dialog"][aria-modal="true"]');
+  if (modal && dialog) {
+    if (mountedModal !== modal) {
+      mountedModal = modal;
+      const initialFocus = dialog.querySelector('.modal-actions [data-action="close-modal"]')
+        || dialog.querySelector('[data-action="close-modal"]')
+        || dialog.querySelector('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])')
+        || dialog;
+      initialFocus.focus({ preventScroll:true });
+    } else {
+      const target = findFocusTarget(dialog, previousDialogFocus);
+      if (target) target.focus({ preventScroll:true });
+      else if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll:true });
+    }
+    return;
+  }
+  if (!modal && mountedModal) {
+    mountedModal = null;
+    const target = findFocusTarget(app, modalOpener);
+    modalOpener = null;
+    if (target?.isConnected) target.focus({ preventScroll:true });
+    else {
+      app.tabIndex = -1;
+      app.focus({ preventScroll:true });
+    }
+  }
+}
+
+function handleModalKeydown(event) {
+  if (!modal) return;
+  const dialog = app.querySelector('[role="dialog"][aria-modal="true"]');
+  if (!dialog) return;
+  if (event.key === 'Escape') {
+    if (modal.type === 'sync-conflict' || (modal.type === 'confirm' && !modal.operation)) return;
+    const closeButton = dialog.querySelector('[data-action="close-modal"]');
+    if (closeButton) {
+      event.preventDefault();
+      closeButton.click();
+    }
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const focusable = [...dialog.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
+    .filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0);
+  if (!focusable.length) {
+    event.preventDefault();
+    dialog.focus({ preventScroll:true });
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (!dialog.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 function render() {
+  const previousDialog = mountedModal ? app.querySelector('[role="dialog"][aria-modal="true"]') : null;
+  const previousDialogFocus = previousDialog?.contains(document.activeElement) ? describeFocusTarget(document.activeElement) : null;
+  if (modal && !mountedModal && !modalOpener) modalOpener = describeFocusTarget(document.activeElement);
   uiPreferences = readUiPreferences();
   document.documentElement.dataset.theme = uiPreferences.theme;
   document.documentElement.lang = uiPreferences.language;
@@ -213,6 +302,7 @@ function render() {
   if (!hasAppSession()) {
     app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError, notice: loginNotice, language: uiPreferences.language });
     translateRenderedApp(app, uiPreferences.language);
+    updateModalFocus(previousDialogFocus);
     return;
   }
   if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
@@ -233,6 +323,7 @@ function render() {
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
   else updateActivityXpPreview(data);
+  updateModalFocus(previousDialogFocus);
 }
 
 async function initializeUserSync(user) {
@@ -1843,6 +1934,7 @@ app.addEventListener('click',handleClick);
 app.addEventListener('submit',handleSubmit);
 app.addEventListener('input',handleInput);
 app.addEventListener('change',handleChange);
+document.addEventListener('keydown',handleModalKeydown);
 app.addEventListener('input',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['durationMin','verificationTypeOther'].includes(event.target.name)) updateActivityXpPreview();
 });
@@ -1873,7 +1965,7 @@ window.setInterval(() => {
 
 repository.setSaveListener(handleRepositorySave);
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url)).catch((error) => {
+  navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => registration.update()).catch((error) => {
     console.warn('喻見離線快取初始化失敗：', error);
   });
 }

@@ -677,7 +677,7 @@ export function renderModal(modal, data, language = 'zh-TW') {
     const isLectureConcepts=modal.type==='lecture-concepts';
     const content=isLectureConcepts?removeDuplicateLectureEvidence(body,modal.concepts,language):body;
     const skillField=isLectureConcepts?lectureSkillField(modal,data,language):'';
-    return `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-heading"><div><h2 id="modal-title">${escapeHtml(title)}</h2><p>${escapeHtml(subtitle||'')}</p></div>${close}</div>${skillField}${form?`<form data-form="${form}">${content}</form>`:content}</section></div>`;
+    return `<div class="modal-backdrop" data-action="backdrop-close"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><div class="modal-heading"><div><h2 id="modal-title">${escapeHtml(title)}</h2><p>${escapeHtml(subtitle||'')}</p></div>${close}</div>${skillField}${form?`<form data-form="${form}">${content}</form>`:content}</section></div>`;
   };
   if(modal.type==='sync-conflict') {
     const local=modal.localState||{};const remote=modal.remoteState||{};

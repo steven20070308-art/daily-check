@@ -1,29 +1,31 @@
-const CACHE_NAME = 'yujian-shell-v2';
+const BUILD_VERSION = 'dev';
+const CACHE_PREFIX = 'yujian-shell-';
+const CACHE_NAME = `${CACHE_PREFIX}${BUILD_VERSION}`;
 const APP_SHELL = [
-  './', './index.html', './styles.css', './manifest.webmanifest', './icons/app-icon.svg',
+  './', './index.html', `./styles.css?v=${BUILD_VERSION}`, './manifest.webmanifest', './icons/app-icon.svg',
   './icons/app-icon-180.png', './icons/app-icon-192.png', './icons/app-icon-512.png',
-  './src/app.js', './src/data/mockRepository.js', './src/ui/view.js', './src/ui/icons.js',
+  `./src/app.js?v=${BUILD_VERSION}`, './src/data/mockRepository.js', './src/ui/view.js', './src/ui/icons.js',
   './src/domain/date.js', './src/domain/xpEngine.js', './src/domain/achievements.js', './src/domain/localization.js', './src/domain/uiPreferences.js', './src/domain/structuredJson.js', './src/domain/analogyDraft.js',
   './src/services/activityService.js', './src/services/analogyService.js', './src/services/questService.js', './src/services/profileService.js', './src/services/reminderService.js', './src/services/skillService.js', './src/services/statsService.js', './src/services/reviewService.js', './src/services/firebaseAuthService.js', './src/services/firebaseAiService.js', './src/services/firestoreSyncService.js',
   './firebase-config.json', './喻見類比RPG系統使用說明_v2.docx',
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL.map((path) => new Request(new URL(path, self.location.href), { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  event.respondWith(fetch(request).then((response) => {
+  event.respondWith(fetch(request, { cache: 'no-store' }).then((response) => {
     if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
     return response;
-  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
+  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match(new URL('./index.html', self.location.href)) : Response.error())));
 });
 
 self.addEventListener('push', (event) => {
