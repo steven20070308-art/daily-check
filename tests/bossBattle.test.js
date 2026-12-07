@@ -16,6 +16,7 @@ const today = new Date('2026-12-04T12:15:00.000Z');
 function createBattleRepository({ deadline = '2026-12-20', includeDraft = false } = {}) {
   const repository = new MockRepository(new MemoryStorage(), () => today);
   repository.transact((state) => {
+    state.bossBattles = state.bossBattles.filter((item) => item.id !== 'boss-demo-data-structures');
     const verified = state.analogies.find((card) => card.status === 'verified');
     verified.sourceLecture = 'Economics · Chapter 3';
     verified.nextReviewAt = '2026-12-31';

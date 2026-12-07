@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { dateKey, dayDifference, shiftDateKey } from '../src/domain/date.js';
 import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src/domain/xpEngine.js';
 import { getRecommendations } from '../src/services/questService.js';
-import { MockRepository } from '../src/data/mockRepository.js';
+import { MOCK_DATA_KEY, MockRepository } from '../src/data/mockRepository.js';
 import { buildStats } from '../src/services/statsService.js';
 import { getAvailableSkills, isSkillUnlocked } from '../src/domain/skillUnlocks.js';
 import { saveSkill } from '../src/services/skillService.js';
@@ -149,6 +149,9 @@ test('demo sample content is stored in the selected language and can switch back
   const english = repo.setDemoLanguage('en');
   assert.equal(english.profile.demoDataLanguage, 'en');
   assert.equal(english.quests.find((quest) => quest.id === 'quest-login-model').title, 'Complete the sign-in data model');
+  assert.equal(english.analogies.find((card) => card.id === 'analogy-demo-array').concept, 'Array');
+  assert.equal(english.analogies.find((card) => card.id === 'analogy-demo-array').sourceLecture, 'Data Structures Chapter 2');
+  assert.equal(english.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures').name, 'Data Structures Chapter 2 Midterm');
   assert.match(values.get('analogy-rpg.mock-data.v1'), /Complete the sign-in data model/);
 
   repo.transact((state) => { state.quests.find((quest) => quest.id === 'quest-login-model').title = 'Build the login model'; });
@@ -156,6 +159,35 @@ test('demo sample content is stored in the selected language and can switch back
   assert.equal(chinese.quests.find((quest) => quest.id === 'quest-login-model').title, 'Build the login model');
   assert.equal(chinese.quests.find((quest) => quest.id === 'quest-queue-card').title, '整理演算法類比卡');
   assert.equal(chinese.skills.reduce((sum, skill) => sum + skill.totalXp, 0), originalXp);
+});
+
+test('demo sample includes a playable Boss and migrates the showcase into existing demo data once', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const repo = new MockRepository(storage, () => now);
+  const seeded = repo.load();
+  const sampleIds = new Set(['analogy-demo-array', 'analogy-demo-stack', 'analogy-demo-tree', 'analogy-demo-hash', 'analogy-demo-graph']);
+  const boss = seeded.bossBattles.find((item) => item.id === 'boss-demo-data-structures');
+  assert.ok(boss);
+  assert.equal(boss.status, 'active');
+  assert.equal(boss.cardIds.length, 5);
+  assert.equal(seeded.analogies.filter((card) => sampleIds.has(card.id) && card.sourceLecture === '資料結構 第二章').length, 5);
+  assert.equal(seeded.analogies.filter((card) => sampleIds.has(card.id) && card.status === 'draft').length, 1);
+
+  const legacy = structuredClone(seeded);
+  legacy.analogies = legacy.analogies.filter((card) => !sampleIds.has(card.id));
+  legacy.bossBattles = [];
+  delete legacy.profile.demoBossShowcaseVersion;
+  storage.setItem(MOCK_DATA_KEY, JSON.stringify(legacy));
+
+  const migrated = new MockRepository(storage, () => now).load();
+  assert.equal(migrated.profile.demoBossShowcaseVersion, 1);
+  assert.equal(migrated.bossBattles.filter((item) => item.id === 'boss-demo-data-structures').length, 1);
+  assert.equal(migrated.analogies.filter((card) => sampleIds.has(card.id)).length, 5);
+
+  migrated.bossBattles = [];
+  storage.setItem(MOCK_DATA_KEY, JSON.stringify(migrated));
+  assert.equal(new MockRepository(storage, () => now).load().bossBattles.length, 0, 'a user-removed showcase is not recreated after migration');
 });
 
 test('Google namespace migration removes bundled samples once and preserves personal records and XP', () => {

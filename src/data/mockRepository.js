@@ -17,8 +17,12 @@ const SEEDED_SKILL_XP = new Map([
   ['skill-speaking', 120],
   ['skill-strength', 80],
 ]);
-const SEEDED_ANALOGY_IDS = new Set(['analogy-queue', 'analogy-http', 'analogy-firestore']);
+const SEEDED_ANALOGY_IDS = new Set([
+  'analogy-queue', 'analogy-http', 'analogy-firestore',
+  'analogy-demo-array', 'analogy-demo-stack', 'analogy-demo-tree', 'analogy-demo-hash', 'analogy-demo-graph',
+]);
 const SEEDED_QUEST_IDS = new Set(['quest-login-model', 'quest-queue-card', 'quest-speaking-weekly', 'quest-js-example', 'quest-strength']);
+const DEMO_BOSS_SHOWCASE_VERSION = 1;
 
 function createProfile(now, identity = {}) {
   const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
@@ -127,6 +131,51 @@ function migrateAnalogyReviewSchedule(state) {
   return changed;
 }
 
+function createDemoBossShowcase(now = new Date()) {
+  const today = dateKey(now, 'Asia/Taipei');
+  const previousDate = (days) => shiftDateKey(today, -days);
+  const createdAt = daysAgoIso(6, now);
+  const updatedAt = daysAgoIso(1, now);
+  const lecture = '資料結構 第二章';
+  const shared = { sourceLecture: lecture, skillIds: ['skill-data-structures'], status: 'verified', verifiedCount: 2,
+    verificationNote: '已用熟悉情境解釋核心概念。', verificationRewardGranted: true,
+    createdAt, updatedAt, firstVerifiedAt: daysAgoIso(5, now), reviewIntervalDays: 3, reviewCount: 2 };
+  const cards = [
+    { ...shared, id: 'analogy-demo-array', concept: '陣列（Array）', summary: '用索引快速存取依序排列的資料。', sourceContext: '一排編號置物櫃', analogyText: '陣列像一排有編號的置物櫃，可以用位置快速找到物品。', mapping: [{ conceptElement: '索引', familiarElement: '櫃子編號', relationship: '指出資料所在位置' }, { conceptElement: '元素', familiarElement: '櫃內物品', relationship: '存放在指定編號的位置' }], limitations: ['插入中間資料時，後續元素可能需要移動。'], confusionPoints: ['索引通常從 0 開始，第一格不是索引 1。'], tags: ['資料結構', '索引'] },
+    { ...shared, id: 'analogy-demo-stack', concept: '堆疊（Stack）', summary: '依後進先出原則新增與移除資料。', sourceContext: '一疊餐盤', analogyText: '堆疊像一疊餐盤，最後放上去的盤子會最先拿走。', mapping: [{ conceptElement: 'Push', familiarElement: '放上新餐盤', relationship: '把資料加到頂端' }, { conceptElement: 'Pop', familiarElement: '拿走最上層餐盤', relationship: '移除最後加入的資料' }], limitations: ['只能直接操作頂端，不能任意抽出中間項目。'], confusionPoints: ['堆疊是後進先出，和佇列的先進先出相反。'], tags: ['資料結構', '後進先出'] },
+    { ...shared, id: 'analogy-demo-tree', concept: '二元搜尋樹', summary: '利用節點大小關係逐層縮小搜尋範圍。', sourceContext: '圖書館書架的分類索引', analogyText: '二元搜尋樹像依分類一路往左或往右查找的索引，每次比較都能排除一側。', mapping: [{ conceptElement: '根節點', familiarElement: '第一層分類', relationship: '作為搜尋的起點' }, { conceptElement: '左右子樹', familiarElement: '較小與較大的分類區', relationship: '依比較結果選擇下一步' }], limitations: ['若樹形偏斜，搜尋可能退化成逐項檢查。'], confusionPoints: ['一般二元搜尋樹不保證自動平衡。'], tags: ['資料結構', '樹'] },
+    { ...shared, id: 'analogy-demo-hash', concept: '雜湊表（Hash Table）', summary: '用雜湊函式把鍵轉成儲存位置，支援快速查找。', sourceContext: '依姓名首字母分格的索引櫃', analogyText: '雜湊表像先用索引規則找到抽屜，再從抽屜取出對應資料。', mapping: [{ conceptElement: 'Key', familiarElement: '查詢名稱', relationship: '提供要尋找的資料標記' }, { conceptElement: 'Hash function', familiarElement: '分格規則', relationship: '把標記轉成儲存位置' }], limitations: ['不同鍵可能落在同一位置，需要碰撞處理。'], confusionPoints: ['平均查找很快，但不代表任何情況都固定為 O(1)。'], tags: ['資料結構', '查找'] },
+    { sourceLecture: lecture, skillIds: ['skill-data-structures'], id: 'analogy-demo-graph', concept: '圖形（Graph）', summary: '以頂點和邊表示物件及其連結關係。', sourceContext: '待補：選一個熟悉的網路情境', analogyText: '', mapping: [], limitations: [], confusionPoints: [], tags: ['資料結構', '關係'], status: 'draft', verifiedCount: 0, verificationNote: '', verificationRewardGranted: false, createdAt, updatedAt },
+  ];
+  const boss = {
+    id: 'boss-demo-data-structures', name: '資料結構第二章期中考', lectures: [lecture], cardIds: cards.map((card) => card.id),
+    deadline: shiftDateKey(today, 5), status: 'active',
+    hits: {
+      'analogy-demo-array': [previousDate(4)],
+      'analogy-demo-stack': [previousDate(7), previousDate(3)],
+      'analogy-demo-tree': [previousDate(3)],
+    },
+    weakCardIds: ['analogy-demo-array'], scratchCounts: {},
+    attackLog: [{ date: previousDate(1), analogyId: 'analogy-demo-array', rating: 'forgotten', damage: 0, createdAt: daysAgoIso(1, now) }],
+    createdAt, updatedAt, defeatedAt: '', retreatedAt: '', abandonedAt: '', rewardXp: 0,
+  };
+  return { cards, boss };
+}
+
+function migrateDemoBossShowcase(state, now) {
+  if ((Number(state.profile.demoBossShowcaseVersion) || 0) >= DEMO_BOSS_SHOWCASE_VERSION) return false;
+  state.analogies = Array.isArray(state.analogies) ? state.analogies : [];
+  state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
+  const showcase = createDemoBossShowcase(now);
+  const existingCardIds = new Set(state.analogies.map((card) => card.id));
+  state.analogies.push(...showcase.cards.filter((card) => !existingCardIds.has(card.id)));
+  if (!state.bossBattles.length && !state.bossBattles.some((boss) => boss.id === showcase.boss.id)) {
+    state.bossBattles.push(showcase.boss);
+  }
+  state.profile.demoBossShowcaseVersion = DEMO_BOSS_SHOWCASE_VERSION;
+  return true;
+}
+
 function createSeedData(now = new Date()) {
   const timezone = 'Asia/Taipei';
   const attributes = [
@@ -148,6 +197,7 @@ function createSeedData(now = new Date()) {
     { id: 'analogy-firestore', concept: 'Firestore 文件資料庫', summary: '把相關欄位收在文件中，再放進集合管理。', sourceContext: '有標籤的個人資料夾', analogyText: '像把一個人的資料放進有名稱的資料夾，再依使用者分區。', mapping: [{ conceptElement: 'Document', familiarElement: '單一資料夾', relationship: '保存一筆結構化資料' }], limitations: ['文件資料庫的查詢與關聯方式不同於傳統 SQL。'], confusionPoints: ['資料夾比喻不代表文件可以無限巢狀。'], tags: ['Firebase', '資料庫'], skillIds: ['skill-system-analysis'], status: 'organized', verifiedCount: 0, verificationNote: '', verificationRewardGranted: false, createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
   ];
   const today = dateKey(now, timezone);
+  const bossShowcase = createDemoBossShowcase(now);
   const quests = [
     { id: 'quest-login-model', title: '完成登入流程資料模型', description: '釐清 Google 登入後個人資料如何建立與同步。', skillId: 'skill-system-analysis', analogyId: 'analogy-firestore', type: 'practice', difficulty: 'medium', estimatedDurationMin: 25, baseXp: 10, priority: 5, dueAt: today, recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(1, now), updatedAt: daysAgoIso(1, now) },
     { id: 'quest-queue-card', title: '整理演算法類比卡', description: '補完整佇列類比的對應點與限制。', skillId: 'skill-data-structures', analogyId: 'analogy-queue', type: 'practice', difficulty: 'easy', estimatedDurationMin: 20, baseXp: 10, priority: 3, dueAt: '', recurrence: 'none', isBlocked: false, status: 'todo', createdAt: daysAgoIso(2, now), updatedAt: daysAgoIso(2, now) },
@@ -164,13 +214,13 @@ function createSeedData(now = new Date()) {
     return { id: `seed-log-${index + 1}`, questId: quest.id, skillId: quest.skillId, analogyId: index === 1 ? 'analogy-queue' : '', durationMin: 20, result: '完成一段練習並整理重點。', reflection: '', verificationType: index === 1 ? 'explanation' : '', verificationEvidence: index === 1 ? '口頭說明先進先出規則。' : '', xpGained: Object.values(xpBreakdown).reduce((sum,value)=>sum+value,0), xpBreakdown, xpRuleSnapshot: structuredClone(DEFAULT_XP_RULES), localDate: dateKey(new Date(timestamp), timezone), createdAt: timestamp };
   });
   return {
-    profile: createProfile(now, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' }),
+    profile: { ...createProfile(now, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' }), demoBossShowcaseVersion: DEMO_BOSS_SHOWCASE_VERSION },
     attributes,
     skills,
-    analogies,
+    analogies: [...analogies, ...bossShowcase.cards],
     quests,
     activityLogs,
-    bossBattles: [],
+    bossBattles: [bossShowcase.boss],
     dailyProgress: {},
     schemaVersion: 1,
   };
@@ -233,6 +283,7 @@ export class MockRepository {
           state.userSeedCleanupVersion = 1;
           changed = true;
         }
+        if (isDemoNamespace && migrateDemoBossShowcase(state, this.now())) changed = true;
         if (migrateXpRules(state.profile)) changed = true;
         if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
           const previousUnlocks = new Set(state.profile.achievementUnlockIds || []);

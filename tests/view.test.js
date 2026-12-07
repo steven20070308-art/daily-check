@@ -82,6 +82,17 @@ test('Boss cards render locked armor, last-day warnings, date editing, and aband
   assert.match(dateModal,/min="2026-12-05"/);
 });
 
+test('demo Boss page immediately shows the sample fight and accurate shield explanation', () => {
+  const demoData = new MockRepository(new MemoryStorage(), () => now).load();
+  const html = renderApp({ page: 'bosses', data: demoData, now });
+  assert.match(html, /資料結構第二章期中考/);
+  assert.match(html, /6 \/ 10 格護甲/);
+  assert.match(html, /1 張鎖住護甲/);
+  assert.match(html, /需要補強：陣列（Array）/);
+  assert.match(html, /草稿是護盾，會先佔住血條；檢查並驗證後才能攻擊。/);
+  assert.match(html, /data-action="start-boss-attack"/);
+});
+
 test('onboarding earns first XP before optional analogy cards in Google and demo modes', () => {
   const emptyGoogle = {
     ...structuredClone(data),
