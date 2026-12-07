@@ -100,6 +100,59 @@ test('demo Boss page immediately shows the sample fight and accurate shield expl
   assert.match(renderApp({ page:'bosses', data:damagedDemo, now }), /✓ 今日目標完成/);
 });
 
+test('Boss appearance stays tied to its lecture and reacts to low armor', () => {
+  const demoData = new MockRepository(new MemoryStorage(), () => now).load();
+  const getMonster = (lecture, id = 'appearance-check') => {
+    const fixture = structuredClone(demoData);
+    const boss = fixture.bossBattles.find((item) => item.id === 'boss-demo-data-structures');
+    boss.id = id;
+    boss.lectures = [lecture];
+    return renderApp({ page:'bosses', data:fixture, now }).match(/<svg class="boss-monster[^>]*>[\s\S]*?<\/svg>/)?.[0] || '';
+  };
+  const firstRender = getMonster('資料結構 第二章');
+  const sameLecture = getMonster('資料結構 第二章','another-boss-id');
+  const otherLecture = getMonster('經濟學 第三章');
+  assert.equal(firstRender, sameLecture);
+  assert.notEqual(firstRender, otherLecture);
+
+  const injured = structuredClone(demoData);
+  const injuredBoss = injured.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures');
+  for (const cardId of injuredBoss.cardIds.filter((id) => id !== 'analogy-demo-graph')) injuredBoss.hits[cardId] = ['2026-12-02','2026-12-03'];
+  const injuredHtml = renderApp({ page:'bosses', data:injured, now });
+  assert.match(injuredHtml,/data-mood="critical"/);
+  assert.match(injuredHtml,/boss-monster-cracks/);
+});
+
+test('Boss victory uses a full-screen celebration with battle statistics and reward', () => {
+  const victoryData = structuredClone(data);
+  const boss = victoryData.bossBattles.find((item) => item.id === 'boss-demo-data-structures');
+  boss.createdAt = '2026-12-01T05:00:00.000Z';
+  boss.defeatedAt = '2026-12-04T05:00:00.000Z';
+  boss.status = 'defeated';
+  boss.rewardXp = 75;
+  boss.hits = Object.fromEntries(boss.cardIds.map((cardId) => [cardId,['2026-12-02','2026-12-04']]));
+  for (const card of victoryData.analogies.filter((item) => boss.cardIds.includes(item.id))) card.status = 'verified';
+  boss.attackLog = [
+    { analogyId:'analogy-demo-array', rating:'forgotten', damage:0 },
+    { analogyId:'analogy-demo-array', rating:'forgotten', damage:0 },
+    { analogyId:'analogy-demo-stack', rating:'forgotten', damage:0 },
+    { analogyId:'analogy-demo-array', rating:'remembered', damage:1 },
+    { analogyId:'analogy-demo-array', rating:'remembered', damage:1 },
+    { analogyId:'analogy-demo-stack', rating:'remembered', damage:1 },
+    { analogyId:'analogy-demo-tree', rating:'remembered', damage:1 },
+  ];
+  const html = renderModal({ type:'boss-attack-summary', status:'defeated', bossId:boss.id, rewardXp:75 },victoryData);
+  assert.match(html,/class="boss-victory-backdrop"/);
+  assert.match(html,/討伐成功/);
+  assert.match(html,/4 天/);
+  assert.match(html,/7 次/);
+  assert.match(html,/5 張/);
+  assert.match(html,/陣列（Array） · 忘了 2 次/);
+  assert.match(html,/\+75 XP/);
+  assert.match(html,/資料結構第二章期中考 討伐者/);
+  assert.match(html,/data-action="equip-boss-title"/);
+});
+
 test('onboarding earns first XP before optional analogy cards in Google and demo modes', () => {
   const emptyGoogle = {
     ...structuredClone(data),

@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { dateKey, formatDate, getGreeting } from '../domain/date.js';
+import { dateKey, dayDifference, formatDate, getGreeting } from '../domain/date.js';
 import { DEFAULT_XP_RULES, getActivityStatus, getLevel, levelThreshold, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
 import { buildLearningHeatmap, buildStats, buildWeeklyReview } from '../services/statsService.js';
 import { getRecommendations } from '../services/questService.js';
@@ -243,11 +243,43 @@ function renderQuestCard(quest, data, index, { compact = false } = {}, language 
   return `<article class="quest-card quest-card-primary"><div class="quest-primary-heading"><div class="badge-row"><span class="badge badge-success">${icon('spark', 14)} ${title}</span>${quest.skill?.status === 'decaying' ? badge(translateText('技能需要回溫',language), 'caution') : ''}${quest.isBlocked ? badge(translateText('卡關任務',language), 'warning') : ''}</div><button class="icon-button subtle" aria-label="${escapeHtml(translateText('任務選項',language))}" data-action="edit-quest" data-id="${escapeHtml(quest.id)}">${icon('edit', 18)}</button></div><h2>${escapeHtml(quest.title)}</h2><p class="quest-description">${escapeHtml(quest.description || translateText('安排一段專注練習，完成後記下成果。',language))}</p><div class="metadata-row"><span>${icon('skills', 15)} ${escapeHtml(skill?.name || translateText('未指定技能',language))}</span><span>${icon('spark', 15)} ${escapeHtml(t('difficulty-label',{difficulty:translateText(difficultyLabels[quest.difficulty] || '中等',language)},language))}</span><span>${icon('clock', 15)} ${escapeHtml(t('estimated-minutes',{n:quest.estimatedDurationMin},language))}</span>${analogy ? `<span>${icon('book', 15)} ${escapeHtml(analogy.concept)}</span>` : ''}</div><div class="quest-reason"><div class="reason-icon">${icon(quest.skill?.status === 'decaying' || quest.isBlocked ? 'alert' : 'spark', 17)}</div><div><span>${escapeHtml(translateText('推薦原因',language))}</span><p>${escapeHtml(quest.reason || translateText('這項任務符合目前的技能練習安排。',language))}</p></div><button class="button button-primary" data-action="start-quest" data-id="${escapeHtml(quest.id)}">${escapeHtml(translateText('記錄練習',language))} ${icon('arrow', 17)}</button></div></article>`;
 }
 
-function bossMonster(boss, language) {
-  const palettes = [['#9b5262','#f5c7a5'],['#5c709b','#d9d7c6'],['#537e68','#e9cd82'],['#8a6a9e','#edc3d4']];
-  const seed = [...String(boss.id || boss.name)].reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  const [main, horn] = palettes[seed % palettes.length];
-  return `<svg class="boss-monster" viewBox="0 0 180 112" role="img" aria-label="${escapeHtml(bossText('考前頭目','Exam boss',language))}"><path fill="${main}" d="M43 78c0-25 15-43 37-49L70 9l28 14 16-17 2 26c15 11 23 25 23 46 0 13-10 22-24 22H66C52 100 43 91 43 78Z"/><path fill="${horn}" d="m76 30-18-17 2 27m51-6 17-18-3 30"/><path fill="#fff" d="M74 57a5 5 0 1 0 0 10 5 5 0 0 0 0-10m39 0a5 5 0 1 0 0 10 5 5 0 0 0 0-10"/><path fill="#273b45" d="M82 79q14 10 28 0-12 24-28 0Z"/></svg>`;
+function bossMonster(boss, language, hpRatio = 1) {
+  const palettes = [
+    ['#9b5262','#f5c7a5'],['#5c709b','#d9d7c6'],['#537e68','#e9cd82'],
+    ['#8a6a9e','#edc3d4'],['#a56b3d','#f0d293'],['#397e88','#b2e1cf'],
+  ];
+  const seedSource = (boss.lectures || []).filter(Boolean).sort((first,second)=>first.localeCompare(second)).join('|') || boss.name || boss.id;
+  const seed = [...String(seedSource)].reduce((value, char) => (value * 31 + char.codePointAt(0)) >>> 0, 17);
+  const [main, accent] = palettes[seed % palettes.length];
+  const bodyShapes = [
+    'M39 78c0-27 19-49 51-49s51 22 51 49c0 15-11 25-26 25H65C50 103 39 93 39 78Z',
+    'M42 77c0-23 19-43 48-48 29 5 48 25 48 48 0 19-12 27-28 27H70c-16 0-28-8-28-27Z',
+    'M46 80c0-34 17-51 44-51s44 17 44 51c0 12-9 23-23 23H69c-14 0-23-11-23-23Z',
+  ];
+  const horns = [
+    '<path d="M68 39 53 14l27 18Zm44 0 15-25-27 18Z"/>',
+    '<path d="m86 31 4-24 15 25Z"/>',
+    '<path d="m68 39-11-20 22 14Zm22-6 1-25 12 25Zm22 6 15-21-5 28Z"/>',
+  ][seed % 3];
+  const eyeStyles = [
+    '<circle cx="73" cy="62" r="9" fill="#fff"/><circle cx="111" cy="62" r="9" fill="#fff"/><circle cx="76" cy="64" r="4" fill="#273b45"/><circle cx="108" cy="64" r="4" fill="#273b45"/>',
+    '<path d="M64 62q9-14 19 0-9 13-19 0Zm38 0q9-14 19 0-9 13-19 0Z" fill="#fff"/><circle cx="74" cy="62" r="4" fill="#273b45"/><circle cx="112" cy="62" r="4" fill="#273b45"/>',
+    '<ellipse cx="73" cy="62" rx="7" ry="10" fill="#fff"/><ellipse cx="111" cy="62" rx="7" ry="10" fill="#fff"/><ellipse cx="75" cy="64" rx="3" ry="5" fill="#273b45"/><ellipse cx="109" cy="64" rx="3" ry="5" fill="#273b45"/>',
+  ][seed % 3];
+  const mood = hpRatio > .55 ? 'calm' : hpRatio > .2 ? 'nervous' : 'critical';
+  const brows = mood === 'calm' ? '' : mood === 'nervous'
+    ? '<path d="m65 49 18 3m20-3 18 3" fill="none" stroke="#523741" stroke-width="3" stroke-linecap="round"/>'
+    : '<path d="m66 54 18-5m19 5 18-5" fill="none" stroke="#523741" stroke-width="4" stroke-linecap="round"/>';
+  const mouth = mood === 'calm'
+    ? '<path d="M81 79q9 8 18 0" fill="none" stroke="#273b45" stroke-width="4" stroke-linecap="round"/>'
+    : mood === 'nervous'
+      ? '<path d="M80 84q10-9 20 0" fill="none" stroke="#273b45" stroke-width="4" stroke-linecap="round"/>'
+      : '<ellipse cx="90" cy="82" rx="8" ry="11" fill="#273b45"/><ellipse cx="90" cy="79" rx="3" ry="3" fill="#fff"/>';
+  const cracks = hpRatio <= .2
+    ? '<path class="boss-monster-cracks" d="m119 37-8 13 8 5-9 14m-48-8 9 7-5 10" fill="none" stroke="#513b43" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    : '';
+  const sweat = mood === 'critical' ? '<path d="M129 46c0 5-4 8-7 5-2-2 0-6 4-11 2 2 3 4 3 6Z" fill="#b9e9f1"/>' : '';
+  return `<svg class="boss-monster is-${mood}" data-style="${seed % 3}" data-mood="${mood}" viewBox="0 0 180 112" role="img" aria-label="${escapeHtml(`${boss.name} · ${bossText('考前頭目','Exam boss',language)}`)}"><path d="${bodyShapes[seed % bodyShapes.length]}" fill="${main}"/><g fill="${accent}" stroke="${main}" stroke-width="5" stroke-linejoin="round">${horns}</g>${eyeStyles[seed % eyeStyles.length]}${brows}${mouth}${cracks}${sweat}</svg>`;
 }
 
 function bossStatusLabel(status, language) {
@@ -305,7 +337,7 @@ function renderBossCard(boss, data, now, language = 'zh-TW', compact = false) {
     `${state.unfinishableShields.length} drafts are still unverified and cannot be defeated before the exam.`,language,
   ));
   const impossibleNote = impossibleNotes.length ? `<p class="boss-impossible-note">${impossibleNotes.map(escapeHtml).join('<br/>')}</p>` : '';
-  return `<article class="panel boss-battle-card ${compact?'is-compact':''} status-${status}"><div class="boss-card-heading">${bossMonster(boss,language)}<div class="boss-heading-copy"><span class="badge ${status==='active'?'badge-warning':'badge-success'}">${escapeHtml(bossStatusLabel(status,language))}</span><h2>${escapeHtml(boss.name)}</h2><small>${escapeHtml(boss.lectures.join(' · ') || bossText('指定類比卡','Selected analogy cards',language))}</small></div><div class="boss-hp-copy"><strong>${escapeHtml(hpCopy)}</strong><small>${escapeHtml(bossText('考試日','Exam date',language))} · ${escapeHtml(boss.deadline)}</small></div></div><div class="boss-health-track" role="progressbar" aria-label="${escapeHtml(bossText('剩餘 Boss 護甲','Remaining boss armor',language))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${healthPercent}" aria-valuetext="${escapeHtml(hpCopy)}"><span style="width:${healthPercent}%"></span></div><div class="boss-battle-meta"><span>${escapeHtml(countdown)}</span>${state.shields.length?`<span>${state.shields.length} ${escapeHtml(bossText('張鎖住護甲','locked armor cards',language))}</span>`:''}<div class="boss-actions">${attackActions}</div></div>${impossibleNote}${state.weakCards.length?`<p class="boss-weak-note">${escapeHtml(bossText('需要補強：','Review these weak points: ',language))}${state.weakCards.map((card)=>escapeHtml(card.concept)).join('、')}</p>`:''}${!compact?`<details class="boss-card-details"><summary>${escapeHtml(bossText('查看講義卡片與攻擊紀錄','Cards and attack history',language))}</summary><ul class="boss-card-list">${cardRows || `<li>${escapeHtml(bossText('目前沒有可用卡片','No active cards',language))}</li>`}</ul><h3>${escapeHtml(bossText('最近攻擊','Recent attacks',language))}</h3><ul class="boss-attack-log">${attackRows || `<li>${escapeHtml(bossText('尚無攻擊紀錄','No attacks yet',language))}</li>`}</ul></details>`:''}</article>`;
+  return `<article class="panel boss-battle-card ${compact?'is-compact':''} status-${status}"><div class="boss-card-heading">${bossMonster(boss,language,state.maxHp?state.hp/state.maxHp:1)}<div class="boss-heading-copy"><span class="badge ${status==='active'?'badge-warning':'badge-success'}">${escapeHtml(bossStatusLabel(status,language))}</span><h2>${escapeHtml(boss.name)}</h2><small>${escapeHtml(boss.lectures.join(' · ') || bossText('指定類比卡','Selected analogy cards',language))}</small></div><div class="boss-hp-copy"><strong>${escapeHtml(hpCopy)}</strong><small>${escapeHtml(bossText('考試日','Exam date',language))} · ${escapeHtml(boss.deadline)}</small></div></div><div class="boss-health-track" role="progressbar" aria-label="${escapeHtml(bossText('剩餘 Boss 護甲','Remaining boss armor',language))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${healthPercent}" aria-valuetext="${escapeHtml(hpCopy)}"><span style="width:${healthPercent}%"></span></div><div class="boss-battle-meta"><span>${escapeHtml(countdown)}</span>${state.shields.length?`<span>${state.shields.length} ${escapeHtml(bossText('張鎖住護甲','locked armor cards',language))}</span>`:''}<div class="boss-actions">${attackActions}</div></div>${impossibleNote}${state.weakCards.length?`<p class="boss-weak-note">${escapeHtml(bossText('需要補強：','Review these weak points: ',language))}${state.weakCards.map((card)=>escapeHtml(card.concept)).join('、')}</p>`:''}${!compact?`<details class="boss-card-details"><summary>${escapeHtml(bossText('查看講義卡片與攻擊紀錄','Cards and attack history',language))}</summary><ul class="boss-card-list">${cardRows || `<li>${escapeHtml(bossText('目前沒有可用卡片','No active cards',language))}</li>`}</ul><h3>${escapeHtml(bossText('最近攻擊','Recent attacks',language))}</h3><ul class="boss-attack-log">${attackRows || `<li>${escapeHtml(bossText('尚無攻擊紀錄','No attacks yet',language))}</li>`}</ul></details>`:''}</article>`;
 }
 
 function renderBossDashboard(data, now, language) {
@@ -584,6 +616,39 @@ function removeDuplicateLectureEvidence(body, concepts, language) {
   return body;
 }
 
+function renderBossVictory(modal, data, language) {
+  const boss = (data.bossBattles || []).find((item) => item.id === modal.bossId);
+  if (!boss) return '';
+  const timezone = data.profile?.timezone || 'Asia/Taipei';
+  const startedAt = new Date(boss.createdAt);
+  const defeatedAt = new Date(boss.defeatedAt || boss.updatedAt);
+  const battleDays = Number.isNaN(startedAt.getTime()) || Number.isNaN(defeatedAt.getTime())
+    ? 1
+    : Math.max(1, dayDifference(dateKey(startedAt, timezone), dateKey(defeatedAt, timezone)) + 1);
+  const attackLog = boss.attackLog || [];
+  const defeatedCards = (boss.cardIds || []).filter((cardId) => {
+    const card = data.analogies.find((item) => item.id === cardId);
+    return card && card.status !== 'archived' && new Set(boss.hits?.[cardId] || []).size >= 2;
+  });
+  const forgottenCounts = new Map();
+  for (const entry of attackLog) {
+    if (entry.rating !== 'forgotten') continue;
+    forgottenCounts.set(entry.analogyId, (forgottenCounts.get(entry.analogyId) || 0) + 1);
+  }
+  const hardestCount = Math.max(0, ...forgottenCounts.values());
+  const hardestCards = [...forgottenCounts.entries()]
+    .filter(([, count]) => count === hardestCount && count > 0)
+    .map(([cardId]) => data.analogies.find((item) => item.id === cardId)?.concept)
+    .filter(Boolean);
+  const hardestText = hardestCards.length
+    ? `${hardestCards.join('、')} · ${bossText(`忘了 ${hardestCount} 次`,`Forgot ${hardestCount} times`,language)}`
+    : bossText('沒有答錯紀錄','No wrong answers recorded',language);
+  const title = bossText(`${boss.name} 討伐者`,`${boss.name} Slayer`,language);
+  const rewardXp = Number(modal.rewardXp ?? boss.rewardXp) || 0;
+  const close = `<button class="icon-button boss-victory-close" type="button" data-action="close-modal" aria-label="${escapeHtml(bossText('關閉結算','Close victory summary',language))}">×</button>`;
+  return `<div class="boss-victory-backdrop"><section class="boss-victory-screen" role="dialog" aria-modal="true" aria-labelledby="boss-victory-title">${close}<header class="boss-victory-heading"><div class="boss-victory-monster">${bossMonster(boss,language,0)}</div><span class="boss-victory-kicker">${escapeHtml(bossText('討伐成功','VICTORY',language))}</span><h1 id="boss-victory-title">${escapeHtml(boss.name)} ${escapeHtml(bossText('已擊敗！','defeated!',language))}</h1><p>${escapeHtml(bossText('所有護甲都已擊破，這場戰鬥由你獲勝。','Every armor point is broken. You won this battle.',language))}</p></header><section class="boss-victory-stats" aria-label="${escapeHtml(bossText('戰鬥統計','Battle statistics',language))}"><article><span>${escapeHtml(bossText('戰鬥天數','Days in battle',language))}</span><strong>${battleDays} ${escapeHtml(bossText('天','days',language))}</strong></article><article><span>${escapeHtml(bossText('攻擊次數','Attacks',language))}</span><strong>${attackLog.length} ${escapeHtml(bossText('次','attacks',language))}</strong></article><article><span>${escapeHtml(bossText('擊破卡片','Cards defeated',language))}</span><strong>${defeatedCards.length} ${escapeHtml(bossText('張','cards',language))}</strong></article><article class="boss-victory-hardest"><span>${escapeHtml(bossText('最難突破','Toughest card',language))}</span><strong>${escapeHtml(hardestText)}</strong></article></section><section class="boss-victory-reward"><span>${escapeHtml(bossText('本場獎勵','BATTLE REWARD',language))}</span><strong>+${rewardXp} XP</strong><p>${escapeHtml(bossText('解鎖稱號','Title unlocked',language))} · ${escapeHtml(title)}</p></section><div class="modal-actions boss-victory-actions"><button type="button" class="button button-secondary" data-action="equip-boss-title" data-id="${escapeHtml(boss.id)}">${escapeHtml(bossText('佩戴討伐稱號','Equip slayer title',language))}</button><button type="button" class="button button-primary" data-action="close-modal">${escapeHtml(bossText('完成','Continue',language))}</button></div></section></div>`;
+}
+
 export function renderModal(modal, data, language = 'zh-TW') {
   if (!modal) return '';
   const close = `<button class="icon-button modal-close" type="button" data-action="close-modal" aria-label="關閉">×</button>`;
@@ -613,6 +678,7 @@ export function renderModal(modal, data, language = 'zh-TW') {
   if(modal.type==='boss-deadline') return wrap(bossText('修改考試日期','Edit exam date',language),modal.bossName,`<label class="field"><span>${escapeHtml(bossText('新的考試日期','New exam date',language))}</span><input type="date" name="deadline" min="${escapeHtml(modal.minDate)}" value="${escapeHtml(modal.deadline)}" required /></label><input type="hidden" name="id" value="${escapeHtml(modal.id)}"/><div class="modal-actions"><button type="button" class="button button-secondary" data-action="close-modal">${escapeHtml(bossText('取消','Cancel',language))}</button><button type="submit" class="button button-primary">${escapeHtml(bossText('保存日期','Save date',language))}</button></div>`,'boss-deadline');
   if(modal.type==='boss-attack-summary') {
     const defeated=modal.status==='defeated';
+    if (defeated) return renderBossVictory(modal,data,language);
     const weak=modal.weakCards||[];
     const hitFeedback = modal.lastHitFeedback
       ? `<div class="boss-hit-feedback ${modal.lastHitFeedback==='break'?'is-break':''}" role="status" aria-live="polite"><strong>${escapeHtml(modal.lastHitFeedback==='break'?bossText('擊破！','Armor broken!',language):bossText('−1 護甲','−1 armor',language))}</strong><span>${escapeHtml(modal.lastHitConcept||'')}</span></div>`
