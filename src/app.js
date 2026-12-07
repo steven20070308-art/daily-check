@@ -20,7 +20,7 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
-import { createBossBattle, getBossState, settleBossBattles } from './services/bossBattleService.js';
+import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
 
 const app = document.querySelector('#app');
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
@@ -817,6 +817,19 @@ async function handleClick(event) {
     modal = { type:'boss-create', minDate:shiftDateKey(dateKey(new Date(),data.profile.timezone),1), lectures:[] };
     render(); return;
   }
+  if (action === 'edit-boss-deadline') {
+    const boss = (data.bossBattles || []).find((item) => item.id === id);
+    if (!boss || !['active','retreated'].includes(boss.status)) { toast('只有進行中或已撤退的 Boss 可以修改考試日期。','error'); return; }
+    const today = dateKey(new Date(),data.profile.timezone);
+    modal = { type:'boss-deadline', id:boss.id, bossName:boss.name, deadline:boss.deadline, minDate:shiftDateKey(today,1) };
+    render(); return;
+  }
+  if (action === 'abandon-boss') {
+    const boss = (data.bossBattles || []).find((item) => item.id === id);
+    if (!boss || !['active','retreated'].includes(boss.status)) { toast('這場 Boss 戰目前不能放棄。','error'); return; }
+    openConfirmation('放棄這場 Boss 戰？',`放棄「${boss.name}」後會保留在歷史紀錄，不會獲得 XP 或稱號。`,{type:'abandon-boss',id:boss.id});
+    return;
+  }
   if (action === 'start-boss-attack') {
     const boss = (data.bossBattles || []).find((item) => item.id === id);
     if (!boss) { toast('找不到這場 Boss 戰。', 'error'); return; }
@@ -1213,6 +1226,19 @@ async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
   if (operation.type === 'delete-cloud-data') { await deleteGoogleCloudData(); return; }
+  if (operation.type === 'abandon-boss') {
+    try {
+      abandonBossBattle(operation.id);
+      modal = null;
+      render();
+      toast('Boss 戰已放棄，沒有發放 XP 獎勵。');
+    } catch (error) {
+      modal = null;
+      render();
+      toast(error.message || '無法放棄這場 Boss 戰。','error');
+    }
+    return;
+  }
   const beforeOperation = operation.type === 'undo-activity' ? repository.load() : null;
   if (operation.type === 'archive-quest') archiveQuest(operation.id);
   if (operation.type === 'archive-skill') setSkillArchived(operation.id,true);
@@ -1316,6 +1342,12 @@ async function handleSubmit(event) {
       location.hash = '#/bosses';
       render();
       toast(`Boss「${boss.name}」已建立，包含 ${boss.cardIds.length} 張固定卡片。`); return;
+    }
+    if (formType === 'boss-deadline') {
+      const boss = updateBossBattleDeadline(values.id,values.deadline);
+      modal = null;
+      render();
+      toast(`「${boss.name}」考試日期已更新為 ${boss.deadline}，戰鬥已恢復。`); return;
     }
     if (formType === 'quest') {
       values.isBlocked = form.elements.isBlocked.checked;

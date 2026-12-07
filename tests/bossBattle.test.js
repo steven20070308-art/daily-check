@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { createBossBattle, getBossState, settleBossBattles } from '../src/services/bossBattleService.js';
+import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
 import { completeAnalogyReview } from '../src/services/reviewService.js';
 
 class MemoryStorage {
@@ -67,32 +67,117 @@ test('unverified cards remain shields while forgotten and fuzzy ratings mark wea
   const { repository, boss, card } = createBattleRepository({ includeDraft:true });
   let state = repository.load();
   let battleState = getBossState(boss,state.analogies,'2026-12-04');
-  assert.equal(battleState.maxHp, 2);
+  assert.equal(battleState.maxHp, 4);
+  assert.equal(battleState.hp, 4);
   assert.equal(battleState.shields.length, 1);
 
   completeAnalogyReview(card.id, { rating:'forgotten', advanceOnlyWhenDue:true }, today, repository);
   state = repository.load();
   let savedBoss = state.bossBattles.find((item) => item.id === boss.id);
   assert.deepEqual(savedBoss.weakCardIds, [card.id]);
-  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-04').hp, 2);
+  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-04').hp, 4);
 
   completeAnalogyReview(card.id, { rating:'fuzzy', advanceOnlyWhenDue:true }, today, repository);
   state = repository.load();
   savedBoss = state.bossBattles.find((item) => item.id === boss.id);
   assert.equal(savedBoss.scratchCounts[card.id], 1);
   assert.equal(savedBoss.status, 'active');
-  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-04').hp, 2);
+  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-04').hp, 4);
 });
 
-test('Bosses retreat on the exam date without taking XP or healing armor', () => {
+test('a Boss cannot be defeated or rewarded while any shield remains', () => {
+  const { repository, boss, card } = createBattleRepository({ includeDraft:true });
+
+  completeAnalogyReview(card.id,{rating:'remembered'},new Date('2026-12-04T12:00:00.000Z'),repository);
+  completeAnalogyReview(card.id,{rating:'remembered'},new Date('2026-12-05T12:00:00.000Z'),repository);
+
+  const state = repository.load();
+  const savedBoss = state.bossBattles.find((item)=>item.id===boss.id);
+  const battleState = getBossState(savedBoss,state.analogies,'2026-12-05');
+  assert.equal(savedBoss.status,'active');
+  assert.equal(savedBoss.rewardXp,0);
+  assert.equal(state.profile.bossBonusXp,0);
+  assert.equal(battleState.status,'active');
+  assert.equal(battleState.hp,2);
+  assert.equal(battleState.maxHp,4);
+  assert.equal(battleState.progress,50);
+  assert.equal(battleState.shields.length,1);
+});
+
+test('verifying a shield does not increase max armor or make progress go backwards', () => {
+  const { repository, boss, card } = createBattleRepository({ includeDraft:true });
+  completeAnalogyReview(card.id,{rating:'remembered'},today,repository);
+  const before = repository.load();
+  const beforeState = getBossState(before.bossBattles[0],before.analogies,'2026-12-04');
+  const draftId = before.bossBattles[0].cardIds.find((id)=>id!==card.id);
+  repository.transact((state)=>{ state.analogies.find((item)=>item.id===draftId).status='verified'; });
+  const after = repository.load();
+  const afterState = getBossState(after.bossBattles[0],after.analogies,'2026-12-04');
+  assert.equal(beforeState.maxHp,4);
+  assert.equal(afterState.maxHp,4);
+  assert.equal(beforeState.progress,25);
+  assert.equal(afterState.progress,25);
+});
+
+test('daily recommendation is capped at ready cards and flags cards that need more days than remain', () => {
+  const { repository, boss } = createBattleRepository({ deadline:'2026-12-05' });
+  repository.transact((state)=>{
+    const original=state.analogies.find((item)=>item.id===boss.cardIds[0]);
+    for(let index=1;index<10;index+=1) state.analogies.push({...original,id:`verified-${index}`,concept:`Verified ${index}`,hits:undefined});
+    state.bossBattles[0].cardIds=state.analogies.filter((item)=>item.sourceLecture===boss.lectures[0]&&item.status==='verified').map((item)=>item.id);
+  });
+  const state=repository.load();
+  const battleState=getBossState(state.bossBattles[0],state.analogies,'2026-12-05');
+  assert.equal(battleState.status,'active');
+  assert.equal(battleState.readyCards.length,10);
+  assert.equal(battleState.dailyTarget,10);
+  assert.equal(battleState.unfinishableCards.length,10);
+  assert.equal(battleState.canAttack,true);
+});
+
+test('Boss remains active on exam date, then retreats the following day', () => {
   const { repository, boss, card } = createBattleRepository({ deadline:'2026-12-05' });
-  const settled = settleBossBattles(new Date('2026-12-05T02:00:00.000Z'), repository);
+  assert.deepEqual(settleBossBattles(new Date('2026-12-05T02:00:00.000Z'),repository),[]);
+  assert.equal(getBossState(repository.load().bossBattles[0],repository.load().analogies,'2026-12-05').status,'active');
+  const settled = settleBossBattles(new Date('2026-12-06T02:00:00.000Z'), repository);
   const state = repository.load();
   const savedBoss = state.bossBattles.find((item) => item.id === boss.id);
   assert.deepEqual(settled, [{ id:boss.id, status:'retreated' }]);
   assert.equal(savedBoss.status, 'retreated');
   assert.equal(savedBoss.rewardXp, 0);
   assert.equal(state.profile.bossBonusXp, 0);
-  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-05').hp, 2);
+  assert.equal(getBossState(savedBoss,state.analogies,'2026-12-06').hp, 2);
   assert.equal(savedBoss.hits[card.id], undefined);
+});
+
+test('legacy false victories with shields are reopened and their boss XP is reversed', () => {
+  const { repository, boss } = createBattleRepository({ includeDraft:true });
+  repository.transact((state)=>{
+    const saved=state.bossBattles.find((item)=>item.id===boss.id);
+    saved.status='defeated';
+    saved.defeatedAt='2026-12-04T12:00:00.000Z';
+    saved.rewardXp=55;
+    state.profile.bossBonusXp=55;
+  });
+  const settled=settleBossBattles(today,repository);
+  const state=repository.load();
+  const saved=state.bossBattles.find((item)=>item.id===boss.id);
+  assert.deepEqual(settled,[{id:boss.id,status:'active',repaired:true}]);
+  assert.equal(saved.status,'active');
+  assert.equal(saved.rewardXp,0);
+  assert.equal(state.profile.bossBonusXp,0);
+});
+
+test('a retreated Boss can resume with a future date, or be abandoned without rewards', () => {
+  const { repository, boss } = createBattleRepository({ deadline:'2026-12-05' });
+  settleBossBattles(new Date('2026-12-06T12:00:00.000Z'),repository);
+  assert.throws(()=>updateBossBattleDeadline(boss.id,'2026-12-06',new Date('2026-12-06T12:00:00.000Z'),repository),/今天之後/);
+  const resumed=updateBossBattleDeadline(boss.id,'2026-12-10',new Date('2026-12-06T12:00:00.000Z'),repository);
+  assert.equal(resumed.status,'active');
+  assert.equal(resumed.deadline,'2026-12-10');
+  const abandoned=abandonBossBattle(boss.id,new Date('2026-12-06T13:00:00.000Z'),repository);
+  assert.equal(abandoned.status,'abandoned');
+  assert.equal(abandoned.rewardXp,0);
+  assert.equal(repository.load().profile.bossBonusXp,0);
+  assert.equal(getBossState(abandoned,repository.load().analogies,'2026-12-06').status,'abandoned');
 });

@@ -13,32 +13,51 @@ function rememberedDates(boss, cardId) {
   return [...new Set((boss.hits?.[cardId] || []).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))].slice(0, 2);
 }
 
+function isValidDateKey(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function getBossState(boss, analogies, today) {
   const cards = activeCards(boss, analogies);
   const verified = cards.filter((card) => card.status === 'verified');
   const shields = cards.filter((card) => card.status !== 'verified');
-  const hp = verified.reduce((sum, card) => sum + Math.max(0, 2 - rememberedDates(boss, card.id).length), 0);
+  const armorLeft = (card) => card.status === 'verified' ? Math.max(0, 2 - rememberedDates(boss, card.id).length) : 2;
+  const hp = cards.reduce((sum, card) => sum + armorLeft(card), 0);
+  const maxHp = cards.length * 2;
   const weakCards = verified.filter((card) => (boss.weakCardIds || []).includes(card.id));
   const daysLeft = Math.max(0, dayDifference(today, boss.deadline));
-  const defeated = boss.status === 'defeated' || (verified.length > 0 && hp === 0);
-  const status = defeated ? 'defeated'
-    : boss.status === 'retreated' || (boss.status === 'active' && today >= boss.deadline) ? 'retreated'
-      : boss.status;
-  const readyCards = verified.filter((card) => rememberedDates(boss, card.id).length < 2 && !rememberedDates(boss, card.id).includes(today));
+  const hasDefeated = shields.length === 0 && hp === 0 && (cards.length > 0 || boss.status === 'defeated');
+  const status = hasDefeated ? 'defeated'
+    : boss.status === 'abandoned' ? 'abandoned'
+      : boss.status === 'retreated' || (boss.status === 'active' && today > boss.deadline) ? 'retreated'
+        : 'active';
+  const readyCards = status === 'active'
+    ? verified.filter((card) => rememberedDates(boss, card.id).length < 2 && !rememberedDates(boss, card.id).includes(today))
+    : [];
+  const availableAttackDays = status === 'active' ? Math.max(1, dayDifference(today, boss.deadline) + 1) : 0;
+  const unfinishableCards = status === 'active'
+    ? verified.filter((card) => 2 - rememberedDates(boss, card.id).length > availableAttackDays)
+    : [];
+  const dailyTarget = readyCards.length && availableAttackDays
+    ? Math.min(readyCards.length, Math.ceil(hp / availableAttackDays))
+    : 0;
   return {
     cards,
     verified,
     readyCards,
     shields,
     weakCards,
+    unfinishableCards,
     hp,
-    maxHp: verified.length * 2,
-    damagedArmor: verified.length * 2 - hp,
+    maxHp,
+    damagedArmor: maxHp - hp,
     daysLeft,
-    dailyTarget: daysLeft > 0 ? Math.ceil(hp / daysLeft) : hp,
+    dailyTarget,
     status,
     canAttack: status === 'active' && readyCards.length > 0,
-    progress: verified.length ? Math.round((verified.length * 2 - hp) / (verified.length * 2) * 100) : 0,
+    progress: maxHp ? Math.round((maxHp - hp) / maxHp * 100) : 0,
   };
 }
 
@@ -64,10 +83,43 @@ export function createBossBattle({ name, lectures, deadline, cardIds: requestedC
       id: `boss-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
       name: name.trim(), lectures: selectedLectures, cardIds, deadline,
       status: 'active', hits: {}, weakCardIds: [], scratchCounts: {}, attackLog: [],
-      createdAt: now.toISOString(), updatedAt: now.toISOString(), defeatedAt: '', retreatedAt: '', rewardXp: 0,
+      createdAt: now.toISOString(), updatedAt: now.toISOString(), defeatedAt: '', retreatedAt: '', abandonedAt: '', rewardXp: 0,
     };
     state.bossBattles.push(battle);
     return battle;
+  });
+  return result;
+}
+
+export function updateBossBattleDeadline(id, deadline, now = new Date(), dataRepository = repository) {
+  const data = dataRepository.load();
+  const today = dateKey(now, data.profile.timezone);
+  if (!isValidDateKey(deadline) || deadline <= today) {
+    throw new Error('考試日期請選擇今天之後的有效日期。');
+  }
+  const { result } = dataRepository.transact((state) => {
+    const boss = (state.bossBattles || []).find((item) => item.id === id);
+    if (!boss || !['active', 'retreated'].includes(boss.status)) throw new Error('只有進行中或已撤退的 Boss 可以修改考試日期。');
+    boss.deadline = deadline;
+    boss.status = 'active';
+    boss.retreatedAt = '';
+    boss.updatedAt = now.toISOString();
+    return boss;
+  });
+  return result;
+}
+
+export function abandonBossBattle(id, now = new Date(), dataRepository = repository) {
+  const { result } = dataRepository.transact((state) => {
+    const boss = (state.bossBattles || []).find((item) => item.id === id);
+    if (!boss || !['active', 'retreated'].includes(boss.status)) throw new Error('這場 Boss 戰目前不能放棄。');
+    boss.status = 'abandoned';
+    boss.abandonedAt = now.toISOString();
+    boss.retreatedAt = '';
+    boss.defeatedAt = '';
+    boss.rewardXp = 0;
+    boss.updatedAt = now.toISOString();
+    return boss;
   });
   return result;
 }
@@ -127,14 +179,28 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
 export function settleBossBattles(now = new Date(), dataRepository = repository) {
   const data = dataRepository.load();
   const today = dateKey(now, data.profile.timezone);
-  const hasSettlements = (data.bossBattles || []).some((boss) => boss.status === 'active'
-    && ['retreated','defeated'].includes(getBossState(boss, data.analogies, today).status));
+  const hasSettlements = (data.bossBattles || []).some((boss) => {
+    const state = getBossState(boss, data.analogies, today);
+    return (boss.status === 'active' && ['retreated','defeated'].includes(state.status))
+      || (boss.status === 'defeated' && (state.shields.length > 0 || state.hp > 0));
+  });
   if (!hasSettlements) return [];
   return dataRepository.transact((state) => {
     const settled = [];
     for (const boss of state.bossBattles || []) {
+      const battleState = getBossState(boss, state.analogies, today);
+      if (boss.status === 'defeated' && (battleState.shields.length > 0 || battleState.hp > 0)) {
+        state.profile.bossBonusXp = Math.max(0, (Number(state.profile.bossBonusXp) || 0) - (Number(boss.rewardXp) || 0));
+        boss.status = today > boss.deadline ? 'retreated' : 'active';
+        boss.defeatedAt = '';
+        boss.rewardXp = 0;
+        boss.retreatedAt = boss.status === 'retreated' ? now.toISOString() : '';
+        boss.updatedAt = now.toISOString();
+        settled.push({ id:boss.id, status:boss.status, repaired:true });
+        continue;
+      }
       if (boss.status !== 'active') continue;
-      const status = getBossState(boss, state.analogies, today).status;
+      const status = battleState.status;
       if (status === 'defeated') {
         boss.status = 'defeated';
         boss.defeatedAt ||= now.toISOString();

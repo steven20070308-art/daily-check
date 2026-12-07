@@ -104,7 +104,7 @@ export function prepareUserDataImport(contents, currentState) {
     || !Array.isArray(boss.cardIds) || boss.cardIds.length > 500
     || !Array.isArray(boss.lectures) || boss.lectures.length > 20
     || !/^\d{4}-\d{2}-\d{2}$/.test(boss.deadline || '')
-    || !['active', 'defeated', 'retreated'].includes(boss.status)
+    || !['active', 'defeated', 'retreated', 'abandoned'].includes(boss.status)
     || !boss.hits || typeof boss.hits !== 'object' || Array.isArray(boss.hits))) {
     throw new Error('備份中的 Boss 戰資料不完整，未匯入任何資料。');
   }

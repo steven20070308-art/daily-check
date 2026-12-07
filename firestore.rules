@@ -8,10 +8,10 @@ rules_version = '2';
 //   one record per document. Records include id, ownerUid, and updatedAt.
 // - users/{uid}/bossBattles/{id} stores one exam Boss, its fixed card IDs,
 //   two-day remembered hits per card, weak-card IDs, capped attack history,
-//   status, and a player-XP reward.
+//   status (including an explicit abandoned state), and a player-XP reward.
 //   id/ownerUid/createdAt/cardIds/lectures are immutable; name is 1-120 chars,
 //   lectures contain 1-20 groups, cardIds contain 1-500 IDs, deadline is
-//   YYYY-MM-DD, status is active|defeated|retreated, hits and scratchCounts are
+//   YYYY-MM-DD, status is active|defeated|retreated|abandoned, hits and scratchCounts are
 //   maps keyed only by cardIds (max 500), weakCardIds has at most 500 entries,
 //   attackLog has at most 120 entries, and rewardXp is an integer 0-10000.
 // - users/{uid}/dailyProgress/{date} stores one day's counters per document.
@@ -109,14 +109,14 @@ service cloud.firestore {
     function validBossBattle(uid, recordId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'rewardXp'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'rewardXp'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'abandonedAt', 'rewardXp'])
         && data.id == recordId
         && data.ownerUid == uid
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
         && data.lectures is list && data.lectures.size() > 0 && data.lectures.size() <= 20
         && data.cardIds is list && data.cardIds.size() > 0 && data.cardIds.size() <= 500
         && data.deadline is string && data.deadline.matches('^\\d{4}-\\d{2}-\\d{2}$')
-        && data.status in ['active', 'defeated', 'retreated']
+        && data.status in ['active', 'defeated', 'retreated', 'abandoned']
         && data.hits is map && data.hits.size() <= 500 && data.hits.keys().hasOnly(data.cardIds)
         && data.weakCardIds is list && data.weakCardIds.size() <= 500
         && data.scratchCounts is map && data.scratchCounts.size() <= 500 && data.scratchCounts.keys().hasOnly(data.cardIds)
@@ -130,26 +130,38 @@ service cloud.firestore {
 
     function validBossBattleUpdate(uid, recordId) {
       return validBossBattle(uid, recordId)
-        && resource.data.status == 'active'
+        && resource.data.status in ['active', 'retreated']
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.cardIds == resource.data.cardIds
         && request.resource.data.lectures == resource.data.lectures
         && ((request.resource.data.status == 'active'
-            && request.resource.data.defeatedAt == '' && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp == 0)
+            && request.resource.data.defeatedAt == '' && request.resource.data.retreatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp == 0)
           || (request.resource.data.status == 'defeated'
-            && validTimestamp(request.resource.data.defeatedAt) && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp > 0)
+            && validTimestamp(request.resource.data.defeatedAt) && request.resource.data.retreatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp > 0)
           || (request.resource.data.status == 'retreated'
-            && validTimestamp(request.resource.data.retreatedAt) && request.resource.data.defeatedAt == '' && request.resource.data.rewardXp == 0));
+            && validTimestamp(request.resource.data.retreatedAt) && request.resource.data.defeatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp == 0)
+          || (request.resource.data.status == 'abandoned'
+            && validTimestamp(request.resource.data.abandonedAt) && request.resource.data.defeatedAt == ''
+            && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp == 0));
     }
 
     function validBossBattleCreate(uid, recordId) {
       return validBossBattle(uid, recordId)
         && ((request.resource.data.status == 'active'
-            && request.resource.data.defeatedAt == '' && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp == 0)
+            && request.resource.data.defeatedAt == '' && request.resource.data.retreatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp == 0)
           || (request.resource.data.status == 'defeated'
-            && validTimestamp(request.resource.data.defeatedAt) && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp > 0)
+            && validTimestamp(request.resource.data.defeatedAt) && request.resource.data.retreatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp > 0)
           || (request.resource.data.status == 'retreated'
-            && validTimestamp(request.resource.data.retreatedAt) && request.resource.data.defeatedAt == '' && request.resource.data.rewardXp == 0));
+            && validTimestamp(request.resource.data.retreatedAt) && request.resource.data.defeatedAt == ''
+            && (!('abandonedAt' in request.resource.data) || request.resource.data.abandonedAt == '') && request.resource.data.rewardXp == 0)
+          || (request.resource.data.status == 'abandoned'
+            && validTimestamp(request.resource.data.abandonedAt) && request.resource.data.defeatedAt == ''
+            && request.resource.data.retreatedAt == '' && request.resource.data.rewardXp == 0));
     }
 
     function validTombstone(uid, recordId) {

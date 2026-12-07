@@ -1231,6 +1231,7 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 .boss-battle-card{overflow:hidden;border:1px solid var(--line);background:var(--surface)}
 .boss-battle-card.status-defeated{border-color:#86b990;background:linear-gradient(135deg,var(--surface),rgba(218,244,221,.5))}
 .boss-battle-card.status-retreated{border-color:#d8b77b}
+.boss-battle-card.status-abandoned{border-color:var(--line);opacity:.86}
 .boss-card-heading{display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:18px}
 .boss-monster{width:108px;height:76px;filter:drop-shadow(0 7px 7px rgba(50,40,40,.13))}
 .boss-heading-copy{min-width:0}
@@ -1243,6 +1244,8 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 .status-defeated .boss-health-track>span{background:linear-gradient(90deg,#54a66d,#8ac477)}
 .boss-battle-meta{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
 .boss-battle-meta>div{margin-left:auto}
+.boss-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.boss-impossible-note{margin:14px 0 0;padding:11px 13px;border:1px solid #e5a3a0;border-radius:12px;background:rgba(255,231,229,.68);color:#8e343b;font-size:13px}
 .boss-weak-note{padding:10px 12px;border:1px solid #e5a3a0;border-radius:12px;background:rgba(255,231,229,.68);color:#8e343b}
 .boss-card-details{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 .boss-card-details>summary{cursor:pointer;font-weight:700}
@@ -1268,6 +1271,7 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 .boss-reward-line{font-weight:800;color:#32804a}
 html[data-theme="dark"] .boss-battle-card.status-defeated{border-color:#477b56;background:linear-gradient(135deg,var(--surface),rgba(40,82,51,.28))}
 html[data-theme="dark"] .boss-battle-card.status-retreated{border-color:#80683d}
+html[data-theme="dark"] .boss-impossible-note{border-color:#895050;background:#432d2e;color:#f1b8b4}
 html[data-theme="dark"] .boss-health-track{background:#49393d}
 html[data-theme="dark"] .boss-card-row{background:#252d2a}
 html[data-theme="dark"] .boss-card-row.is-weak{border-color:#a65c5b}
@@ -1281,6 +1285,7 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
   .boss-hp-copy{grid-column:1/-1;display:flex;justify-content:space-between;text-align:left;padding-top:8px;border-top:1px solid var(--line)}
   .boss-battle-meta{align-items:flex-start}
   .boss-battle-meta>div{width:100%;margin-left:0}
+  .boss-actions{display:grid;grid-template-columns:1fr;width:100%}
   .boss-battle-meta .button{width:100%}
   .boss-card-row{grid-template-columns:54px minmax(0,1fr);gap:8px}
   .boss-card-row>small{grid-column:2;text-align:left}
