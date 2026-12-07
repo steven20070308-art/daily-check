@@ -211,7 +211,7 @@ function render() {
     return;
   }
   if (!hasAppSession()) {
-    app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError, notice: loginNotice });
+    app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError, notice: loginNotice, language: uiPreferences.language });
     translateRenderedApp(app, uiPreferences.language);
     return;
   }
@@ -775,7 +775,9 @@ async function handleClick(event) {
     return;
   }
   if (action === 'logout') {
-    void logOut(); return;
+    if (firebaseUser) void logOut();
+    else openConfirmation(t('demo-end-title',{},uiPreferences.language),t('demo-end-message',{},uiPreferences.language),{type:'end-demo'});
+    return;
   }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
@@ -1173,6 +1175,25 @@ function refreshLectureBatchState(batch) {
   if (!batch.discarded) writeLectureBatch(localStorage, batch);
 }
 
+function pauseLectureBatch(storageKey) {
+  const batch = lectureBatch?.storageKey === storageKey ? lectureBatch : null;
+  if (!batch) return;
+  batch.pausing = true;
+  batch.running = false;
+  batch.cancelRequested = true;
+  batch.concepts.forEach((item) => {
+    if (item.status === 'generating') {
+      item.status = 'waiting';
+      item.message = '';
+    }
+  });
+  batch.requestId = null;
+  lectureBatchController?.abort();
+  lectureBatchController = null;
+  lectureBatchRequestId += 1;
+  refreshLectureBatchState(batch);
+}
+
 function discardLectureBatch(storageKey) {
   const batch = lectureBatch?.storageKey === storageKey ? lectureBatch : null;
   if (batch) {
@@ -1211,6 +1232,7 @@ async function runLectureBatch(batch, jobs) {
   const requestId = ++lectureBatchRequestId;
   const controller = new AbortController();
   lectureBatchController = controller;
+  batch.pausing = false;
   batch.running = true;
   batch.cancelRequested = false;
   batch.requestId = requestId;
@@ -1245,11 +1267,11 @@ async function runLectureBatch(batch, jobs) {
         const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, { signal:jobController.signal });
         if (controller.signal.aborted) {
           refundAiRequest(aiRequest);
-          if (lectureBatch === batch) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
+          if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
           continue;
         }
         requestSucceeded = true;
-        if (lectureBatch !== batch) continue;
+        if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
         if (repository.storageKey !== batch.storageKey) {
           upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
           continue;
@@ -1261,7 +1283,7 @@ async function runLectureBatch(batch, jobs) {
         item.status = 'saved';
       } catch (error) {
         if (!requestSucceeded) refundAiRequest(aiRequest);
-        if (lectureBatch !== batch) continue;
+        if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
         const message = timedOut
           ? t('lecture-card-timeout',{},uiPreferences.language)
           : controller.signal.aborted || error?.name === 'AbortError'
@@ -1271,14 +1293,16 @@ async function runLectureBatch(batch, jobs) {
       } finally {
         window.clearTimeout(timeoutId);
         controller.signal.removeEventListener('abort', abortJob);
-        refreshLectureBatchState(batch);
-        if (lectureBatch === batch) updateLectureBatchPresentation(batch);
+        if (batch.requestId === requestId && !batch.pausing) {
+          refreshLectureBatchState(batch);
+          if (lectureBatch === batch) updateLectureBatchPresentation(batch);
+        }
       }
     }
   }
   try {
     await Promise.all(Array.from({ length:Math.min(2,activeJobs.length) }, () => worker()));
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted && batch.requestId === requestId && !batch.pausing) {
       activeJobs.filter((item) => !attempted.has(item.key)).forEach((item) => upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language)));
     }
   } finally {
@@ -1341,6 +1365,24 @@ async function runConfirmation() {
       render();
       toast(error.message || '無法放棄這場 Boss 戰。','error');
     }
+    return;
+  }
+  if (operation.type === 'end-demo') {
+    const clearData = app.querySelector('[data-demo-clear]')?.checked !== false;
+    studyFileController?.abort();
+    aiGenerationController?.abort();
+    if (clearData) {
+      discardLectureBatch(repository.storageKey);
+      resetDemoData();
+    } else {
+      pauseLectureBatch(repository.storageKey);
+    }
+    modal = null;
+    location.hash = '#/today';
+    writeSession(false);
+    repository.setNamespace('demo');
+    render();
+    toast(t(clearData?'demo-end-cleared':'demo-end-kept',{},uiPreferences.language));
     return;
   }
   const beforeOperation = operation.type === 'undo-activity' ? repository.load() : null;
