@@ -1228,6 +1228,7 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 /* Exam Boss battles */
 .boss-dashboard,.boss-battle-history,.boss-battle-list{display:grid;gap:18px;margin:24px 0}
 .boss-battle-list{grid-template-columns:1fr}
+.boss-create-button{white-space:nowrap}
 .boss-battle-card{overflow:hidden;border:1px solid var(--line);background:var(--surface)}
 .boss-battle-card.status-defeated{border-color:#86b990;background:linear-gradient(135deg,var(--surface),rgba(218,244,221,.5))}
 .boss-battle-card.status-retreated{border-color:#d8b77b}

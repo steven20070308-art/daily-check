@@ -281,8 +281,13 @@ function renderBossCard(boss, data, now, language = 'zh-TW', compact = false) {
       ? `${missingIds.length?`<button class="button button-secondary" type="button" data-action="retry-boss" data-id="${bossId}">${escapeHtml(bossText('用剩下的卡再戰','Fight again with remaining cards',language))}</button>`:''}<button class="button button-secondary" type="button" data-action="edit-boss-deadline" data-id="${bossId}">${escapeHtml(bossText('修改考試日並恢復','Edit date and resume',language))}</button>${abandonAction}`
       : status === 'defeated'
         ? `<button class="button button-secondary" type="button" data-action="equip-boss-title" data-id="${bossId}">${escapeHtml(bossText('佩戴討伐稱號','Equip slayer title',language))}</button>` : '';
+  const dailyProgress = state.dailyTarget
+    ? state.attacksToday >= state.dailyTarget
+      ? bossText('✓ 今日目標完成','✓ Today’s goal complete',language)
+      : bossText(`今天已攻擊 ${state.attacksToday} / ${state.dailyTarget}`,`Attacked ${state.attacksToday} / ${state.dailyTarget} today`,language)
+    : bossText('今天沒有可攻擊的已驗證卡。','No verified cards are ready to attack today.',language);
   const countdown = status === 'active'
-    ? state.verified.length ? `${state.daysLeft === 0 ? bossText('今天考試','Exam today',language) : `${state.daysLeft} ${bossText('天後考試','days to exam',language)}`} · ${bossText('今天建議攻擊','Suggested hits today',language)} ${state.dailyTarget}` : bossText('先檢查並驗證卡片，才能開始攻擊。','Verify a card before starting the attack.',language)
+    ? state.verified.length ? `${state.daysLeft === 0 ? bossText('今天考試','Exam today',language) : `${state.daysLeft} ${bossText('天後考試','days to exam',language)}`} · ${dailyProgress}` : bossText('先檢查並驗證卡片，才能開始攻擊。','Verify a card before starting the attack.',language)
     : status === 'retreated'
       ? `${state.damagedArmor} / ${state.maxHp} ${bossText('格護甲已擊破','armor broken',language)}`
       : status === 'defeated' ? `${boss.rewardXp || 0} XP · ${bossText('已獲得討伐稱號','Slayer title unlocked',language)}`
@@ -315,7 +320,7 @@ function renderBossPage(data, now, language) {
   const battles = data.bossBattles || [];
   const active = battles.filter((boss) => getBossState(boss,data.analogies,today).status === 'active');
   const history = battles.filter((boss) => getBossState(boss,data.analogies,today).status !== 'active');
-  const createButton = `<button type="button" class="button button-primary" data-action="new-boss" ${active.length<3?'':'disabled'}>${icon('plus',16)} ${escapeHtml(bossText('建立 Boss','Create a boss',language))}</button>`;
+  const createButton = `<button type="button" class="button button-primary boss-create-button" data-action="new-boss" ${active.length<3?'':'disabled'}>${icon('plus',16)} ${escapeHtml(bossText('建立 Boss','Create a boss',language))}</button>`;
   const intro = bossText('從講義建立固定卡片名單。每張卡一開始就有兩格護甲；要在不同日期各答對一次才能擊破。草稿是護盾，會先佔住血條；檢查並驗證後才能攻擊。','Build a fixed roster from lecture cards. Every card starts with two armor points; remember it on two different days to break them. Drafts are shields that occupy armor from the start; check and verify them before attacking.',language);
   return `${pageHeader(bossText('頭目戰','Boss battles',language),intro,createButton)}<section class="boss-battle-list">${active.length?active.map((boss)=>renderBossCard(boss,data,now,language)).join(''):`<article class="empty-card"><div class="empty-symbol">${icon('trophy',24)}</div><h3>${escapeHtml(bossText('還沒有進行中的 Boss','No active boss battles',language))}</h3><p>${escapeHtml(bossText('挑選一份講義或多份講義，設定考試日期，開始每日攻擊。','Choose one or more lecture groups, set the exam date, and start a daily attack routine.',language))}</p>${createButton}</article>`}</section>${history.length?`<section class="boss-battle-history"><div class="section-heading"><div><h2>${escapeHtml(bossText('討伐紀錄','Battle history',language))}</h2><p>${escapeHtml(bossText('擊敗、撤退和放棄的 Boss 都保存在這裡。','Defeated, retreated, and abandoned bosses stay here.',language))}</p></div></div>${history.map((boss)=>renderBossCard(boss,data,now,language)).join('')}</section>`:''}`;
 }

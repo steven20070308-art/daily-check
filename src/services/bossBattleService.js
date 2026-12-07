@@ -37,12 +37,19 @@ export function getBossState(boss, analogies, today) {
     ? verified.filter((card) => rememberedDates(boss, card.id).length < 2 && !rememberedDates(boss, card.id).includes(today))
     : [];
   const availableAttackDays = status === 'active' ? Math.max(1, dayDifference(today, boss.deadline) + 1) : 0;
+  const todayAttacks = (boss.attackLog || []).filter((entry) => entry.date === today);
+  const attacksToday = new Set(todayAttacks.map((entry) => entry.analogyId)).size;
+  const eligibleAtStartOfDay = status === 'active'
+    ? verified.filter((card) => rememberedDates(boss, card.id).filter((date) => date !== today).length < 2)
+    : [];
+  const damageToday = verified.filter((card) => rememberedDates(boss, card.id).includes(today)).length;
+  const hpAtStartOfDay = Math.min(maxHp, hp + damageToday);
   const unfinishableCards = status === 'active'
     ? verified.filter((card) => 2 - rememberedDates(boss, card.id).length > availableAttackDays)
     : [];
   const unfinishableShields = status === 'active' && availableAttackDays < 2 ? shields : [];
-  const dailyTarget = readyCards.length && availableAttackDays
-    ? Math.min(readyCards.length, Math.ceil(hp / availableAttackDays))
+  const dailyTarget = eligibleAtStartOfDay.length && availableAttackDays
+    ? Math.min(eligibleAtStartOfDay.length, Math.ceil(hpAtStartOfDay / availableAttackDays))
     : 0;
   return {
     cards,
@@ -52,6 +59,7 @@ export function getBossState(boss, analogies, today) {
     weakCards,
     unfinishableCards,
     unfinishableShields,
+    attacksToday,
     hp,
     maxHp,
     damagedArmor: maxHp - hp,

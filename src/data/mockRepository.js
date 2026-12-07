@@ -191,9 +191,32 @@ function migrateDemoBossShowcase(state, now) {
 
 function refreshExpiredDemoBoss(state, now) {
   const boss = (state.bossBattles || []).find((item) => item.id === 'boss-demo-data-structures');
-  if (!boss || ['defeated', 'abandoned'].includes(boss.status)) return false;
+  if (!boss) return false;
   const timezone = state.profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
   const today = dateKey(now, timezone);
+  if (['defeated', 'abandoned'].includes(boss.status)) {
+    const completedAt = (boss.status === 'defeated' ? boss.defeatedAt : boss.abandonedAt) || boss.updatedAt;
+    const completedDate = completedAt && Number.isFinite(Date.parse(completedAt))
+      ? dateKey(new Date(completedAt), timezone)
+      : today;
+    if (today <= completedDate) return false;
+    if (boss.status === 'defeated') {
+      state.profile.bossBonusXp = Math.max(0, (Number(state.profile.bossBonusXp) || 0) - (Number(boss.rewardXp) || 0));
+      if (state.profile.equippedAchievementId === `boss-title:${boss.id}`) state.profile.equippedAchievementId = '';
+    }
+    boss.status = 'active';
+    boss.deadline = shiftDateKey(today, 5);
+    boss.hits = {};
+    boss.weakCardIds = [];
+    boss.scratchCounts = {};
+    boss.attackLog = [];
+    boss.rewardXp = 0;
+    boss.defeatedAt = '';
+    boss.retreatedAt = '';
+    boss.abandonedAt = '';
+    boss.updatedAt = now.toISOString();
+    return true;
+  }
   if (!boss.deadline) return false;
   if (today <= boss.deadline) {
     if (boss.status !== 'retreated') return false;
