@@ -171,6 +171,9 @@ test('demo sample includes a playable Boss and migrates the showcase into existi
   assert.ok(boss);
   assert.equal(boss.status, 'active');
   assert.equal(boss.cardIds.length, 5);
+  assert.equal(boss.totalAttacks, 5);
+  assert.equal(boss.attackLog.length, 5);
+  assert.deepEqual(boss.forgottenCounts, { 'analogy-demo-array':1 });
   assert.equal(seeded.analogies.filter((card) => sampleIds.has(card.id) && card.sourceLecture === '資料結構 第二章').length, 5);
   assert.equal(seeded.analogies.filter((card) => sampleIds.has(card.id) && card.status === 'draft').length, 1);
 
@@ -184,6 +187,16 @@ test('demo sample includes a playable Boss and migrates the showcase into existi
   assert.equal(migrated.profile.demoBossShowcaseVersion, 2);
   assert.equal(migrated.bossBattles.filter((item) => item.id === 'boss-demo-data-structures').length, 1);
   assert.equal(migrated.analogies.filter((card) => sampleIds.has(card.id)).length, 5);
+
+  const oldBossData = structuredClone(seeded);
+  const oldBoss = oldBossData.bossBattles[0];
+  oldBoss.attackLog = [{ date:'2026-12-03', analogyId:'analogy-demo-array', rating:'forgotten', damage:0 }];
+  delete oldBoss.totalAttacks;
+  delete oldBoss.forgottenCounts;
+  storage.setItem(MOCK_DATA_KEY, JSON.stringify(oldBossData));
+  const backfilledBoss = new MockRepository(storage, () => now).load().bossBattles[0];
+  assert.equal(backfilledBoss.totalAttacks, 5);
+  assert.deepEqual(backfilledBoss.forgottenCounts, { 'analogy-demo-array':1 });
 
   migrated.bossBattles = [];
   storage.setItem(MOCK_DATA_KEY, JSON.stringify(migrated));

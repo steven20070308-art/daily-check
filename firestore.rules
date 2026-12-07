@@ -113,11 +113,11 @@ service cloud.firestore {
     function validBossBattle(uid, recordId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'rewardXp'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'abandonedAt', 'rewardXp'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'updatedAt', 'name', 'lectures', 'cardIds', 'deadline', 'status', 'hits', 'weakCardIds', 'scratchCounts', 'attackLog', 'createdAt', 'defeatedAt', 'retreatedAt', 'abandonedAt', 'rewardXp', 'totalAttacks', 'forgottenCounts'])
         && data.id == recordId
         && data.ownerUid == uid
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
-        && data.lectures is list && data.lectures.size() > 0 && data.lectures.size() <= 20
+        && data.lectures is list && data.lectures.size() <= 20
         && data.cardIds is list && data.cardIds.size() > 0 && data.cardIds.size() <= 500
         && data.deadline is string && data.deadline.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.status in ['active', 'defeated', 'retreated', 'abandoned']
@@ -125,6 +125,8 @@ service cloud.firestore {
         && data.weakCardIds is list && data.weakCardIds.size() <= 500
         && data.scratchCounts is map && data.scratchCounts.size() <= 500 && data.scratchCounts.keys().hasOnly(data.cardIds)
         && data.attackLog is list && data.attackLog.size() <= 120
+        && (!('totalAttacks' in data) || (data.totalAttacks is int && data.totalAttacks >= 0 && data.totalAttacks <= 1000000))
+        && (!('forgottenCounts' in data) || (data.forgottenCounts is map && data.forgottenCounts.size() <= 500 && data.forgottenCounts.keys().hasOnly(data.cardIds)))
         && validTimestamp(data.createdAt)
         && validTimestamp(data.updatedAt)
         && (data.defeatedAt == '' || validTimestamp(data.defeatedAt))

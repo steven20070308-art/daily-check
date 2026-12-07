@@ -131,6 +131,8 @@ test('Boss victory uses a full-screen celebration with battle statistics and rew
   boss.status = 'defeated';
   boss.rewardXp = 75;
   boss.hits = Object.fromEntries(boss.cardIds.map((cardId) => [cardId,['2026-12-02','2026-12-04']]));
+  boss.totalAttacks = 7;
+  boss.forgottenCounts = { 'analogy-demo-array':2, 'analogy-demo-stack':1 };
   for (const card of victoryData.analogies.filter((item) => boss.cardIds.includes(item.id))) card.status = 'verified';
   boss.attackLog = [
     { analogyId:'analogy-demo-array', rating:'forgotten', damage:0 },
@@ -145,7 +147,7 @@ test('Boss victory uses a full-screen celebration with battle statistics and rew
   assert.match(html,/class="boss-victory-backdrop"/);
   assert.match(html,/討伐成功/);
   assert.match(html,/4 天/);
-  assert.match(html,/7 次/);
+  assert.match(html,/10 次/);
   assert.match(html,/5 張/);
   assert.match(html,/陣列（Array） · 忘了 2 次/);
   assert.match(html,/\+75 XP/);

@@ -645,6 +645,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .topbar-right { gap: 7px; }
   .date-chip, .topbar-user strong { display: none; }
   .content-wrap { padding: 14px 16px 24px; }
+  .next-step-card { align-items:flex-start; flex-direction:column; }
   .page-heading { align-items: flex-start; flex-direction: column; margin: 11px 0 18px; }
   .page-heading-actions { width: 100%; }
   .page-heading-actions .button { flex: 1; }
@@ -990,6 +991,9 @@ html[data-theme="dark"] .demo-guide summary { color: #9bd6c2; }
 }
 
 .onboarding-card { display: grid; gap: 16px; margin: -7px 0 20px; padding: 20px; border: 1px solid #cfe1d9; border-radius: 18px; background: linear-gradient(120deg, #f5faf6, #eef6f2); box-shadow: 0 10px 25px rgba(36, 71, 59, .045); }
+.next-step-card { display:flex; align-items:center; justify-content:space-between; gap:18px; margin: -7px 0 20px; border-color:var(--line); background:linear-gradient(120deg,var(--surface),var(--mint-2)); }
+.next-step-card h2 { margin:4px 0 0; color:var(--navy); font-size:16px; }
+.next-step-card p { margin:5px 0 0; color:var(--muted); font-size:12px; line-height:1.55; }
 .onboarding-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .onboarding-kicker { color: #56806f; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
 .onboarding-heading h2 { margin: 4px 0 0; color: var(--navy); font-size: 19px; letter-spacing: -.025em; }

@@ -30,6 +30,8 @@ function boss(overrides = {}) {
     weakCardIds: [],
     scratchCounts: {},
     attackLog: [],
+    totalAttacks: 0,
+    forgottenCounts: {},
     createdAt: timestamp,
     defeatedAt: '',
     retreatedAt: '',
@@ -103,6 +105,13 @@ test('Boss documents remain private to their owner', async () => {
   await assertSucceeds(setDoc(bossRef(environment.authenticatedContext('alice').firestore()), boss()));
   const otherUserDb = environment.authenticatedContext('bob').firestore();
   await assertFails(getDoc(bossRef(otherUserDb)));
+});
+
+test('a Boss selected by skill or tag may have no lecture group and counters are bounded', async () => {
+  const db = environment.authenticatedContext('alice').firestore();
+  const selectedByMetadata = boss({ id:'boss-skill-tag', lectures:[] });
+  await assertSucceeds(setDoc(bossRef(db, 'boss-skill-tag'), selectedByMetadata));
+  await assertFails(setDoc(bossRef(db, 'boss-invalid-counter'), boss({ id:'boss-invalid-counter', totalAttacks:1000001 })));
 });
 
 test('the one-time Boss repair marker is accepted on the owner profile', async () => {

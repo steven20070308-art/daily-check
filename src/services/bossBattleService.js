@@ -69,16 +69,21 @@ export function getBossState(boss, analogies, today) {
   };
 }
 
-export function createBossBattle({ name, lectures, deadline, cardIds: requestedCardIds = null }, data, now = new Date(), dataRepository = repository) {
+export function createBossBattle({ name, lectures, skillIds: requestedSkillIds = [], tags: requestedTags = [], deadline, cardIds: requestedCardIds = null }, data, now = new Date(), dataRepository = repository) {
   const today = dateKey(now, data.profile.timezone);
   const selectedLectures = [...new Set((lectures || []).map((value) => String(value).trim()).filter(Boolean))];
+  const selectedSkills = new Set((requestedSkillIds || []).map(String).filter(Boolean));
+  const selectedTags = new Set((requestedTags || []).map((value) => String(value).trim()).filter(Boolean));
   if (!name?.trim()) throw new Error('請輸入 Boss 名稱。');
   if (name.trim().length > 120) throw new Error('Boss 名稱最多 120 個字。');
   if (selectedLectures.length > 20) throw new Error('每場 Boss 戰最多選擇 20 份講義。');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline || '') || deadline <= today) throw new Error('考試日期請選擇今天之後的日期。');
-  if (!selectedLectures.length && !requestedCardIds?.length) throw new Error('至少選擇一份講義。');
+  if (!selectedLectures.length && !requestedCardIds?.length && !selectedSkills.size && !selectedTags.size) throw new Error('請選擇講義、技能或標籤來挑選卡片。');
   const requested = requestedCardIds ? new Set(requestedCardIds) : null;
-  const cardIds = [...new Set(data.analogies.filter((card) => (requested ? requested.has(card.id) : selectedLectures.includes(card.sourceLecture))
+  const cardIds = [...new Set(data.analogies.filter((card) => (requested?.has(card.id)
+    || selectedLectures.includes(card.sourceLecture)
+    || (card.skillIds || []).some((id) => selectedSkills.has(id))
+    || (card.tags || []).some((tag) => selectedTags.has(tag)))
     && card.status !== 'archived').map((card) => card.id))];
   if (!cardIds.length) throw new Error('選取的講義目前沒有可用的類比卡。');
   if (cardIds.length > 500) throw new Error('每場 Boss 戰最多包含 500 張類比卡。');
@@ -91,6 +96,7 @@ export function createBossBattle({ name, lectures, deadline, cardIds: requestedC
       id: `boss-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
       name: name.trim(), lectures: selectedLectures, cardIds, deadline,
       status: 'active', hits: {}, weakCardIds: [], scratchCounts: {}, attackLog: [],
+      totalAttacks: 0, forgottenCounts: {},
       createdAt: now.toISOString(), updatedAt: now.toISOString(), defeatedAt: '', retreatedAt: '', abandonedAt: '', rewardXp: 0,
     };
     state.bossBattles.push(battle);
@@ -152,6 +158,20 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
     boss.weakCardIds ||= [];
     boss.scratchCounts ||= {};
     boss.attackLog ||= [];
+    // Keep lifetime counters separate from the bounded activity preview. For
+    // older battles, recover the best available count from retained attacks
+    // and remembered hit dates before adding this attack.
+    boss.forgottenCounts ||= {};
+    if (!Number.isFinite(Number(boss.totalAttacks))) {
+      const rememberedCount = Object.values(boss.hits).reduce((sum, dates) => sum + new Set(dates || []).size, 0);
+      const nonDamageAttempts = boss.attackLog.filter((entry) => entry.rating !== 'remembered' || !entry.damage).length;
+      boss.totalAttacks = Math.max(boss.attackLog.length, rememberedCount + nonDamageAttempts);
+    }
+    if (!Object.keys(boss.forgottenCounts).length) {
+      for (const entry of boss.attackLog) {
+        if (entry.rating === 'forgotten') boss.forgottenCounts[entry.analogyId] = (Number(boss.forgottenCounts[entry.analogyId]) || 0) + 1;
+      }
+    }
     let damage = 0;
     if (rating === 'remembered') {
       const dates = rememberedDates(boss, analogyId);
@@ -168,6 +188,8 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
     }
     boss.attackLog.push({ date: today, analogyId, rating, damage, createdAt: now.toISOString() });
     boss.attackLog = boss.attackLog.slice(-MAX_ATTACK_HISTORY);
+    boss.totalAttacks = Math.min(1000000, Math.max(0, Number(boss.totalAttacks) || 0) + 1);
+    if (rating === 'forgotten') boss.forgottenCounts[analogyId] = Math.min(1000000, (Number(boss.forgottenCounts[analogyId]) || 0) + 1);
     boss.updatedAt = now.toISOString();
     let after = getBossState(boss, state.analogies, today);
     let rewardXp = 0;

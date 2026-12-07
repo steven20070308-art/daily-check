@@ -86,6 +86,27 @@ test('unverified cards remain shields while forgotten and fuzzy ratings mark wea
   assert.equal(getBossState(savedBoss,state.analogies,'2026-12-04').hp, 4);
 });
 
+test('lifetime Boss counters preserve attacks and forgotten counts after the 120-entry log rolls over', () => {
+  const { repository, boss, card } = createBattleRepository();
+  for (let index = 0; index < 125; index += 1) {
+    completeAnalogyReview(card.id, { rating:'forgotten', advanceOnlyWhenDue:true }, today, repository);
+  }
+  const saved = repository.load().bossBattles.find((item) => item.id === boss.id);
+  assert.equal(saved.attackLog.length, 120);
+  assert.equal(saved.totalAttacks, 125);
+  assert.equal(saved.forgottenCounts[card.id], 125);
+});
+
+test('Boss creation can select cards by skill and tag without a lecture group', () => {
+  const { repository, card } = createBattleRepository();
+  const data = repository.load();
+  const battle = createBossBattle({
+    name:'Skill and tag challenge', lectures:[], skillIds:card.skillIds, tags:card.tags, deadline:'2026-12-20',
+  }, data, today, repository);
+  assert.ok(battle.cardIds.includes(card.id));
+  assert.equal(battle.lectures.length, 0);
+});
+
 test('a Boss cannot be defeated or rewarded while any shield remains', () => {
   const { repository, boss, card } = createBattleRepository({ includeDraft:true });
 

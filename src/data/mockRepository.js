@@ -156,15 +156,37 @@ function createDemoBossShowcase(now = new Date(), timezone = Intl.DateTimeFormat
       'analogy-demo-tree': [previousDate(3)],
     },
     weakCardIds: ['analogy-demo-array'], scratchCounts: {},
-    attackLog: [{ date: previousDate(1), analogyId: 'analogy-demo-array', rating: 'forgotten', damage: 0, createdAt: daysAgoIso(1, now) }],
+    attackLog: [
+      { date: previousDate(7), analogyId: 'analogy-demo-stack', rating: 'remembered', damage: 1, createdAt: daysAgoIso(7, now) },
+      { date: previousDate(4), analogyId: 'analogy-demo-array', rating: 'remembered', damage: 1, createdAt: daysAgoIso(4, now) },
+      { date: previousDate(3), analogyId: 'analogy-demo-stack', rating: 'remembered', damage: 1, createdAt: daysAgoIso(3, now) },
+      { date: previousDate(3), analogyId: 'analogy-demo-tree', rating: 'remembered', damage: 1, createdAt: daysAgoIso(3, now) },
+      { date: previousDate(1), analogyId: 'analogy-demo-array', rating: 'forgotten', damage: 0, createdAt: daysAgoIso(1, now) },
+    ],
+    totalAttacks: 5, forgottenCounts: { 'analogy-demo-array': 1 },
     createdAt, updatedAt, defeatedAt: '', retreatedAt: '', abandonedAt: '', rewardXp: 0,
   };
   return { cards, boss };
 }
 
+function backfillBossLifetimeCounters(boss) {
+  if (!boss || Number.isFinite(Number(boss.totalAttacks))) return false;
+  const successfulHits = Object.values(boss.hits || {}).reduce((sum, dates) => sum + new Set(dates || []).size, 0);
+  const nonDamageAttempts = (boss.attackLog || []).filter((entry) => entry.rating !== 'remembered' || !entry.damage).length;
+  boss.totalAttacks = Math.max((boss.attackLog || []).length, successfulHits + nonDamageAttempts);
+  boss.forgottenCounts = {};
+  for (const entry of boss.attackLog || []) {
+    if (entry.rating === 'forgotten') boss.forgottenCounts[entry.analogyId] = (Number(boss.forgottenCounts[entry.analogyId]) || 0) + 1;
+  }
+  return true;
+}
+
 function migrateDemoBossShowcase(state, now) {
   const previousVersion = Number(state.profile.demoBossShowcaseVersion) || 0;
-  if (previousVersion >= DEMO_BOSS_SHOWCASE_VERSION) return false;
+  if (previousVersion >= DEMO_BOSS_SHOWCASE_VERSION) {
+    const existingBoss = (state.bossBattles || []).find((boss) => boss.id === 'boss-demo-data-structures');
+    return backfillBossLifetimeCounters(existingBoss);
+  }
   state.analogies = Array.isArray(state.analogies) ? state.analogies : [];
   state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
   const showcase = createDemoBossShowcase(now, state.profile?.timezone);
@@ -185,6 +207,8 @@ function migrateDemoBossShowcase(state, now) {
   if (previousVersion === 0 && !state.bossBattles.length && !state.bossBattles.some((boss) => boss.id === showcase.boss.id)) {
     state.bossBattles.push(targetLanguage === 'en' ? localizeDemoData(showcase.boss, 'en', 'zh-TW') : showcase.boss);
   }
+  const existingShowcaseBoss = state.bossBattles.find((boss) => boss.id === showcase.boss.id);
+  backfillBossLifetimeCounters(existingShowcaseBoss);
   state.profile.demoBossShowcaseVersion = DEMO_BOSS_SHOWCASE_VERSION;
   return true;
 }
@@ -210,6 +234,8 @@ function refreshExpiredDemoBoss(state, now) {
     boss.weakCardIds = [];
     boss.scratchCounts = {};
     boss.attackLog = [];
+    boss.totalAttacks = 0;
+    boss.forgottenCounts = {};
     boss.rewardXp = 0;
     boss.defeatedAt = '';
     boss.retreatedAt = '';
