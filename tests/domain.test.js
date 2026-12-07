@@ -190,6 +190,54 @@ test('demo sample includes a playable Boss and migrates the showcase into existi
   assert.equal(new MockRepository(storage, () => now).load().bossBattles.length, 0, 'a user-removed showcase is not recreated after migration');
 });
 
+test('only the demo showcase Boss resets after a day, once, without affecting account data', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  let clock = new Date('2026-12-04T05:00:00.000Z');
+  const repo = new MockRepository(storage, () => clock);
+  repo.load();
+  repo.transact((state) => {
+    state.profile.timezone = 'Asia/Taipei';
+    const showcase = state.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures');
+    showcase.status = 'defeated';
+    showcase.defeatedAt = clock.toISOString();
+    showcase.rewardXp = 55;
+    showcase.hits = { 'analogy-demo-array':['2026-12-03'] };
+    showcase.weakCardIds = ['analogy-demo-array'];
+    showcase.attackLog = [{ date:'2026-12-04', analogyId:'analogy-demo-array', rating:'remembered', damage:1 }];
+    state.bossBattles.push({ ...showcase, id:'boss-unrelated-demo', name:'Unrelated boss', rewardXp:20 });
+    state.profile.bossBonusXp = 75;
+    state.profile.equippedAchievementId = 'boss-title:boss-demo-data-structures';
+  });
+
+  const sameDay = repo.load();
+  assert.equal(sameDay.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures').status, 'defeated');
+  assert.equal(sameDay.profile.bossBonusXp, 75);
+  const accountCopy = structuredClone(sameDay);
+  accountCopy.userSeedCleanupVersion = 1;
+  values.set(`${MOCK_DATA_KEY}.user.reset-scope-check`, JSON.stringify(accountCopy));
+
+  clock = new Date('2026-12-05T05:00:00.000Z');
+  const resetDemo = repo.load();
+  const resetBoss = resetDemo.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures');
+  const unrelatedBoss = resetDemo.bossBattles.find((boss) => boss.id === 'boss-unrelated-demo');
+  assert.equal(resetBoss.status, 'active');
+  assert.equal(resetBoss.deadline, '2026-12-10');
+  assert.deepEqual(resetBoss.hits, {});
+  assert.deepEqual(resetBoss.attackLog, []);
+  assert.equal(resetBoss.rewardXp, 0);
+  assert.equal(unrelatedBoss.status, 'defeated');
+  assert.equal(resetDemo.profile.bossBonusXp, 20);
+  assert.equal(resetDemo.profile.equippedAchievementId, '');
+
+  const accountRepo = new MockRepository(storage, () => clock);
+  accountRepo.setNamespace('reset-scope-check');
+  const account = accountRepo.load();
+  assert.equal(account.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures').status, 'defeated');
+  assert.equal(account.profile.bossBonusXp, 75);
+  assert.equal(account.profile.equippedAchievementId, 'boss-title:boss-demo-data-structures');
+});
+
 test('Google namespace migration removes bundled samples once and preserves personal records and XP', () => {
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };

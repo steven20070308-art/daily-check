@@ -136,6 +136,31 @@ test('daily recommendation is capped at ready cards and flags cards that need mo
   assert.equal(battleState.canAttack,true);
 });
 
+test('daily progress counts armor damage, not fuzzy or forgotten attacks', () => {
+  const { repository, boss } = createBattleRepository({ deadline:'2026-12-06' });
+  repository.transact((state)=>{
+    const original=state.analogies.find((item)=>item.id===boss.cardIds[0]);
+    for(let index=1;index<6;index+=1) state.analogies.push({...original,id:`damage-test-${index}`,concept:`Damage test ${index}`});
+    const savedBoss=state.bossBattles.find((item)=>item.id===boss.id);
+    savedBoss.cardIds=state.analogies.filter((item)=>item.sourceLecture===boss.lectures[0]&&item.status==='verified').map((item)=>item.id);
+    savedBoss.attackLog=savedBoss.cardIds.slice(0,4).map((analogyId,index)=>({
+      date:'2026-12-04',analogyId,rating:index===3?'fuzzy':'forgotten',damage:0,
+    }));
+  });
+
+  let state=repository.load();
+  let battleState=getBossState(state.bossBattles.find((item)=>item.id===boss.id),state.analogies,'2026-12-04');
+  assert.equal(battleState.dailyTarget,4);
+  assert.equal(battleState.damageToday,0);
+
+  const hitCardId=state.bossBattles.find((item)=>item.id===boss.id).cardIds[4];
+  completeAnalogyReview(hitCardId,{rating:'remembered'},today,repository);
+  state=repository.load();
+  battleState=getBossState(state.bossBattles.find((item)=>item.id===boss.id),state.analogies,'2026-12-04');
+  assert.equal(battleState.dailyTarget,4);
+  assert.equal(battleState.damageToday,1);
+});
+
 test('Boss remains active on exam date, then retreats the following day', () => {
   const { repository, boss, card } = createBattleRepository({ deadline:'2026-12-05' });
   assert.deepEqual(settleBossBattles(new Date('2026-12-05T02:00:00.000Z'),repository),[]);

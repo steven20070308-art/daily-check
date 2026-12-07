@@ -282,9 +282,9 @@ function renderBossCard(boss, data, now, language = 'zh-TW', compact = false) {
       : status === 'defeated'
         ? `<button class="button button-secondary" type="button" data-action="equip-boss-title" data-id="${bossId}">${escapeHtml(bossText('佩戴討伐稱號','Equip slayer title',language))}</button>` : '';
   const dailyProgress = state.dailyTarget
-    ? state.attacksToday >= state.dailyTarget
+    ? state.damageToday >= state.dailyTarget
       ? bossText('✓ 今日目標完成','✓ Today’s goal complete',language)
-      : bossText(`今天已攻擊 ${state.attacksToday} / ${state.dailyTarget}`,`Attacked ${state.attacksToday} / ${state.dailyTarget} today`,language)
+      : bossText(`今天已擊破 ${state.damageToday} / ${state.dailyTarget} 格護甲`,`Armor broken today: ${state.damageToday} / ${state.dailyTarget}`,language)
     : bossText('今天沒有可攻擊的已驗證卡。','No verified cards are ready to attack today.',language);
   const countdown = status === 'active'
     ? state.verified.length ? `${state.daysLeft === 0 ? bossText('今天考試','Exam today',language) : `${state.daysLeft} ${bossText('天後考試','days to exam',language)}`} · ${dailyProgress}` : bossText('先檢查並驗證卡片，才能開始攻擊。','Verify a card before starting the attack.',language)

@@ -91,6 +91,13 @@ test('demo Boss page immediately shows the sample fight and accurate shield expl
   assert.match(html, /需要補強：陣列（Array）/);
   assert.match(html, /草稿是護盾，會先佔住血條；檢查並驗證後才能攻擊。/);
   assert.match(html, /data-action="start-boss-attack"/);
+  assert.match(html, /今天已擊破 0 \/ 1 格護甲/);
+
+  const damagedDemo = structuredClone(demoData);
+  const damagedBoss = damagedDemo.bossBattles.find((boss) => boss.id === 'boss-demo-data-structures');
+  damagedBoss.hits['analogy-demo-array'] = ['2026-12-03','2026-12-04'];
+  damagedBoss.attackLog = [{ date:'2026-12-04', analogyId:'analogy-demo-array', rating:'remembered', damage:1 }];
+  assert.match(renderApp({ page:'bosses', data:damagedDemo, now }), /✓ 今日目標完成/);
 });
 
 test('onboarding earns first XP before optional analogy cards in Google and demo modes', () => {
