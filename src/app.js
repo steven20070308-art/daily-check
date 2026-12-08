@@ -392,7 +392,7 @@ function render() {
   uiPreferences = readUiPreferences();
   document.documentElement.dataset.theme = uiPreferences.theme;
   document.documentElement.lang = uiPreferences.language;
-  if (!authReady) {
+  if (!authReady && !readDemoSession()) {
     app.innerHTML = '<div class="boot-screen"><span class="boot-mark">✦</span><p>正在連線登入服務…</p></div>';
     mountAppUpdateBanner();
     return;
