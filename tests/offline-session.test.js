@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTH_CONFIRMATION_TIMEOUT_MS,
   LAST_GOOGLE_USER_KEY,
   PENDING_OFFLINE_LOGOUT_KEY,
   chooseStartupSession,
   clearGoogleSessionMarkers,
+  clearLastGoogleUser,
   createLastGoogleUserRecord,
   endGoogleSessionOnDevice,
   hasLocalGoogleUserData,
@@ -12,6 +14,8 @@ import {
   isOfflineNetworkAction,
   markOfflineSyncPending,
   readLastGoogleUser,
+  resolveAuthConfirmationTimeout,
+  resolveOfflineAccountTransition,
   resolveOfflineAuth,
   saveLastGoogleUser,
   savePendingOfflineLogout,
@@ -27,14 +31,15 @@ class MemoryStorage {
 
 const dataKey = (uid) => `analogy-rpg.mock-data.v1.user.${encodeURIComponent(uid)}`;
 
-test('saved account with local namespace opens its offline session before Firebase starts', () => {
+test('saved account enters immediately only when offline and waits for Firebase when online', () => {
   const storage = new MemoryStorage();
   saveLastGoogleUser(storage, { uid:'user-1', displayName:'Learner', email:'learner@example.test' }, new Date('2026-12-08T00:00:00Z'));
   storage.setItem(dataKey('user-1'), JSON.stringify({ quests:[{ id:'local-task' }] }));
   const savedUser = readLastGoogleUser(storage);
 
   assert.equal(hasLocalGoogleUserData(storage, 'analogy-rpg.mock-data.v1', savedUser.uid), true);
-  assert.deepEqual(chooseStartupSession({ lastGoogleUser:savedUser, hasLocalData:true }), { mode:'offline', uid:'user-1' });
+  assert.deepEqual(chooseStartupSession({ online:false, lastGoogleUser:savedUser, hasLocalData:true }), { mode:'offline', uid:'user-1' });
+  assert.deepEqual(chooseStartupSession({ online:true, lastGoogleUser:savedUser, hasLocalData:true }), { mode:'checking', uid:'user-1' });
 });
 
 test('missing account record or local data opens login instead of another namespace', () => {
@@ -48,8 +53,29 @@ test('demo mode always takes precedence over a saved Google account', () => {
 
 test('network recovery resumes only the matching account and otherwise returns to login', () => {
   assert.equal(resolveOfflineAuth('user-1', { uid:'user-1' }), 'resume');
-  assert.equal(resolveOfflineAuth('user-1', { uid:'user-2' }), 'login');
+  assert.equal(resolveOfflineAuth('user-1', { uid:'user-2' }), 'switch');
   assert.equal(resolveOfflineAuth('user-1', null), 'login');
+});
+
+test('an unconfirmed account enters offline mode after the eight-second timeout only if no auth result arrived', () => {
+  assert.equal(AUTH_CONFIRMATION_TIMEOUT_MS, 8_000);
+  assert.equal(resolveAuthConfirmationTimeout('user-1', false), 'offline');
+  assert.equal(resolveAuthConfirmationTimeout('user-1', true), 'wait');
+  assert.equal(resolveAuthConfirmationTimeout('', false), 'wait');
+});
+
+test('a different Firebase account switches to that account and preserves the previous local namespace', () => {
+  const storage = new MemoryStorage();
+  saveLastGoogleUser(storage, { uid:'account-a' });
+  storage.setItem(dataKey('account-a'), JSON.stringify({ quests:[{ id:'offline-work' }] }));
+
+  const transition = resolveOfflineAccountTransition('account-a', { uid:'account-b' });
+  if (transition.action === 'switch') clearLastGoogleUser(storage, transition.previousUid);
+
+  assert.deepEqual(transition, { action:'switch', previousUid:'account-a', uid:'account-b', signOut:false });
+  assert.equal(storage.getItem(LAST_GOOGLE_USER_KEY), null);
+  assert.deepEqual(JSON.parse(storage.getItem(dataKey('account-a'))), { quests:[{ id:'offline-work' }] });
+  assert.deepEqual(resolveOfflineAccountTransition('account-a', { uid:'account-b' }, 'account-b'), { action:'sign-out', uid:'account-b', signOut:true });
 });
 
 test('offline auth failures are recognized without exposing their source message', () => {

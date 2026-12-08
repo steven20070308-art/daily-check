@@ -74,7 +74,9 @@ test('offline session banner is shown while local account data remains available
   assert.match(html, /class="offline-session-banner"/);
   assert.match(html, /離線模式：目前無法連線 Google/);
   const checking = renderApp({ page:'today', data, now, isGoogleUser:true, offlineSessionState:'checking' });
-  assert.match(checking, /先用本機資料顯示，Firebase 正在背景初始化/);
+  assert.match(checking, /正在確認帳號/);
+  const unconfirmed = renderApp({ page:'today', data, now, isGoogleUser:true, offlineSessionState:'offline-unconfirmed' });
+  assert.match(unconfirmed, /暫時無法確認帳號/);
 });
 
 test('every seeded synced field has a Traditional Chinese conflict label', () => {

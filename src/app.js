@@ -24,7 +24,7 @@ import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { clearAiUsage, consumeAiUsage, refundAiUsage } from './domain/aiUsageLimit.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
-import { chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveOfflineAuth, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
+import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
 const app = document.querySelector('#app');
 const APP_BUILD_VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -43,6 +43,10 @@ let firebaseUser = null;
 let authReady = false;
 let offlineSessionUid = '';
 let offlineMode = false;
+let offlineUnconfirmed = false;
+let startupAccountUid = '';
+let authChecking = false;
+let authConfirmationTimer = 0;
 let authObserverUnsubscribe = null;
 let authObserverConnecting = false;
 let authReconnectRequested = false;
@@ -400,7 +404,7 @@ function render() {
   document.documentElement.dataset.theme = uiPreferences.theme;
   document.documentElement.lang = uiPreferences.language;
   if (!authReady && !readDemoSession() && !offlineSessionUid) {
-    app.innerHTML = '<div class="boot-screen"><span class="boot-mark">✦</span><p>正在連線登入服務…</p></div>';
+    app.innerHTML = `<div class="boot-screen"><span class="boot-mark">✦</span><p>${escapeHtml(authChecking ? t('auth-checking-account',{},uiPreferences.language) : '正在連線登入服務…')}</p></div>`;
     mountAppUpdateBanner();
     return;
   }
@@ -421,7 +425,7 @@ function render() {
   }
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [] });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [] });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
@@ -801,10 +805,33 @@ async function resolveSyncConflict(choice) {
   }
 }
 
+function enterOfflineSession(uid, { unconfirmed = false } = {}) {
+  if (!uid) return false;
+  window.clearTimeout(authConfirmationTimer);
+  authConfirmationTimer = 0;
+  startupAccountUid = '';
+  authChecking = false;
+  offlineSessionUid = uid;
+  offlineMode = true;
+  offlineUnconfirmed = unconfirmed;
+  authReady = true;
+  cloudSyncActive = false;
+  cloudSyncStatus = 'local';
+  cloudSyncMessage = '';
+  repository.setNamespace(uid);
+  render();
+  return true;
+}
+
 async function handleAuthUser(user) {
-  const demoSnapshot = user && repository.storageKey === MOCK_DATA_KEY ? structuredClone(repository.load()) : null;
+  window.clearTimeout(authConfirmationTimer);
+  authConfirmationTimer = 0;
+  authChecking = false;
+  const demoSnapshot = user && readDemoSession() && repository.storageKey === MOCK_DATA_KEY ? structuredClone(repository.load()) : null;
   const pendingLogoutUid = readPendingOfflineLogout(localStorage);
-  if (user?.uid && pendingLogoutUid === user.uid) {
+  const offlineTransition = resolveOfflineAccountTransition(offlineSessionUid || startupAccountUid, user, pendingLogoutUid);
+  if (offlineTransition.action === 'sign-out') {
+    startupAccountUid = '';
     clearLastGoogleUser(localStorage, user.uid);
     firebaseUser = null;
     offlineSessionUid = '';
@@ -815,6 +842,14 @@ async function handleAuthUser(user) {
     render();
     return;
   }
+  if (startupAccountUid && user?.uid && user.uid !== startupAccountUid) {
+    clearLastGoogleUser(localStorage, startupAccountUid);
+    startupAccountUid = '';
+  } else if (startupAccountUid && user?.uid === startupAccountUid) {
+    startupAccountUid = '';
+  } else if (startupAccountUid && !user) {
+    startupAccountUid = '';
+  }
   if (!user && offlineSessionUid && navigator.onLine === false) {
     offlineMode = true;
     authReady = true;
@@ -822,17 +857,12 @@ async function handleAuthUser(user) {
     return;
   }
   if (!user && offlineSessionUid) clearLastGoogleUser(localStorage, offlineSessionUid);
-  if (offlineSessionUid && user && resolveOfflineAuth(offlineSessionUid, user) === 'login') {
+  if (offlineSessionUid && user && offlineTransition.action === 'switch') {
     clearLastGoogleUser(localStorage, offlineSessionUid);
     offlineSessionUid = '';
     offlineMode = false;
-    firebaseUser = null;
+    offlineUnconfirmed = false;
     loginError = '';
-    repository.setNamespace('demo');
-    authReady = true;
-    render();
-    try { await signOutGoogle(); } catch (error) { console.warn('切換登入帳號時結束 Google 工作階段失敗：', error); }
-    return;
   }
   if (firebaseUser?.uid !== user?.uid) {
     syncConflict = null;
@@ -846,6 +876,7 @@ async function handleAuthUser(user) {
   if (user) {
     offlineSessionUid = user.uid;
     offlineMode = navigator.onLine === false;
+    offlineUnconfirmed = false;
     repository.setNamespace(user.uid);
     saveLastGoogleUser(localStorage, user);
     writeSession(false);
@@ -860,6 +891,7 @@ async function handleAuthUser(user) {
     loginError = '';
     offlineSessionUid = '';
     offlineMode = false;
+    offlineUnconfirmed = false;
     repository.setNamespace('demo');
     cloudSyncActive = false;
     cloudSyncStatus = 'local';
@@ -895,16 +927,16 @@ function handleAuthObserverError(error) {
     authReady = true;
     return;
   }
-  if (offlineSessionUid && shouldKeepLocalSessionAfterAuthError({ localUid:offlineSessionUid, error })) {
-    offlineMode = true;
-    authReady = true;
+  const fallbackUid = offlineSessionUid || startupAccountUid;
+  if (fallbackUid && shouldKeepLocalSessionAfterAuthError({ localUid:fallbackUid, error })) {
     loginError = '';
-    cloudSyncStatus = 'local';
-    cloudSyncMessage = '';
-    repository.setNamespace(offlineSessionUid);
-    render();
+    enterOfflineSession(fallbackUid);
     return;
   }
+  window.clearTimeout(authConfirmationTimer);
+  authConfirmationTimer = 0;
+  startupAccountUid = '';
+  authChecking = false;
   loginError = networkFailure ? t('auth-offline',{},uiPreferences.language) : authErrorMessage(error);
   authReady = true;
   if (!networkFailure && offlineSessionUid) {
@@ -942,6 +974,10 @@ async function connectFirebaseAuth() {
 }
 
 window.addEventListener('offline', () => {
+  if (startupAccountUid) {
+    enterOfflineSession(startupAccountUid);
+    return;
+  }
   if (!offlineSessionUid) return;
   offlineMode = true;
   cloudSyncActive = false;
@@ -2577,17 +2613,30 @@ if (!location.hash) location.hash = '#/today';
 const lastGoogleUser = readLastGoogleUser(localStorage);
 const startupSession = chooseStartupSession({
   demoMode:readDemoSession(),
+  online:navigator.onLine !== false,
   lastGoogleUser,
   hasLocalData:hasLocalGoogleUserData(localStorage, MOCK_DATA_KEY, lastGoogleUser?.uid),
 });
 if (startupSession.mode === 'offline') {
   offlineSessionUid = startupSession.uid;
-  offlineMode = navigator.onLine === false;
+  offlineMode = true;
   authReady = true;
   repository.setNamespace(startupSession.uid);
+} else if (startupSession.mode === 'checking') {
+  startupAccountUid = startupSession.uid;
+  authChecking = true;
+  authReady = false;
+  repository.setNamespace('demo');
 } else {
   repository.setNamespace('demo');
   authReady = readDemoSession();
 }
 render();
+if (startupSession.mode === 'checking') {
+  authConfirmationTimer = window.setTimeout(() => {
+    if (resolveAuthConfirmationTimeout(startupAccountUid) === 'offline') {
+      enterOfflineSession(startupAccountUid, { unconfirmed:true });
+    }
+  }, AUTH_CONFIRMATION_TIMEOUT_MS);
+}
 void connectFirebaseAuth();

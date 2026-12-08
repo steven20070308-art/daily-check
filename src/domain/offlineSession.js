@@ -1,5 +1,6 @@
 export const LAST_GOOGLE_USER_KEY = 'analogy-rpg.last-google-user.v1';
 export const PENDING_OFFLINE_LOGOUT_KEY = 'analogy-rpg.pending-offline-logout.v1';
+export const AUTH_CONFIRMATION_TIMEOUT_MS = 8_000;
 
 export function createLastGoogleUserRecord(user, now = new Date()) {
   if (!user?.uid) return null;
@@ -53,16 +54,31 @@ export function hasLocalGoogleUserData(storage, baseKey, uid) {
   try { return Boolean(storage?.getItem(`${baseKey}.user.${encodeURIComponent(uid)}`)); } catch { return false; }
 }
 
-export function chooseStartupSession({ demoMode = false, lastGoogleUser = null, hasLocalData = false } = {}) {
+export function chooseStartupSession({ demoMode = false, online = true, lastGoogleUser = null, hasLocalData = false } = {}) {
   if (demoMode) return { mode:'demo', uid:'' };
-  if (lastGoogleUser?.uid && hasLocalData) return { mode:'offline', uid:lastGoogleUser.uid };
+  if (lastGoogleUser?.uid && hasLocalData) return { mode:online ? 'checking' : 'offline', uid:lastGoogleUser.uid };
   return { mode:'login', uid:'' };
 }
 
 export function resolveOfflineAuth(offlineUid, authUser) {
   if (!offlineUid) return 'login';
   if (authUser?.uid === offlineUid) return 'resume';
+  if (authUser?.uid) return 'switch';
   return 'login';
+}
+
+export function resolveOfflineAccountTransition(previousUid, authUser, pendingLogoutUid = '') {
+  if (authUser?.uid && pendingLogoutUid === authUser.uid) {
+    return { action:'sign-out', uid:authUser.uid, signOut:true };
+  }
+  const authResolution = resolveOfflineAuth(previousUid, authUser);
+  if (authResolution === 'resume') return { action:'resume', uid:authUser.uid, signOut:false };
+  if (authResolution === 'switch') return { action:'switch', previousUid, uid:authUser.uid, signOut:false };
+  return { action:'login', uid:'', signOut:false };
+}
+
+export function resolveAuthConfirmationTimeout(uid, authResultReceived = false) {
+  return uid && !authResultReceived ? 'offline' : 'wait';
 }
 
 export function shouldKeepLocalSessionAfterAuthError({ localUid = '', error, online = globalThis.navigator?.onLine !== false } = {}) {

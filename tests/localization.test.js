@@ -12,7 +12,7 @@ test('language menu offers Traditional Chinese and all eight requested languages
 
 test('offline session notices and network requirement are translated in every language', () => {
   for (const [language] of LANGUAGE_OPTIONS) {
-    for (const key of ['auth-offline','offline-session-banner','local-session-loading','network-required']) {
+    for (const key of ['auth-checking-account','offline-session-unconfirmed','auth-offline','offline-session-banner','local-session-loading','network-required']) {
       assert.ok(t(key,{},language), `${key} should have a ${language} translation`);
       if (language !== 'zh-TW') assert.notEqual(t(key,{},language), t(key,{},'zh-TW'), `${key} should not fall back to Chinese for ${language}`);
     }
