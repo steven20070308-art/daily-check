@@ -32,6 +32,7 @@ let mountedModal = null;
 let modalOpener = null;
 let modalFormDirty = false;
 let appUpdateReady = false;
+let appUpdateNoticeAnimated = false;
 let activeAiRequestCount = 0;
 let mobileNavOpen = false;
 let toastTimer = 0;
@@ -780,12 +781,31 @@ function toast(message, tone = 'success') {
 }
 
 function mountAppUpdateBanner() {
-  if (!appUpdateReady || !app || modal || mobileNavOpen) {
-    app?.querySelector('.app-update-banner')?.remove();
+  if (!app) return;
+  const banner = app.querySelector('.app-update-banner');
+  mountSidebarUpdateBadge();
+  if (!appUpdateReady) {
+    banner?.classList.remove('is-visible');
+    if (banner) window.setTimeout(() => { if (!appUpdateReady) banner.remove(); }, 280);
     return;
   }
-  app.querySelector('.app-update-banner')?.remove();
-  app.insertAdjacentHTML('afterbegin', renderAppUpdateBanner(uiPreferences.language));
+  if (!banner) app.insertAdjacentHTML('afterbegin', renderAppUpdateBanner(uiPreferences.language));
+  const mountedBanner = app.querySelector('.app-update-banner');
+  if (appUpdateNoticeAnimated) mountedBanner?.classList.add('is-visible');
+  else {
+    window.requestAnimationFrame(() => mountedBanner?.classList.add('is-visible'));
+    appUpdateNoticeAnimated = true;
+  }
+}
+
+function mountSidebarUpdateBadge() {
+  const sidebar = app?.querySelector('.sidebar');
+  const version = sidebar?.querySelector('.sidebar-version');
+  if (!sidebar || !version) return;
+  const existingBadge = version.querySelector('.sidebar-update-badge');
+  sidebar.classList.toggle('has-app-update', appUpdateReady);
+  if (appUpdateReady && !existingBadge) version.insertAdjacentHTML('beforeend', `<span class="sidebar-update-badge">${escapeHtml(t('app-update-sidebar',{},uiPreferences.language))}</span>`);
+  if (!appUpdateReady) existingBadge?.remove();
 }
 
 function showAppUpdateBanner() {
@@ -922,7 +942,8 @@ async function handleClick(event) {
   }
   if (action === 'dismiss-update') {
     appUpdateReady = false;
-    app.querySelector('.app-update-banner')?.remove();
+    appUpdateNoticeAnimated = false;
+    mountAppUpdateBanner();
     return;
   }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
