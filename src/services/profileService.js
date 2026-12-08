@@ -3,6 +3,46 @@ import { isValidTimeZone } from '../domain/date.js';
 import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 
+const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
+
+export function importSnapshotKey(storageKey) {
+  return `${IMPORT_SNAPSHOT_PREFIX}${encodeURIComponent(storageKey || 'demo')}`;
+}
+
+export function readImportSnapshot(storageKey, storage = globalThis.localStorage) {
+  try {
+    const snapshot = JSON.parse(storage?.getItem(importSnapshotKey(storageKey)) || 'null');
+    if (snapshot?.version !== 1 || snapshot.storageKey !== storageKey || !snapshot.data || typeof snapshot.data !== 'object') return null;
+    return { savedAt: snapshot.savedAt || '', data: structuredClone(snapshot.data) };
+  } catch { return null; }
+}
+
+export function readImportSnapshotInfo(storageKey, storage = globalThis.localStorage) {
+  try {
+    const snapshot = JSON.parse(storage?.getItem(importSnapshotKey(storageKey)) || 'null');
+    if (snapshot?.version !== 1 || snapshot.storageKey !== storageKey || !snapshot.data || typeof snapshot.data !== 'object') return null;
+    return { savedAt: snapshot.savedAt || '' };
+  } catch { return null; }
+}
+
+export function saveImportSnapshot(storageKey, state, storage = globalThis.localStorage) {
+  if (!storageKey || !state || typeof state !== 'object' || !storage?.setItem) throw new Error('無法建立匯入前快照，匯入已取消。');
+  try {
+    storage?.setItem(importSnapshotKey(storageKey), JSON.stringify({
+      version: 1,
+      storageKey,
+      savedAt: new Date().toISOString(),
+      data: state,
+    }));
+  } catch {
+    throw new Error('無法在瀏覽器保存匯入前快照，請先匯出目前資料後再試。');
+  }
+}
+
+export function clearImportSnapshot(storageKey, storage = globalThis.localStorage) {
+  try { storage?.removeItem(importSnapshotKey(storageKey)); } catch { /* Snapshot cleanup is best effort. */ }
+}
+
 export function updateProfile(values) {
   return repository.transact((state) => {
     if (values.timezone && !isValidTimeZone(values.timezone)) throw new Error('請選擇有效的時區。');
@@ -51,6 +91,10 @@ export function prepareUserDataImport(contents, currentState) {
     || collections.some((key) => !Array.isArray(imported[key]))
     || (imported.dailyProgress !== undefined && (!imported.dailyProgress || typeof imported.dailyProgress !== 'object' || Array.isArray(imported.dailyProgress)))) {
     throw new Error('備份資料結構不完整，未匯入任何資料。');
+  }
+  if (imported.analogies.some((card) => typeof card?.concept !== 'string' || !card.concept.trim())
+    || imported.quests.some((quest) => typeof quest?.title !== 'string' || !quest.title.trim())) {
+    throw new Error('備份中的類比卡缺少知識點，或任務缺少標題；未匯入任何資料。');
   }
   const rules = imported.profile.xpRules;
   const decay = imported.profile.decayDefaults;
@@ -112,12 +156,16 @@ export function prepareUserDataImport(contents, currentState) {
   if (safeData.bossBattles.some((boss) => !boss || typeof boss !== 'object' || Array.isArray(boss)
     || typeof boss.id !== 'string' || !boss.id.trim()
     || typeof boss.name !== 'string' || boss.name.length > 120
-    || !Array.isArray(boss.cardIds) || boss.cardIds.length > 500
+    || !Array.isArray(boss.cardIds) || boss.cardIds.length === 0 || boss.cardIds.length > 500
     || !Array.isArray(boss.lectures) || boss.lectures.length > 20
     || !/^\d{4}-\d{2}-\d{2}$/.test(boss.deadline || '')
     || !['active', 'defeated', 'retreated', 'abandoned'].includes(boss.status)
     || !boss.hits || typeof boss.hits !== 'object' || Array.isArray(boss.hits))) {
     throw new Error('備份中的 Boss 戰資料不完整，未匯入任何資料。');
+  }
+  const analogyIds = new Set(safeData.analogies.map((card) => card.id));
+  if (safeData.bossBattles.some((boss) => boss.cardIds.some((id) => typeof id !== 'string' || !analogyIds.has(id)))) {
+    throw new Error('備份中的 Boss 戰引用了不存在的類比卡，未匯入任何資料。');
   }
   if (safeData.profile.bossBonusXp !== undefined
     && (!Number.isFinite(Number(safeData.profile.bossBonusXp)) || Number(safeData.profile.bossBonusXp) < 0)) {
@@ -135,6 +183,16 @@ export function importUserData(contents, currentState, dataRepository = reposito
   const prepared = prepareUserDataImport(contents, currentState);
   dataRepository.save(prepared);
   return prepared;
+}
+
+export function restoreImportSnapshot(storageKey, dataRepository = repository, storage = globalThis.localStorage) {
+  if (dataRepository.storageKey !== storageKey) throw new Error('目前資料空間已變更，請重新整理後再試。');
+  const snapshot = readImportSnapshot(storageKey, storage);
+  if (!snapshot) throw new Error('找不到可還原的匯入前快照。');
+  if (!snapshot.data.profile || !Array.isArray(snapshot.data.analogies) || !Array.isArray(snapshot.data.quests)) {
+    throw new Error('匯入前快照資料不完整，無法還原。');
+  }
+  return dataRepository.save(snapshot.data);
 }
 
 export function deleteDemoAccount(storage = globalThis.localStorage) {

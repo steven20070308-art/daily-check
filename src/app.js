@@ -11,7 +11,7 @@ import { extractStudyConcepts, generateAiAnalogy, gradeSelfCheckAnswer, recommen
 import { deleteUserCloudData, isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
-import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
+import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
@@ -85,6 +85,7 @@ function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComp
 
 function clearLocalAccountData(uid) {
   discardLectureBatch(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
+  clearImportSnapshot(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   repository.clear();
   clearAiUsage(localStorage, uid);
   for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), reminderDismissalKeyFor(uid)]) {
@@ -363,7 +364,7 @@ function render() {
   }
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt) });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey) });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
@@ -1373,6 +1374,10 @@ async function handleClick(event) {
   if (action === 'clear-history-filters') { filters.historyFrom = ''; filters.historyTo = ''; filters.historySkill = ''; filters.historyQuest = ''; render(); return; }
   if (action === 'export-data') { downloadExport(); return; }
   if (action === 'import-data') { app.querySelector('[data-import-file]')?.click(); return; }
+  if (action === 'restore-import-snapshot') {
+    openConfirmation('還原匯入前快照？','這會以匯入前保存的資料取代目前資料，並同步套用到目前帳號。',{type:'restore-import-snapshot'});
+    return;
+  }
   if (action === 'ai-cancel') {
     aiGenerationController?.abort();
     actionButton.disabled = true;
@@ -1737,10 +1742,21 @@ async function runConfirmation() {
       return;
     }
   }
-  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); resetDemoData(); }
-  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); deleteDemoAccount(); writeSession(false); }
+  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); resetDemoData(); }
+  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); deleteDemoAccount(); writeSession(false); }
+  if (operation.type === 'restore-import-snapshot') {
+    try {
+      restoreImportSnapshot(repository.storageKey);
+    } catch (error) {
+      modal = null;
+      render();
+      toast(error.message || '無法還原匯入前快照。','error');
+      return;
+    }
+  }
   if (operation.type === 'import-data') {
     try {
+      saveImportSnapshot(repository.storageKey, repository.load());
       importUserData(pendingImportContents, repository.load());
       pendingImportContents = '';
     } catch (error) {
@@ -1757,7 +1773,7 @@ async function runConfirmation() {
   const undoAchievementMessage = operation.type === 'undo-activity' && beforeOperation ? achievementToast(beforeOperation, repository.load()) : '';
   toast(operation.type === 'close-ai-draft'
     ? t('ai-draft-saved-toast',{},uiPreferences.language)
-    : `${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
+    : `${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入；匯入前資料已保存，可從設定還原。' : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
 }
 
 async function handleSubmit(event) {
@@ -2118,7 +2134,7 @@ async function handleChange(event) {
       const contents = await file.text();
       prepareUserDataImport(contents, repository.load());
       pendingImportContents = contents;
-      openConfirmation('匯入 JSON 備份？', '匯入會取代目前登入身分在此瀏覽器中的所有學習資料。請先確認已備份目前資料。', { type: 'import-data' });
+      openConfirmation('匯入 JSON 備份？', '匯入會取代目前資料。喻見會先在此瀏覽器保存一份匯入前快照，之後可到設定還原。', { type: 'import-data' });
     } catch (error) {
       pendingImportContents = '';
       toast(error.message || '無法讀取這個 JSON 備份。', 'error');
