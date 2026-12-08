@@ -137,6 +137,34 @@ function consumeAiRequest() {
 
 function refundAiRequest(reservation) { return refundAiUsage(localStorage, reservation?.reservation); }
 
+function userFacingAiError(error) {
+  console.warn('Gemini request failed:', error);
+  const details = `${error?.status ?? ''} ${error?.statusCode ?? ''} ${error?.code || ''} ${error?.message || ''}`;
+  if (/\b429\b|OVERLOADED|RESOURCE_EXHAUSTED/i.test(details)) return t('ai-error-overloaded',{},uiPreferences.language);
+  if (/\b401\b|\b403\b|unauthenticated|permission[-_ ]denied|app.?check/i.test(details)) return t('ai-error-auth',{},uiPreferences.language);
+  if (/failed to fetch|network|internet disconnected|fetch-error|ERR_NETWORK/i.test(details)) return t('ai-error-network',{},uiPreferences.language);
+  const message = String(error?.message || '');
+  if (/[\u3400-\u9fff]/.test(message) && !/https?:\/\/|AI\/fetch-error/i.test(message)) return message;
+  return t('ai-error-generic',{},uiPreferences.language);
+}
+
+function createAiWaitReporter(getStatus) {
+  const startedAt = Date.now();
+  let retrying = false;
+  const update = () => {
+    const status = getStatus?.();
+    if (!status?.isConnected) return;
+    const seconds = Math.floor((Date.now() - startedAt) / 1000);
+    if (retrying) status.textContent = t('ai-retrying-seconds',{seconds},uiPreferences.language);
+    else if (seconds >= 12) status.textContent = t('ai-waiting-seconds',{seconds},uiPreferences.language);
+  };
+  const intervalId = window.setInterval(() => update(), 1000);
+  return {
+    onRetryWait:() => { retrying = true; update(); },
+    stop:() => window.clearInterval(intervalId),
+  };
+}
+
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
   if (!value || typeof value !== 'object') return value;
@@ -269,6 +297,10 @@ function handleModalKeydown(event) {
     if (modal.type === 'sync-conflict' || (modal.type === 'confirm' && !modal.operation)) return;
     if (modalFormDirty && dialog.querySelector('form[data-form]')) {
       event.preventDefault();
+      if (modal.type === 'analogy' && modal.item?.origin === 'firebase-ai') {
+        openAiDraftCloseConfirmation();
+        return;
+      }
       toast(t('unsaved-escape-blocked',{},uiPreferences.language), 'error');
       return;
     }
@@ -918,6 +950,18 @@ function openConfirmation(title, message, operation) {
   render();
 }
 
+function openAiDraftCloseConfirmation() {
+  const returnModal = modal;
+  modal = {
+    type:'confirm',
+    title:t('ai-draft-close-title',{},uiPreferences.language),
+    message:t('ai-draft-close-message',{},uiPreferences.language),
+    operation:{ type:'close-ai-draft' },
+    returnModal,
+  };
+  render();
+}
+
 async function handleClick(event) {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
@@ -1001,10 +1045,24 @@ async function handleClick(event) {
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
+  if ((action === 'close-modal' || action === 'backdrop-close') && modal?.type === 'confirm' && modal.operation?.type === 'close-ai-draft') {
+    modal = modal.returnModal;
+    render();
+    modalFormDirty = true;
+    return;
+  }
+  if (action === 'close-modal' && modal?.type === 'analogy' && modal.item?.origin === 'firebase-ai' && modalFormDirty) {
+    openAiDraftCloseConfirmation();
+    return;
+  }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
     if (action === 'backdrop-close' && modalFormDirty && app.querySelector('#modal-root form[data-form]')) {
+      if (modal?.type === 'analogy' && modal.item?.origin === 'firebase-ai') {
+        openAiDraftCloseConfirmation();
+        return;
+      }
       toast(t('unsaved-escape-blocked',{},uiPreferences.language), 'error');
       return;
     }
@@ -1191,6 +1249,9 @@ async function handleClick(event) {
     if (!aiRequest) return;
     activeAiRequestCount += 1;
     let requestSucceeded = false;
+    const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
+    const aiStatus = app.querySelector('[data-ai-status]');
+    if (aiStatus) aiStatus.textContent = t('ai-work-grading',{},uiPreferences.language);
     actionButton.disabled = true;
     actionButton.textContent = 'AI 正在整理回饋…';
     try {
@@ -1205,15 +1266,19 @@ async function handleClick(event) {
         mapping:item.mapping,
         limitations:item.limitations,
         learnerAnswer:answer,
-      });
+      }, { onRetryWait:waitReporter.onRetryWait });
       requestSucceeded = true;
       render();
     } catch (error) {
       if (!requestSucceeded) refundAiRequest(aiRequest);
       actionButton.disabled = false;
       actionButton.textContent = '✦ AI 批改我的回答';
-      toast(error.message || 'AI 批改失敗，請稍後重試。', 'error');
+      const message = userFacingAiError(error);
+      const status = app.querySelector('[data-ai-status]');
+      if (status) status.textContent = message;
+      toast(message, 'error');
     } finally {
+      waitReporter.stop();
       activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
     }
     return;
@@ -1228,18 +1293,25 @@ async function handleClick(event) {
     if (!aiRequest) return;
     activeAiRequestCount += 1;
     let requestSucceeded = false;
+    const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
+    const aiStatus = app.querySelector('[data-ai-status]');
+    if (aiStatus) aiStatus.textContent = t('ai-work-recommending',{},uiPreferences.language);
     actionButton.disabled = true;
     actionButton.textContent = '正在尋找適合的情境…';
     try {
-      modal.suggestions = await recommendFamiliarContexts({ concept:modal.concept, interests:modal.interests });
+      modal.suggestions = await recommendFamiliarContexts({ concept:modal.concept, interests:modal.interests }, { onRetryWait:waitReporter.onRetryWait });
       requestSucceeded = true;
       render();
     } catch (error) {
       if (!requestSucceeded) refundAiRequest(aiRequest);
       actionButton.disabled = false;
       actionButton.textContent = '推薦三種熟悉情境';
-      toast(error.message || '情境推薦失敗，請稍後重試。', 'error');
+      const message = userFacingAiError(error);
+      const status = app.querySelector('[data-ai-status]');
+      if (status) status.textContent = message;
+      toast(message, 'error');
     } finally {
+      waitReporter.stop();
       activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
     }
     return;
@@ -1339,13 +1411,14 @@ async function handleStudyFile(file) {
   let timedOut = false;
   modal = { type:'lecture-loading', stage:'extract', fileName:file.name, requestId };
   render();
+  const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
   const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
   let requestSucceeded = false;
   try {
     const payload = mimeType === 'application/pdf'
       ? { fileName:file.name, mimeType, base64:encodeFileBase64(await file.arrayBuffer()) }
       : { fileName:file.name, mimeType, text:await file.text() };
-    const extracted = await extractStudyConcepts(payload, { signal:controller.signal });
+    const extracted = await extractStudyConcepts(payload, { signal:controller.signal, onRetryWait:waitReporter.onRetryWait });
     if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
     requestSucceeded = true;
     if (modal?.requestId !== requestId) return;
@@ -1361,10 +1434,11 @@ async function handleStudyFile(file) {
     if (modal?.requestId !== requestId) return;
     modal = null;
     render();
-    const message = timedOut ? t('lecture-timeout-extract',{},uiPreferences.language) : error?.name === 'AbortError' ? t('lecture-cancel-extract',{},uiPreferences.language) : error?.code === 'LECTURE_TEXT_TOO_LONG' ? t('lecture-error-text-long',{},uiPreferences.language) : error.message || '無法從這份檔案擷取知識點。';
+    const message = timedOut ? t('lecture-timeout-extract',{},uiPreferences.language) : error?.name === 'AbortError' ? t('lecture-cancel-extract',{},uiPreferences.language) : error?.code === 'LECTURE_TEXT_TOO_LONG' ? t('lecture-error-text-long',{},uiPreferences.language) : userFacingAiError(error);
     toast(message, 'error');
   } finally {
     window.clearTimeout(timeoutId);
+    waitReporter.stop();
     if (studyFileController === controller) studyFileController = null;
     activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
   }
@@ -1487,6 +1561,7 @@ async function runLectureBatch(batch, jobs) {
       item.message = '';
       refreshLectureBatchState(batch);
       updateLectureBatchPresentation(batch);
+      const itemStartedAt = Date.now();
       const jobController = new AbortController();
       let timedOut = false;
       const abortJob = () => jobController.abort();
@@ -1495,7 +1570,14 @@ async function runLectureBatch(batch, jobs) {
       let requestSucceeded = false;
       try {
         const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
-        const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, { signal:jobController.signal });
+        const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, {
+          signal:jobController.signal,
+          onRetryWait:() => {
+            item.message = t('ai-retrying-seconds',{seconds:Math.floor((Date.now() - itemStartedAt) / 1000)},uiPreferences.language);
+            refreshLectureBatchState(batch);
+            if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) updateLectureBatchPresentation(batch);
+          },
+        });
         if (controller.signal.aborted) {
           refundAiRequest(aiRequest);
           if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
@@ -1512,6 +1594,7 @@ async function runLectureBatch(batch, jobs) {
         const id = saveAnalogy(draft);
         item.id = id;
         item.status = 'saved';
+        item.message = '';
       } catch (error) {
         if (!requestSucceeded) refundAiRequest(aiRequest);
         if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
@@ -1519,7 +1602,7 @@ async function runLectureBatch(batch, jobs) {
           ? t('lecture-card-timeout',{},uiPreferences.language)
           : controller.signal.aborted || error?.name === 'AbortError'
             ? t('lecture-card-cancelled',{},uiPreferences.language)
-            : error?.message || t('lecture-card-error',{},uiPreferences.language);
+            : userFacingAiError(error);
         upsertLectureFailure(batch, item, message);
       } finally {
         window.clearTimeout(timeoutId);
@@ -1649,7 +1732,9 @@ async function runConfirmation() {
   if (!hasAppSession()) location.hash = '#/today';
   render();
   const undoAchievementMessage = operation.type === 'undo-activity' && beforeOperation ? achievementToast(beforeOperation, repository.load()) : '';
-  toast(`${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
+  toast(operation.type === 'close-ai-draft'
+    ? t('ai-draft-saved-toast',{},uiPreferences.language)
+    : `${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
 }
 
 async function handleSubmit(event) {
@@ -1780,13 +1865,14 @@ async function handleSubmit(event) {
       let requestSucceeded = false;
       aiGenerationController = controller;
       activeAiRequestCount += 1;
+      const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
       const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
       if (cancelButton) { cancelButton.hidden = false; cancelButton.disabled = false; }
       form.setAttribute('aria-busy', 'true');
       if (status) status.textContent = '正在確認知識點的核心機制，並比對情境元素的實際功能…';
       try {
-        const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal });
+        const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal, onRetryWait:waitReporter.onRetryWait });
         if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
         requestSucceeded = true;
         if (modal !== requestModal) return;
@@ -1794,6 +1880,7 @@ async function handleSubmit(event) {
         const savedDraft = repository.load().analogies.find((item) => item.id === draft.id) || draft;
         modal = { type: 'analogy', item: savedDraft };
         render();
+        modalFormDirty = true;
         toast('Gemini 草稿已自動保存，請檢查內容後再整理。');
       } catch (error) {
         if (!requestSucceeded) refundAiRequest(aiRequest);
@@ -1805,11 +1892,12 @@ async function handleSubmit(event) {
           ? 'Gemini 生成超過 120 秒，已自動取消；請稍後再試。'
           : error?.name === 'AbortError'
             ? '已取消 Gemini 生成。'
-          : error.message || '產生草稿失敗，請檢查連線後重試。';
+          : userFacingAiError(error);
         if (status) status.textContent = errorMessage;
         toast(errorMessage, 'error');
       } finally {
         window.clearTimeout(timeoutId);
+        waitReporter.stop();
         if (aiGenerationController === controller) aiGenerationController = null;
         activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
       }
