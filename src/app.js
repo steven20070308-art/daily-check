@@ -30,6 +30,7 @@ let modal = null;
 let mountedModal = null;
 let modalOpener = null;
 let modalFormDirty = false;
+let pendingAppUpdateNotice = false;
 let mobileNavOpen = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
@@ -333,6 +334,7 @@ function render() {
   if (activityForm) syncActivityVerificationFields(activityForm);
   else updateActivityXpPreview(data);
   updateModalFocus(previousDialogFocus);
+  if (pendingAppUpdateNotice) showUpdateToast();
 }
 
 async function initializeUserSync(user) {
@@ -773,6 +775,15 @@ function toast(message, tone = 'success') {
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
 }
 
+function showUpdateToast() {
+  const region = document.querySelector('#toast-region');
+  if (!region) { pendingAppUpdateNotice = true; return; }
+  pendingAppUpdateNotice = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = 0;
+  region.innerHTML = `<div class="toast toast-update"><span>${escapeHtml(t('app-update-available',{},uiPreferences.language))}</span><button type="button" class="button button-primary" data-action="reload-app">${escapeHtml(t('app-update-reload',{},uiPreferences.language))}</button><button type="button" class="button button-secondary" data-action="dismiss-update">${escapeHtml(t('app-update-later',{},uiPreferences.language))}</button></div>`;
+}
+
 function updateActivityXpPreview(data = null) {
   const form = app.querySelector('form[data-form="activity"]');
   const preview = form?.querySelector('[data-xp-preview]');
@@ -879,12 +890,18 @@ async function handleClick(event) {
     else openConfirmation(t('demo-end-title',{},uiPreferences.language),t('demo-end-message',{},uiPreferences.language),{type:'end-demo'});
     return;
   }
+  if (action === 'reload-app') { window.location.reload(); return; }
+  if (action === 'dismiss-update') { app.querySelector('#toast-region').innerHTML = ''; return; }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
+    if (action === 'backdrop-close' && modalFormDirty && app.querySelector('#modal-root form[data-form]')) {
+      toast(t('unsaved-escape-blocked',{},uiPreferences.language), 'error');
+      return;
+    }
     if (modal?.type === 'demo-migration') {
       if (firebaseUser) writeSyncMeta(firebaseUser.uid, { demoTransferPromptDismissed:true });
       pendingDemoTransfer = null;
@@ -1976,6 +1993,11 @@ window.setInterval(() => {
 
 repository.setSaveListener(handleRepositorySave);
 if ('serviceWorker' in navigator) {
+  let hasController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hasController) showUpdateToast();
+    hasController = true;
+  });
   navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => registration.update()).catch((error) => {
     console.warn('喻見離線快取初始化失敗：', error);
   });

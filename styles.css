@@ -528,6 +528,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .toast-region { position: fixed; right: 22px; bottom: 22px; z-index: 100; display: grid; gap: 8px; pointer-events: none; }
 .toast { max-width: min(390px, calc(100vw - 32px)); padding: 12px 15px; border: 1px solid #cfe1d8; border-radius: 12px; color: #2b6d5e; background: #f2faf5; box-shadow: 0 12px 35px rgba(31,55,66,.13); font-size: 11px; animation: rise-in .18s ease-out; }
 .toast-error { color: #984d43; border-color: #ebd0cb; background: #fff5f3; }
+.toast-region .toast-update { display: flex; align-items: center; gap: 8px; max-width: min(520px, calc(100vw - 32px)); pointer-events: auto; }
+.toast-update span { flex: 1; }
+.toast-update .button { flex: 0 0 auto; padding: 7px 10px; font-size: 10px; }
 
 /* Login */
 .login-screen { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(350px,.85fr) minmax(400px,1.15fr); align-items: center; gap: 30px; overflow: hidden; padding: clamp(28px,7vw,90px); background: radial-gradient(circle at 82% 28%, #e4f0ea 0, transparent 34%), #f4f6f4; }
