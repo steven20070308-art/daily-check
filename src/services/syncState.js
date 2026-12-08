@@ -1,6 +1,7 @@
 const ENTITY_COLLECTIONS = new Set([
   'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'syncTombstones',
 ]);
+const PROFILE_IDENTITY_FIELDS = new Set(['uid', 'displayName', 'email', 'photoURL']);
 
 function normalizeSyncValue(value, key = '') {
   if (Array.isArray(value)) {
@@ -12,7 +13,8 @@ function normalizeSyncValue(value, key = '') {
   }
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.keys(value)
-    .filter((field) => field !== 'updatedAt' && field !== 'ownerUid')
+    .filter((field) => field !== 'updatedAt' && field !== 'ownerUid'
+      && !(key === 'profile' && PROFILE_IDENTITY_FIELDS.has(field)))
     .sort()
     .map((field) => [field, normalizeSyncValue(value[field], field)]));
 }

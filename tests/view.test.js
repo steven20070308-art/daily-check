@@ -241,6 +241,33 @@ test('skill creation can preselect its parent attribute and archive actions expo
   assert.match(html, /data-action="toggle-skill" data-id="skill-js" data-archived="false"/);
 });
 
+test('task and skill forms guide new accounts to create their required setup first', () => {
+  const emptySetup = structuredClone(data);
+  emptySetup.attributes = [];
+  emptySetup.skills = [];
+
+  const quest = renderModal({ type: 'quest', item: null }, emptySetup, 'en');
+  assert.match(quest, /Create a skill before adding a task\./);
+  assert.match(quest, /data-action="create-required-skill"/);
+
+  const skill = renderModal({ type: 'skill' }, emptySetup, 'en');
+  assert.match(skill, /Create an area before adding a skill\./);
+  assert.match(skill, /data-action="new-attribute"/);
+});
+
+test('sync conflict dialog counts the latest local state instead of its opening snapshot', () => {
+  const latestLocal = structuredClone(data);
+  latestLocal.analogies.push({ id: 'new-local-card' });
+  const html = renderModal({
+    type: 'sync-conflict',
+    localState: { analogies: [] },
+    remoteState: { analogies: [{ id: 'cloud-card' }] },
+  }, latestLocal);
+  const currentCount = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles']
+    .reduce((sum, key) => sum + (latestLocal[key] || []).length, 0);
+  assert.match(html, new RegExp(`這台裝置</strong><span>${currentCount} 筆資料`));
+});
+
 test('skill tree shows locked advanced skills as buds and only offers them after unlock', () => {
   const progression = structuredClone(data);
   progression.skills.push({

@@ -126,6 +126,18 @@ function hasAccountRecords(state) {
     || Object.keys(state?.dailyProgress || {}).length);
 }
 
+function maybeShowPendingDemoTransfer() {
+  if (!pendingDemoTransfer || !firebaseUser || syncConflict) return false;
+  if (!hasCustomDemoContent(pendingDemoTransfer) || hasAccountRecords(repository.load())
+    || readSyncMeta(firebaseUser.uid).demoTransferPromptDismissed) {
+    pendingDemoTransfer = null;
+    return false;
+  }
+  modal = { type:'demo-migration', title:'搬移示範模式的進度？' };
+  render();
+  return true;
+}
+
 function consumeAiRequest() {
   const data = repository.load();
   const result = consumeAiUsage(localStorage, firebaseUser?.uid || 'demo', dateKey(new Date(), data.profile.timezone), firebaseUser ? 50 : 15);
@@ -176,6 +188,28 @@ function sameState(first, second) {
   return sameSyncedState(first, second);
 }
 
+function profileIdentityFor(user, profile = {}) {
+  return {
+    uid: user.uid,
+    displayName: user.displayName || user.email || profile.displayName || 'Google 學習者',
+    email: user.email || profile.email || '',
+    photoURL: user.photoURL || profile.photoURL || '',
+  };
+}
+
+function sameProfileIdentity(first = {}, second = {}) {
+  return ['uid', 'displayName', 'email', 'photoURL'].every((field) => (first[field] || '') === (second[field] || ''));
+}
+
+function ensureLocalProfileIdentity(user, state) {
+  const identity = profileIdentityFor(user, state.profile || {});
+  if (!sameProfileIdentity(state.profile, identity)) {
+    repository.transact((current) => { current.profile = { ...current.profile, ...identity }; });
+    return repository.load();
+  }
+  return state;
+}
+
 function setSyncConflict(localState, remotePayload) {
   if (!firebaseUser || !remotePayload?.state) return;
   syncConflict = { localState: structuredClone(localState), remotePayload: structuredClone(remotePayload) };
@@ -186,7 +220,7 @@ function setSyncConflict(localState, remotePayload) {
   cloudSyncMessage = localBackupSaved && cloudBackupSaved
     ? '這台裝置與雲端都有不同資料；同步已暫停，兩份資料已先保存在此瀏覽器。'
     : '這台裝置與雲端都有不同資料；同步已暫停。瀏覽器空間不足以自動備份，請先下載兩份 JSON。';
-  if (!modal || modal.type === 'sync-conflict') modal = { type: 'sync-conflict', localState: syncConflict.localState, remoteState: syncConflict.remotePayload.state };
+  if (!modal || ['sync-conflict', 'demo-migration'].includes(modal.type)) modal = { type: 'sync-conflict', localState: syncConflict.localState, remoteState: syncConflict.remotePayload.state };
   render();
 }
 
@@ -402,14 +436,7 @@ async function initializeUserSync(user) {
       cloudBaseState = structuredClone(localState);
       writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
     } else if (!remote) {
-      const profile = localState.profile || {};
-      repository.transact((state) => {
-        state.profile.uid = user.uid;
-        state.profile.displayName = user.displayName || user.email || profile.displayName || 'Google 學習者';
-        state.profile.email = user.email || profile.email || '';
-        state.profile.photoURL = user.photoURL || profile.photoURL || '';
-      });
-      const preparedLocal = repository.load();
+      const preparedLocal = ensureLocalProfileIdentity(user, localState);
       const written = await writeUserData(user.uid, preparedLocal, { expectedRevision: null });
       cloudRevision = written.revision;
       cloudBaseState = structuredClone(preparedLocal);
@@ -428,7 +455,7 @@ async function initializeUserSync(user) {
         } else {
           const canApplyRemote = localHasData || applyRemotePayload(user, remote);
           if (canApplyRemote) {
-            const cleanedState = repository.load();
+            const cleanedState = ensureLocalProfileIdentity(user, repository.load());
             const written = await writeUserData(user.uid, cleanedState, {
               previousState: remote.state,
               expectedRevision: cloudRevision,
@@ -444,15 +471,23 @@ async function initializeUserSync(user) {
           setSyncConflict(localState, remote);
         } else applyRemotePayload(user, remote);
       } else if (!remoteHasData && localHasData) {
+        localState = ensureLocalProfileIdentity(user, localState);
         const written = await writeUserData(user.uid, localState, { expectedRevision: cloudRevision });
         cloudRevision = written.revision;
         cloudBaseState = structuredClone(localState);
         writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
       } else if (sameState(localState, remote.state)) {
-        cloudBaseState = structuredClone(remote.state);
-        writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: remote.updatedAt || new Date().toISOString() });
+        localState = ensureLocalProfileIdentity(user, localState);
+        if (!sameProfileIdentity(localState.profile, remote.state.profile)) {
+          await pushLocalStateToCloud(user, localState, remote);
+        } else {
+          cloudBaseState = structuredClone(remote.state);
+          writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: remote.updatedAt || new Date().toISOString() });
+        }
       } else if (!localHasData && !remoteHasData) {
         applyRemotePayload(user, remote);
+      } else if (localMeta.lastSyncedRevision && localMeta.lastSyncedRevision === cloudRevision) {
+        await pushLocalStateToCloud(user, localState, remote);
       } else if (localMeta.pending || !localMeta.lastSyncedRevision) {
         setSyncConflict(localState, remote);
       } else if (localMeta.lastSyncedRevision !== cloudRevision) {
@@ -577,6 +612,7 @@ function applyRemotePayload(user, payload) {
 }
 
 async function pushLocalStateToCloud(user, localState, remotePayload) {
+  localState = ensureLocalProfileIdentity(user, localState);
   if (!storeSyncBackup(user.uid, 'cloud', remotePayload.state)) {
     setSyncConflict(localState, remotePayload);
     return false;
@@ -677,7 +713,9 @@ function handleRepositorySave(state, storageKey, previousState, source = 'local'
 function exportSyncBackups() {
   if (!firebaseUser || !syncConflict) return;
   const date = dateKey(new Date(), repository.load().profile.timezone);
-  downloadJson(exportUserData(syncConflict.localState), `yujian-device-backup-${date}.json`);
+  const localState = ensureLocalProfileIdentity(firebaseUser, repository.load());
+  syncConflict.localState = structuredClone(localState);
+  downloadJson(exportUserData(localState), `yujian-device-backup-${date}.json`);
   downloadJson(exportUserData(syncConflict.remotePayload.state), `yujian-cloud-backup-${date}.json`);
   toast('已下載這台裝置與雲端的兩份 JSON 備份。');
 }
@@ -687,11 +725,14 @@ async function resolveSyncConflict(choice) {
   const uid = firebaseUser.uid;
   const conflict = syncConflict;
   if (choice === 'cloud') {
-    if (!storeSyncBackup(uid, 'device', conflict.localState)) {
+    const localState = repository.load();
+    conflict.localState = structuredClone(localState);
+    if (!storeSyncBackup(uid, 'device', localState)) {
       toast('無法在瀏覽器自動備份本機資料；請先下載兩份 JSON 備份。', 'error');
       return;
     }
     applyRemotePayload(firebaseUser, conflict.remotePayload);
+    maybeShowPendingDemoTransfer();
     toast('已切換為 Firestore 雲端資料；本機版本已保留備份。');
     return;
   }
@@ -700,7 +741,7 @@ async function resolveSyncConflict(choice) {
     toast('無法在瀏覽器自動備份雲端資料；請先下載兩份 JSON 備份。', 'error');
     return;
   }
-  const localState = repository.load();
+  const localState = ensureLocalProfileIdentity(firebaseUser, repository.load());
   try {
     const result = await writeUserData(uid, localState, {
       previousState: conflict.remotePayload.state,
@@ -717,6 +758,7 @@ async function resolveSyncConflict(choice) {
     cloudSyncActive = true;
     modal = null;
     render();
+    maybeShowPendingDemoTransfer();
     toast('已使用這台裝置的資料同步到雲端；雲端舊版本已備份。');
   } catch (error) {
     if (error.code === 'SYNC_CONFLICT') {
@@ -734,6 +776,7 @@ async function handleAuthUser(user) {
     cloudRevision = null;
     cloudBaseState = null;
     cloudWriteInFlight = false;
+    pendingDemoTransfer = null;
     window.clearTimeout(cloudSyncTimer);
   }
   firebaseUser = user;
@@ -742,10 +785,9 @@ async function handleAuthUser(user) {
     writeSession(false);
     loginError = '';
     await initializeUserSync(user);
-    if (demoSnapshot && hasCustomDemoContent(demoSnapshot) && !hasAccountRecords(repository.load())
-      && !readSyncMeta(user.uid).demoTransferPromptDismissed) {
+    if (demoSnapshot && hasCustomDemoContent(demoSnapshot)) {
       pendingDemoTransfer = demoSnapshot;
-      modal = { type:'demo-migration', title:'搬移示範模式的進度？' };
+      maybeShowPendingDemoTransfer();
     }
   } else {
     cloudSyncActive = false;
@@ -1131,6 +1173,7 @@ async function handleClick(event) {
   }
   if (action === 'go-settings') { location.hash = '#/settings'; mobileNavOpen = false; render(); return; }
   if (action === 'new-quest') { modal = { type: 'quest', item: null, attributeId: actionButton.dataset.attributeId || '' }; render(); return; }
+  if (action === 'create-required-skill') { modal = { type:'skill', item:null, returnToQuest:true }; render(); return; }
   if (action === 'edit-quest') { modal = { type: 'quest', item: data.quests.find((item) => item.id === id) }; render(); return; }
   if (action === 'start-quest') { openActivity({ questId: id }); return; }
   if (action === 'complete-quest') { openActivity({ questId: id, markComplete: true }); return; }
@@ -1146,7 +1189,11 @@ async function handleClick(event) {
     else openConfirmation('封存這項技能？','封存後不會出現在新任務與推薦中，累積 XP 和歷史紀錄會保留。',{type:'archive-skill',id});
     return;
   }
-  if (action === 'new-attribute') { modal = { type: 'attribute', item: null }; render(); return; }
+  if (action === 'new-attribute') {
+    const continueSkill = modal?.type === 'skill' && !repository.load().attributes.some((item) => !item.archived);
+    modal = { type:'attribute', item:null, ...(continueSkill ? { continueSkill:true, returnToQuest:Boolean(modal.returnToQuest) } : {}) };
+    render(); return;
+  }
   if (action === 'edit-attribute') { modal = { type: 'attribute', item: data.attributes.find((item) => item.id === id) }; render(); return; }
   if (action === 'toggle-attribute') {
     const archived = actionButton.dataset.archived === 'true';
@@ -1875,15 +1922,34 @@ async function handleSubmit(event) {
       modal = null; render(); toast(`${values.id ? '任務已更新。' : '任務已建立。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'skill') {
+      const returnToQuest = Boolean(modal?.returnToQuest);
       values.id = values.id || undefined;
       const before = repository.load();
       saveSkill(values);
       const after = repository.load();
+      if (returnToQuest) {
+        modal = { type:'quest', item:null };
+        render();
+        toast('技能已建立，接著建立任務。');
+        return;
+      }
       modal = null; render(); toast(`${values.id ? '技能已更新。' : '技能已建立。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'attribute') {
+      const continueSkill = Boolean(modal?.continueSkill);
+      const returnToQuest = Boolean(modal?.returnToQuest);
+      const existingAttributeIds = new Set(repository.load().attributes.map((attribute) => attribute.id));
       values.id = values.id || undefined;
       saveAttribute(values);
+      if (continueSkill) {
+        const newAttribute = repository.load().attributes.find((attribute) => !existingAttributeIds.has(attribute.id));
+        if (newAttribute) {
+          modal = { type:'skill', item:null, attributeId:newAttribute.id, returnToQuest };
+          render();
+          toast('領域已建立，接著新增技能。');
+          return;
+        }
+      }
       const onboardingAttribute = modal?.continueOnboarding ? repository.load().attributes.find((attribute) => !attribute.archived) : null;
       if (onboardingAttribute && !repository.load().skills.some((skill) => !skill.archived)) {
         modal = { type: 'skill', item: null, attributeId: onboardingAttribute.id };

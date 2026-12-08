@@ -30,6 +30,17 @@ test('synced state comparison ignores Firestore metadata and entity document ord
   assert.equal(sameSyncedState(local, remote), false);
 });
 
+test('synced state comparison ignores Google profile identity fields', () => {
+  const local = state();
+  local.profile = { uid: 'uid-1', displayName: 'Learner', email: 'learner@example.com', photoURL: 'https://example.com/photo.png' };
+  const remote = structuredClone(local);
+  remote.profile = { uid: '', displayName: '', email: '', photoURL: '' };
+  assert.equal(sameSyncedState(local, remote), true);
+
+  remote.profile.timezone = 'America/Los_Angeles';
+  assert.equal(sameSyncedState(local, remote), false);
+});
+
 test('Firestore change sets identify only changed documents and cap oversized writes', () => {
   const before = state();
   const after = structuredClone(before);

@@ -1226,6 +1226,12 @@ Object.assign(additionalPhrases, {
   'AI 會依這張卡的參考答案提供回饋。': { en: 'AI will use this card’s reference answer to give feedback.', de: 'Die KI nutzt die Musterantwort dieser Karte für ihr Feedback.', ja: 'AIはこのカードの参考解答に基づいてフィードバックします。', ko: 'AI는 이 카드의 참고 답안을 바탕으로 피드백합니다.', fr: 'L’IA utilisera la réponse de référence de cette carte.', id: 'AI akan menggunakan jawaban acuan kartu ini untuk memberi umpan balik.', es: 'La IA usará la respuesta de referencia de esta tarjeta para dar comentarios.', 'pt-BR': 'A IA usará a resposta de referência deste cartão para dar retorno.' },
 });
 
+Object.assign(additionalPhrases, {
+  '還沒有技能': { en:'No skills yet', de:'Noch keine Fähigkeiten', ja:'スキルがまだありません', ko:'아직 스킬이 없습니다', fr:'Aucune compétence pour le moment', id:'Belum ada skill', es:'Aún no hay habilidades', 'pt-BR':'Ainda não há habilidades' },
+  '建立任務前，請先新增一項技能。': { en:'Create a skill before adding a task.', de:'Erstellen Sie zuerst eine Fähigkeit, bevor Sie eine Aufgabe hinzufügen.', ja:'タスクを追加する前に、スキルを作成してください。', ko:'작업을 추가하기 전에 스킬을 먼저 만드세요.', fr:'Créez une compétence avant d’ajouter une tâche.', id:'Buat skill sebelum menambahkan tugas.', es:'Crea una habilidad antes de añadir una tarea.', 'pt-BR':'Crie uma habilidade antes de adicionar uma tarefa.' },
+  '建立技能前，請先新增一個領域。': { en:'Create an area before adding a skill.', de:'Erstellen Sie zuerst einen Bereich, bevor Sie eine Fähigkeit hinzufügen.', ja:'スキルを追加する前に、分野を作成してください。', ko:'스킬을 추가하기 전에 영역을 먼저 만드세요.', fr:'Créez un domaine avant d’ajouter une compétence.', id:'Buat bidang sebelum menambahkan skill.', es:'Crea un área antes de añadir una habilidad.', 'pt-BR':'Crie uma área antes de adicionar uma habilidade.' },
+});
+
 const phraseSources = new Set([...Object.keys(phrases), ...Object.keys(additionalPhrases)]);
 const sortedPhrases = [...phraseSources].sort((a, b) => b.length - a.length).map((source) => [source, phrases[source] || []]);
 
