@@ -780,7 +780,10 @@ function toast(message, tone = 'success') {
 }
 
 function mountAppUpdateBanner() {
-  if (!appUpdateReady || !app) return;
+  if (!appUpdateReady || !app || modal) {
+    app?.querySelector('.app-update-banner')?.remove();
+    return;
+  }
   app.querySelector('.app-update-banner')?.remove();
   app.insertAdjacentHTML('afterbegin', renderAppUpdateBanner(uiPreferences.language));
 }
