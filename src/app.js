@@ -812,8 +812,13 @@ function mountSidebarUpdateBadge() {
   }
   const mobileMenu = app?.querySelector('.mobile-menu');
   const existingDot = mobileMenu?.querySelector('.mobile-update-dot');
-  if (appUpdateReady && mobileMenu && !existingDot) mobileMenu.insertAdjacentHTML('beforeend', '<span class="mobile-update-dot" aria-hidden="true"></span>');
-  if (!appUpdateReady) existingDot?.remove();
+  if (mobileMenu) {
+    mobileMenu.setAttribute('aria-label', appUpdateReady
+      ? t('app-update-nav-label',{},uiPreferences.language)
+      : translateText('開啟導覽',uiPreferences.language));
+    if (appUpdateReady && !existingDot) mobileMenu.insertAdjacentHTML('beforeend', '<span class="mobile-update-dot" aria-hidden="true"></span>');
+    if (!appUpdateReady) existingDot?.remove();
+  }
 }
 
 function showAppUpdateBanner() {
@@ -951,7 +956,8 @@ async function handleClick(event) {
   if (action === 'show-update') {
     mobileNavOpen = false;
     app.querySelector('.app-shell')?.classList.remove('mobile-nav-open');
-    window.requestAnimationFrame(() => app.querySelector('.app-update-banner')?.scrollIntoView({ behavior:'smooth', block:'start' }));
+    const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    window.requestAnimationFrame(() => app.querySelector('.app-update-banner')?.scrollIntoView({ behavior, block:'start' }));
     return;
   }
   if (action === 'dismiss-update') {
