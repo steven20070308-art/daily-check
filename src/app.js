@@ -1,6 +1,6 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
-import { getAppUpdateReloadBlocker } from './domain/appUpdate.js';
+import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch } from './domain/appUpdate.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
@@ -26,6 +26,7 @@ import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTr
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
 
 const app = document.querySelector('#app');
+const APP_BUILD_VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
 const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
 let modal = null;
 let mountedModal = null;
@@ -824,6 +825,37 @@ function mountSidebarUpdateBadge() {
 function showAppUpdateBanner() {
   appUpdateReady = true;
   mountAppUpdateBanner();
+}
+
+function getWorkerBuildVersion(worker) {
+  if (!worker || typeof MessageChannel === 'undefined') return Promise.resolve('');
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timeoutId = window.setTimeout(() => {
+      channel.port1.close();
+      resolve('');
+    }, 1500);
+    channel.port1.onmessage = (event) => {
+      window.clearTimeout(timeoutId);
+      channel.port1.close();
+      resolve(typeof event.data?.version === 'string' ? event.data.version : '');
+    };
+    try {
+      worker.postMessage({ type:'GET_BUILD_VERSION' }, [channel.port2]);
+    } catch {
+      window.clearTimeout(timeoutId);
+      channel.port1.close();
+      resolve('');
+    }
+  });
+}
+
+async function handleControllerChange() {
+  if (APP_BUILD_VERSION === 'dev') return;
+  const worker = navigator.serviceWorker.controller;
+  const workerVersion = await getWorkerBuildVersion(worker);
+  if (worker !== navigator.serviceWorker.controller || !workerVersion || workerVersion === 'dev') return;
+  if (isAppUpdateVersionMismatch(APP_BUILD_VERSION, workerVersion)) showAppUpdateBanner();
 }
 
 function updateActivityXpPreview(data = null) {
@@ -2079,7 +2111,7 @@ repository.setSaveListener(handleRepositorySave);
 if ('serviceWorker' in navigator) {
   let hasController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hasController) showAppUpdateBanner();
+    if (hasController) void handleControllerChange();
     hasController = true;
   });
   navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => registration.update()).catch((error) => {

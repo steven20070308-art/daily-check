@@ -20,6 +20,10 @@ const APP_SHELL = [
   './firebase-config.json', './喻見類比RPG系統使用說明_v2.docx',
 ];
 
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'GET_BUILD_VERSION') event.ports?.[0]?.postMessage({ version:BUILD_VERSION });
+});
+
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL.map((path) => new Request(new URL(path, self.location.href), { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
