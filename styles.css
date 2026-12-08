@@ -534,9 +534,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-update-actions .button { min-height: 36px; padding: 0 12px; font-size: 11px; white-space: nowrap; }
 
 @media (max-width: 520px) {
-  .app-update-banner { top: 8px; width: calc(100vw - 16px); flex-wrap: wrap; gap: 10px; padding: 11px; }
+  .app-update-banner { top: auto; bottom: 8px; width: calc(100vw - 16px); flex-wrap: wrap; gap: 10px; padding: 11px; }
   .app-update-banner > span { flex-basis: 100%; font-size: 12px; }
   .app-update-actions { width: 100%; justify-content: flex-end; }
+  #app[data-update-banner="true"] .toast-region { bottom: 100px; }
 }
 
 /* Login */
