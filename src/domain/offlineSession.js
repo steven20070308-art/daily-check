@@ -34,6 +34,11 @@ export function clearLastGoogleUser(storage, uid = '') {
   return true;
 }
 
+export function clearLastGoogleUserAfterAuthNull(storage, uid, authUser, online = globalThis.navigator?.onLine !== false) {
+  if (!uid || authUser || !online) return false;
+  return clearLastGoogleUser(storage, uid);
+}
+
 export function clearGoogleSessionMarkers(storage, uid = '') {
   const cleared = clearLastGoogleUser(storage, uid);
   const pendingUid = readPendingOfflineLogout(storage);

@@ -24,7 +24,7 @@ import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { clearAiUsage, consumeAiUsage, refundAiUsage } from './domain/aiUsageLimit.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
-import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
+import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
 const app = document.querySelector('#app');
 const APP_BUILD_VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
@@ -848,6 +848,7 @@ async function handleAuthUser(user) {
   } else if (startupAccountUid && user?.uid === startupAccountUid) {
     startupAccountUid = '';
   } else if (startupAccountUid && !user) {
+    clearLastGoogleUserAfterAuthNull(localStorage, startupAccountUid, user, navigator.onLine !== false);
     startupAccountUid = '';
   }
   if (!user && offlineSessionUid && navigator.onLine === false) {

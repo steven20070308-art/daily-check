@@ -7,6 +7,7 @@ import {
   chooseStartupSession,
   clearGoogleSessionMarkers,
   clearLastGoogleUser,
+  clearLastGoogleUserAfterAuthNull,
   createLastGoogleUserRecord,
   endGoogleSessionOnDevice,
   hasLocalGoogleUserData,
@@ -45,6 +46,40 @@ test('saved account enters immediately only when offline and waits for Firebase 
 test('missing account record or local data opens login instead of another namespace', () => {
   assert.deepEqual(chooseStartupSession({ lastGoogleUser:null, hasLocalData:true }), { mode:'login', uid:'' });
   assert.deepEqual(chooseStartupSession({ lastGoogleUser:{ uid:'user-1' }, hasLocalData:false }), { mode:'login', uid:'' });
+});
+
+test('online sign-out during account confirmation clears only the saved identity', () => {
+  const storage = new MemoryStorage();
+  saveLastGoogleUser(storage, { uid:'user-1' }, new Date('2026-12-08T00:00:00Z'));
+  storage.setItem(dataKey('user-1'), JSON.stringify({ quests:[{ id:'keep-local-task' }] }));
+
+  assert.equal(clearLastGoogleUserAfterAuthNull(storage, 'user-1', null, false), false);
+  assert.equal(readLastGoogleUser(storage).uid, 'user-1');
+  assert.equal(clearLastGoogleUserAfterAuthNull(storage, 'user-1', null, true), true);
+  assert.equal(readLastGoogleUser(storage), null);
+  assert.deepEqual(JSON.parse(storage.getItem(dataKey('user-1'))), { quests:[{ id:'keep-local-task' }] });
+});
+
+test('after an online sign-out, an offline restart without saved identity returns to login', () => {
+  const storage = new MemoryStorage();
+  saveLastGoogleUser(storage, { uid:'user-1' });
+  storage.setItem(dataKey('user-1'), JSON.stringify({ quests:[{ id:'keep-local-task' }] }));
+  clearLastGoogleUserAfterAuthNull(storage, 'user-1', null, true);
+
+  assert.deepEqual(chooseStartupSession({ online:false, lastGoogleUser:readLastGoogleUser(storage), hasLocalData:hasLocalGoogleUserData(storage, 'analogy-rpg.mock-data.v1', 'user-1') }), { mode:'login', uid:'' });
+  assert.notEqual(storage.getItem(dataKey('user-1')), null);
+});
+
+test('same account confirmation preserves the saved identity and refreshes savedAt', () => {
+  const storage = new MemoryStorage();
+  saveLastGoogleUser(storage, { uid:'user-1', displayName:'Old Name' }, new Date('2026-12-08T00:00:00Z'));
+
+  assert.equal(clearLastGoogleUserAfterAuthNull(storage, 'user-1', { uid:'user-1' }, true), false);
+  saveLastGoogleUser(storage, { uid:'user-1', displayName:'Current Name' }, new Date('2026-12-08T01:00:00Z'));
+
+  assert.deepEqual(readLastGoogleUser(storage), {
+    uid:'user-1', displayName:'Current Name', email:'', photoURL:'', savedAt:'2026-12-08T01:00:00.000Z',
+  });
 });
 
 test('demo mode always takes precedence over a saved Google account', () => {
