@@ -29,6 +29,7 @@ const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: 
 let modal = null;
 let mountedModal = null;
 let modalOpener = null;
+let modalFormDirty = false;
 let mobileNavOpen = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
@@ -243,6 +244,7 @@ function updateModalFocus(previousDialogFocus = null) {
   }
   if (!modal && mountedModal) {
     mountedModal = null;
+    modalFormDirty = false;
     const target = findFocusTarget(app, modalOpener);
     modalOpener = null;
     if (target?.isConnected) target.focus({ preventScroll:true });
@@ -254,11 +256,17 @@ function updateModalFocus(previousDialogFocus = null) {
 }
 
 function handleModalKeydown(event) {
+  if (event.isComposing) return;
   if (!modal) return;
   const dialog = app.querySelector('[role="dialog"][aria-modal="true"]');
   if (!dialog) return;
   if (event.key === 'Escape') {
     if (modal.type === 'sync-conflict' || (modal.type === 'confirm' && !modal.operation)) return;
+    if (modalFormDirty && dialog.querySelector('form[data-form]')) {
+      event.preventDefault();
+      toast(t('unsaved-escape-blocked',{},uiPreferences.language), 'error');
+      return;
+    }
     const closeButton = dialog.querySelector('[data-action="close-modal"]');
     if (closeButton) {
       event.preventDefault();
@@ -289,6 +297,7 @@ function handleModalKeydown(event) {
 }
 
 function render() {
+  if (modal && mountedModal !== modal) modalFormDirty = false;
   const previousDialog = mountedModal ? app.querySelector('[role="dialog"][aria-modal="true"]') : null;
   const previousDialogFocus = previousDialog?.contains(document.activeElement) ? describeFocusTarget(document.activeElement) : null;
   if (modal && !mountedModal && !modalOpener) modalOpener = describeFocusTarget(document.activeElement);
@@ -1734,6 +1743,7 @@ async function handleSubmit(event) {
 
 function handleInput(event) {
   const target = event.target;
+  if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
   if (modal?.type === 'lecture-concepts') {
     if (target.matches('[data-study-apply-all]')) modal.applyAllContext = target.value;
     else if (target.matches('[data-study-lecture-name]')) modal.lectureName = target.value;
@@ -1840,6 +1850,7 @@ function syncActivityVerificationFields(form) {
 
 async function handleChange(event) {
   const target=event.target;
+  if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
   if (modal?.type === 'lecture-concepts' && target.matches('[data-study-skill]')) {
     modal.skillId = target.value;
     return;

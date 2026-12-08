@@ -1,12 +1,22 @@
 const BUILD_VERSION = 'dev';
 const CACHE_PREFIX = 'yujian-shell-';
 const CACHE_NAME = `${CACHE_PREFIX}${BUILD_VERSION}`;
+const SOURCE_ASSETS = [
+  // __SRC_ASSETS_START__
+  './src/data/mockRepository.js', './src/domain/achievements.js', './src/domain/aiUsageLimit.js', './src/domain/analogyDraft.js',
+  './src/domain/date.js', './src/domain/demoTransfer.js', './src/domain/lectureBatchState.js', './src/domain/lectureConcepts.js',
+  './src/domain/localization.js', './src/domain/skillUnlocks.js', './src/domain/structuredJson.js', './src/domain/uiPreferences.js', './src/domain/xpEngine.js',
+  './src/services/activityService.js', './src/services/analogyService.js', './src/services/bossBattleService.js', './src/services/firebaseAiService.js',
+  './src/services/firebaseAuthService.js', './src/services/firestoreSyncService.js', './src/services/profileService.js', './src/services/questService.js',
+  './src/services/reminderService.js', './src/services/reviewService.js', './src/services/skillService.js', './src/services/statsService.js', './src/services/syncState.js',
+  './src/ui/icons.js', './src/ui/view.js',
+  // __SRC_ASSETS_END__
+];
 const APP_SHELL = [
   './', './index.html', `./styles.css?v=${BUILD_VERSION}`, './manifest.webmanifest', './icons/app-icon.svg',
   './icons/app-icon-180.png', './icons/app-icon-192.png', './icons/app-icon-512.png',
-  `./src/app.js?v=${BUILD_VERSION}`, './src/data/mockRepository.js', './src/ui/view.js', './src/ui/icons.js',
-  './src/domain/date.js', './src/domain/xpEngine.js', './src/domain/achievements.js', './src/domain/localization.js', './src/domain/uiPreferences.js', './src/domain/structuredJson.js', './src/domain/analogyDraft.js',
-  './src/services/activityService.js', './src/services/analogyService.js', './src/services/questService.js', './src/services/profileService.js', './src/services/reminderService.js', './src/services/skillService.js', './src/services/statsService.js', './src/services/reviewService.js', './src/services/firebaseAuthService.js', './src/services/firebaseAiService.js', './src/services/firestoreSyncService.js',
+  `./src/app.js?v=${BUILD_VERSION}`,
+  ...SOURCE_ASSETS,
   './firebase-config.json', './喻見類比RPG系統使用說明_v2.docx',
 ];
 
@@ -22,10 +32,18 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  event.respondWith(fetch(request, { cache: 'no-store' }).then((response) => {
-    if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+  let cachedResponse = null;
+  const responsePromise = fetch(request, { cache: 'no-cache' }).then((response) => {
+    if (response.ok) cachedResponse = response.clone();
     return response;
-  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match(new URL('./index.html', self.location.href)) : Response.error())));
+  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match(new URL('./index.html', self.location.href)) : Response.error()));
+  event.respondWith(responsePromise);
+  event.waitUntil(responsePromise.then((response) => {
+    if (!response.ok || !cachedResponse) return;
+    return caches.open(CACHE_NAME).then((cache) => cache.put(request, cachedResponse));
+  }).catch((error) => {
+    console.warn('喻見離線快取寫入失敗：', error);
+  }));
 });
 
 self.addEventListener('push', (event) => {
