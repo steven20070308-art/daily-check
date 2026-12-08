@@ -801,11 +801,19 @@ function mountAppUpdateBanner() {
 function mountSidebarUpdateBadge() {
   const sidebar = app?.querySelector('.sidebar');
   const version = sidebar?.querySelector('.sidebar-version');
-  if (!sidebar || !version) return;
-  const existingBadge = version.querySelector('.sidebar-update-badge');
-  sidebar.classList.toggle('has-app-update', appUpdateReady);
-  if (appUpdateReady && !existingBadge) version.insertAdjacentHTML('beforeend', `<span class="sidebar-update-badge">${escapeHtml(t('app-update-sidebar',{},uiPreferences.language))}</span>`);
-  if (!appUpdateReady) existingBadge?.remove();
+  if (sidebar && version) {
+    const existingBadge = version.querySelector('.sidebar-update-badge');
+    sidebar.classList.toggle('has-app-update', appUpdateReady);
+    if (appUpdateReady && !existingBadge) {
+      const label = escapeHtml(t('app-update-sidebar',{},uiPreferences.language));
+      version.insertAdjacentHTML('beforeend', `<button type="button" class="sidebar-update-badge" data-action="show-update" aria-label="${label}" title="${label}">${label}</button>`);
+    }
+    if (!appUpdateReady) existingBadge?.remove();
+  }
+  const mobileMenu = app?.querySelector('.mobile-menu');
+  const existingDot = mobileMenu?.querySelector('.mobile-update-dot');
+  if (appUpdateReady && mobileMenu && !existingDot) mobileMenu.insertAdjacentHTML('beforeend', '<span class="mobile-update-dot" aria-hidden="true"></span>');
+  if (!appUpdateReady) existingDot?.remove();
 }
 
 function showAppUpdateBanner() {
@@ -938,6 +946,12 @@ async function handleClick(event) {
       return;
     }
     window.location.reload();
+    return;
+  }
+  if (action === 'show-update') {
+    mobileNavOpen = false;
+    app.querySelector('.app-shell')?.classList.remove('mobile-nav-open');
+    window.requestAnimationFrame(() => app.querySelector('.app-update-banner')?.scrollIntoView({ behavior:'smooth', block:'start' }));
     return;
   }
   if (action === 'dismiss-update') {

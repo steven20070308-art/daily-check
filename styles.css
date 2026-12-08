@@ -61,7 +61,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .sidebar-bottom { margin-top: auto; }
 .sidebar-version { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 15px 10px 9px; color: #a0abad; font-size: 10px; }
 .sidebar-version > span:not(.sidebar-update-badge) { padding: 0 4px; }
-.sidebar-update-badge { margin-left: auto; padding: 2px 6px !important; border-radius: 99px; color: #9c4740; background: #fff0ed; font-size: 9px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.sidebar-update-badge { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; padding: 2px 6px !important; border: 0; border-radius: 99px; color: #9c4740; background: #fff0ed; font: inherit; font-size: 9px; font-weight: 800; line-height: 1.3; white-space: nowrap; cursor: pointer; }
+.sidebar-update-badge:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.mobile-menu { position: relative; }
+.mobile-update-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border: 2px solid var(--surface); border-radius: 50%; background: #c95b50; }
+html[data-theme="dark"] .sidebar-update-badge { color: #ffd4cd; background: #513632; }
+html[data-theme="dark"] .mobile-update-dot { border-color: #26343a; background: #ef8278; }
 .sidebar-logout { width: 100%; display: flex; align-items: center; gap: 9px; padding: 10px; color: #809096; border: 0; border-top: 1px solid var(--line); background: transparent; font-size: 11px; cursor: pointer; }
 .sidebar-logout:hover { color: var(--red); }
 .mobile-scrim, .mobile-menu { display: none; }
@@ -543,9 +548,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 @media (max-width: 980px) and (min-width: 761px) {
-  .sidebar.has-app-update .sidebar-version { position: absolute; bottom: 74px; left: 50%; display: grid; width: 12px; height: 12px; place-items: center; padding: 0; transform: translateX(-50%); }
+  .sidebar.has-app-update .sidebar-version { position: absolute; bottom: 74px; left: 50%; display: grid; width: 12px; height: 12px; place-items: center; padding: 0; transform: translateX(-50%); font-size: 0; line-height: 0; }
   .sidebar.has-app-update .sidebar-version > span:not(.sidebar-update-badge) { display: none; }
   .sidebar.has-app-update .sidebar-update-badge { width: 10px; height: 10px; margin: 0; padding: 0 !important; overflow: hidden; border-radius: 50%; color: transparent; background: #c95b50; font-size: 0; }
+}
+
+@media (max-width: 760px) {
+  .sidebar-version { display: flex; }
 }
 
 @media (prefers-reduced-motion: reduce) {
