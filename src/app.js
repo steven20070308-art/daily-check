@@ -2114,7 +2114,14 @@ if ('serviceWorker' in navigator) {
     if (hasController) void handleControllerChange();
     hasController = true;
   });
-  navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => registration.update()).catch((error) => {
+  navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => {
+    const checkForServiceWorkerUpdate = () => { void registration.update().catch(() => {}); };
+    checkForServiceWorkerUpdate();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkForServiceWorkerUpdate();
+    });
+    window.setInterval(checkForServiceWorkerUpdate, 60 * 60 * 1000);
+  }).catch((error) => {
     console.warn('喻見離線快取初始化失敗：', error);
   });
 }
