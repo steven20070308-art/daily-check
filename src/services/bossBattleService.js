@@ -21,6 +21,14 @@ function isValidDateKey(value) {
 
 export function getBossState(boss, analogies, today) {
   const cards = activeCards(boss, analogies);
+  const cardIds = new Set(boss.cardIds || []);
+  const allRosterCards = (analogies || []).filter((card) => cardIds.has(card.id));
+  const existingCardIds = new Set(allRosterCards.map((card) => card.id));
+  const unresolvedArchivedCards = allRosterCards.filter((card) => card.status === 'archived'
+    && rememberedDates(boss, card.id).length < 2);
+  const unresolvedMissingCardIds = [...cardIds].filter((id) => !existingCardIds.has(id)
+    && rememberedDates(boss, id).length < 2);
+  const unresolvedUnavailableCardCount = unresolvedArchivedCards.length + unresolvedMissingCardIds.length;
   const verified = cards.filter((card) => card.status === 'verified');
   const shields = cards.filter((card) => card.status !== 'verified');
   const armorLeft = (card) => card.status === 'verified' ? Math.max(0, 2 - rememberedDates(boss, card.id).length) : 2;
@@ -28,7 +36,7 @@ export function getBossState(boss, analogies, today) {
   const maxHp = cards.length * 2;
   const weakCards = verified.filter((card) => (boss.weakCardIds || []).includes(card.id));
   const daysLeft = Math.max(0, dayDifference(today, boss.deadline));
-  const hasDefeated = boss.status === 'defeated' || (shields.length === 0 && hp === 0 && cards.length > 0);
+  const hasDefeated = boss.status === 'defeated' || (!unresolvedUnavailableCardCount && shields.length === 0 && hp === 0 && cards.length > 0);
   const status = hasDefeated ? 'defeated'
     : boss.status === 'abandoned' ? 'abandoned'
       : boss.status === 'retreated' || (boss.status === 'active' && today > boss.deadline) ? 'retreated'
@@ -57,6 +65,9 @@ export function getBossState(boss, analogies, today) {
     weakCards,
     unfinishableCards,
     unfinishableShields,
+    unresolvedArchivedCards,
+    unresolvedMissingCardIds,
+    unresolvedUnavailableCardCount,
     damageToday,
     hp,
     maxHp,

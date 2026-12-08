@@ -39,6 +39,17 @@ test('activity creation rejects zero and non-integer minutes without writing dat
   assert.equal(repo.load().activityLogs.length, initial);
 });
 
+test('daily practice time cannot exceed 24 hours across multiple entries', () => {
+  const repo = new MockRepository(new MemoryStorage(), fixedNow);
+  repo.transact((state) => { state.activityLogs = []; });
+  createActivity({ questId: 'quest-login-model', durationMin: 600 }, fixedNow(), repo);
+  createActivity({ questId: 'quest-login-model', durationMin: 600 }, fixedNow(), repo);
+  createActivity({ questId: 'quest-login-model', durationMin: 240 }, fixedNow(), repo);
+  assert.equal(repo.load().activityLogs.reduce((sum, log) => sum + log.durationMin, 0), 1440);
+  assert.throws(() => createActivity({ questId: 'quest-login-model', durationMin: 1 }, fixedNow(), repo), /每日練習時間不可超過 24 小時/);
+  assert.equal(repo.load().activityLogs.length, 3);
+});
+
 test('undoing the latest practice restores XP, skill activity, analogy verification, daily progress and task completion', () => {
   const repo = new MockRepository(new MemoryStorage(), fixedNow);
   const before = repo.load();

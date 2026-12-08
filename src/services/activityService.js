@@ -4,6 +4,8 @@ import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.
 import { nextWeeklyDueDate } from './questService.js';
 import { getAvailableSkills } from '../domain/skillUnlocks.js';
 
+export const MAX_DAILY_ACTIVITY_MINUTES = 24 * 60;
+
 const SKILL_UNDO_FIELDS = ['totalXp', 'lastActiveAt', 'activityScore', 'activityStatus'];
 const ANALOGY_UNDO_FIELDS = ['status', 'verifiedCount', 'firstVerifiedAt', 'verificationNote', 'verificationRewardGranted', 'reviewIntervalDays', 'nextReviewAt', 'lastReviewedAt', 'lastRecallRating', 'lastRecallAnswer', 'reviewCount', 'reviewStats'];
 const QUEST_UNDO_FIELDS = ['status', 'completionCount', 'lastCompletedAt', 'dueAt'];
@@ -71,6 +73,12 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
     if (!skill || !getAvailableSkills(state).some((item) => item.id === skill.id)) throw new Error('請先選擇已解鎖技能，或將類比卡連結至可用技能。');
     if (!quest && analogy && !analogy.skillIds?.includes(skill.id)) throw new Error('直接驗證時，請選擇這張類比卡已關聯的技能。');
     const localDate = dateKey(now, state.profile.timezone);
+    const minutesToday = state.activityLogs
+      .filter((log) => log.localDate === localDate)
+      .reduce((sum, log) => sum + (Number(log.durationMin) || 0), 0);
+    if (minutesToday + durationMin > MAX_DAILY_ACTIVITY_MINUTES) {
+      throw new Error('每日練習時間不可超過 24 小時。');
+    }
     const skillBefore = snapshotFields(skill, SKILL_UNDO_FIELDS);
     const analogyBefore = analogy && verificationType ? snapshotFields(analogy, ANALOGY_UNDO_FIELDS) : null;
     const questBefore = quest && values.markComplete ? snapshotFields(quest, QUEST_UNDO_FIELDS) : null;

@@ -268,6 +268,26 @@ test('sync conflict dialog counts the latest local state instead of its opening 
   assert.match(html, new RegExp(`這台裝置</strong><span>${currentCount} 筆資料`));
 });
 
+test('sync conflict dialog names items that differ between device and cloud', () => {
+  const local = { attributes:[], skills:[], analogies:[{ id:'local-card', concept:'這台裝置離線的修改' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const remote = { attributes:[], skills:[], analogies:[{ id:'cloud-card', concept:'另一台裝置的修改' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const html = renderModal({ type:'sync-conflict', remoteState:remote }, local);
+  assert.match(html, /這台裝置離線的修改/);
+  assert.match(html, /另一台裝置的修改/);
+  assert.match(html, /sync-conflict-differences/);
+});
+
+test('Google settings expose downloadable and restorable sync backups', () => {
+  const html = renderApp({
+    page:'settings', data, isGoogleUser:true, cloudSyncStatus:'synced',
+    syncBackups:[{ side:'device', savedAt:'2026-12-08T12:00:00.000Z' }, { side:'cloud', savedAt:'2026-12-08T12:01:00.000Z' }],
+  });
+  assert.match(html, /同步備份/);
+  assert.match(html, /衝突時的本機資料/);
+  assert.match(html, /data-action="download-sync-backup" data-id="device"/);
+  assert.match(html, /data-action="restore-sync-backup" data-id="cloud"/);
+});
+
 test('skill tree shows locked advanced skills as buds and only offers them after unlock', () => {
   const progression = structuredClone(data);
   progression.skills.push({

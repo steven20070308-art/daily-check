@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
 import { completeAnalogyReview } from '../src/services/reviewService.js';
+import { archiveAnalogy } from '../src/services/analogyService.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -124,6 +125,24 @@ test('a Boss cannot be defeated or rewarded while any shield remains', () => {
   assert.equal(battleState.maxHp,4);
   assert.equal(battleState.progress,50);
   assert.equal(battleState.shields.length,1);
+});
+
+test('an unresolved archived Boss card cannot be archived during battle or count as a victory', () => {
+  const { repository, boss } = createBattleRepository();
+  const cardId = boss.cardIds[0];
+  assert.throws(() => archiveAnalogy(cardId, repository), /仍在進行中的 Boss 名單內/);
+
+  // A legacy or imported state can still contain an archived card in an active roster.
+  repository.transact((state) => {
+    state.analogies.find((card) => card.id === cardId).status = 'archived';
+    state.bossBattles.find((item) => item.id === boss.id).hits = {};
+  });
+  const current = repository.load();
+  const battleState = getBossState(current.bossBattles.find((item) => item.id === boss.id), current.analogies, '2026-12-04');
+  assert.equal(battleState.status, 'active');
+  assert.equal(battleState.unresolvedUnavailableCardCount, 1);
+  assert.equal(settleBossBattles(today, repository).some((item) => item.status === 'defeated'), false);
+  assert.equal(repository.load().profile.bossBonusXp, current.profile.bossBonusXp);
 });
 
 test('verifying a shield does not increase max armor or make progress go backwards', () => {

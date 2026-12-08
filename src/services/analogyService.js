@@ -48,6 +48,9 @@ export function archiveAnalogy(id, dataRepository = repository) {
   return dataRepository.transact((state) => {
     const item = state.analogies.find((analogy) => analogy.id === id);
     if (!item) throw new Error('找不到這張類比卡。');
+    if ((state.bossBattles || []).some((boss) => boss.status === 'active' && (boss.cardIds || []).includes(id))) {
+      throw new Error('這張卡仍在進行中的 Boss 名單內，請先完成或放棄該場戰鬥，再封存卡片。');
+    }
     if (item.status !== 'archived') item.archivedFromStatus = item.status;
     item.status = 'archived';
     item.updatedAt = new Date().toISOString();

@@ -88,7 +88,7 @@ function clearLocalAccountData(uid) {
   clearImportSnapshot(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   repository.clear();
   clearAiUsage(localStorage, uid);
-  for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), reminderDismissalKeyFor(uid)]) {
+  for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), syncBackupKey(uid,'recovery'), reminderDismissalKeyFor(uid)]) {
     try { localStorage.removeItem(key); } catch { /* Local storage can be unavailable. */ }
   }
 }
@@ -110,6 +110,22 @@ function storeSyncBackup(uid, side, state) {
   } catch {
     return false;
   }
+}
+
+function readSyncBackup(uid, side) {
+  if (!['device', 'cloud', 'recovery'].includes(side)) return null;
+  try {
+    const backup = JSON.parse(localStorage.getItem(syncBackupKey(uid, side)) || 'null');
+    if (!backup?.state || typeof backup.state !== 'object' || Array.isArray(backup.state)) return null;
+    return { savedAt: backup.savedAt || '', state: structuredClone(backup.state) };
+  } catch { return null; }
+}
+
+function readSyncBackupInfo(uid) {
+  return ['device', 'cloud', 'recovery'].flatMap((side) => {
+    const backup = readSyncBackup(uid, side);
+    return backup ? [{ side, savedAt: backup.savedAt }] : [];
+  });
 }
 
 function hasUserData(state) {
@@ -398,7 +414,7 @@ function render() {
   }
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey) });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser), cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: firebaseUser ? readSyncBackupInfo(firebaseUser.uid) : [] });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
@@ -1108,6 +1124,28 @@ async function handleClick(event) {
     mountAppUpdateBanner();
     return;
   }
+  if (action === 'download-sync-backup') {
+    if (!firebaseUser) return;
+    const backup = readSyncBackup(firebaseUser.uid, id);
+    if (!backup) { render(); toast('找不到這份同步備份。','error'); return; }
+    const date = dateKey(new Date(), repository.load().profile.timezone);
+    downloadJson(exportUserData(backup.state), `yujian-sync-${id}-${date}.json`);
+    return;
+  }
+  if (action === 'restore-sync-backup') {
+    if (!firebaseUser) return;
+    const backup = readSyncBackup(firebaseUser.uid, id);
+    if (!backup) { render(); toast('找不到這份同步備份。','error'); return; }
+    const labels = {
+      device:translateText('衝突時的本機資料',uiPreferences.language),
+      cloud:translateText('衝突時的雲端資料',uiPreferences.language),
+      recovery:translateText('還原前的本機資料',uiPreferences.language),
+    };
+    const savedAt = new Date(backup.savedAt);
+    const savedAtLabel = Number.isNaN(savedAt.getTime()) ? '時間不明' : savedAt.toLocaleString(uiPreferences.language);
+    openConfirmation('還原同步備份？',t('sync-backup-restore-confirm',{side:labels[id] || id,date:savedAtLabel},uiPreferences.language),{type:'restore-sync-backup',side:id});
+    return;
+  }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
@@ -1414,7 +1452,13 @@ async function handleClick(event) {
     return;
   }
   if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }
-  if (action === 'archive-analogy') { openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return; }
+  if (action === 'archive-analogy') {
+    if ((data.bossBattles || []).some((boss) => boss.status === 'active' && (boss.cardIds || []).includes(id))) {
+      toast('這張卡仍在進行中的 Boss 名單內，請先完成或放棄該場戰鬥，再封存卡片。','error');
+      return;
+    }
+    openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return;
+  }
   if (action === 'show-log') { modal = { type: 'log-detail', item: data.activityLogs.find((item) => item.id === id) }; render(); return; }
   if (action === 'undo-log') { openConfirmation('撤銷這筆練習紀錄？','這會退回 XP，並還原技能活躍時間、類比驗證次數、每日進度與任務完成狀態。只能撤銷最新一筆紀錄。',{type:'undo-activity',id}); return; }
   if (action === 'task-scope') { filters.taskScope = actionButton.dataset.scope; render(); return; }
@@ -1747,6 +1791,52 @@ async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
   if (operation.type === 'delete-cloud-data') { await deleteGoogleCloudData(); return; }
+  if (operation.type === 'restore-sync-backup') {
+    if (!firebaseUser) { modal = null; render(); return; }
+    const uid = firebaseUser.uid;
+    const backup = readSyncBackup(uid, operation.side);
+    if (!backup || !backup.state.profile || !Array.isArray(backup.state.analogies) || !Array.isArray(backup.state.quests)) {
+      modal = null;
+      render();
+      toast('這份同步備份不存在或資料不完整。','error');
+      return;
+    }
+    const currentState = repository.load();
+    if (!storeSyncBackup(uid, 'recovery', currentState)) {
+      modal = null;
+      render();
+      toast('無法先保存還原前資料；請先匯出目前資料再試。','error');
+      return;
+    }
+    const restoredState = structuredClone(backup.state);
+    restoredState.profile = {
+      ...restoredState.profile,
+      ...profileIdentityFor(firebaseUser, currentState.profile),
+      bossBattleRepairVersion: Math.max(Number(currentState.profile.bossBattleRepairVersion) || 0, Number(restoredState.profile.bossBattleRepairVersion) || 0),
+    };
+    try {
+      applyingRemoteState = true;
+      repository.save(restoredState);
+    } catch (error) {
+      modal = null;
+      render();
+      toast(error.message || '同步備份還原失敗。','error');
+      return;
+    } finally { applyingRemoteState = false; }
+    writeSyncMeta(uid, { pending:true, localUpdatedAt:new Date().toISOString() });
+    modal = null;
+    if (cloudSyncActive) {
+      cloudSyncStatus = 'loading';
+      cloudSyncMessage = '正在同步還原的資料…';
+    } else {
+      cloudSyncStatus = 'error';
+      cloudSyncMessage = '同步備份已還原到本機；目前尚未連線到 Firestore，重連後可重試同步。';
+    }
+    render();
+    if (cloudSyncActive) window.setTimeout(() => { void flushCloudSync(); }, 0);
+    toast('同步備份已還原；還原前的資料也已保留在設定頁。');
+    return;
+  }
   if (operation.type === 'abandon-boss') {
     try {
       abandonBossBattle(operation.id);
@@ -1782,7 +1872,15 @@ async function runConfirmation() {
   if (operation.type === 'archive-quest') archiveQuest(operation.id);
   if (operation.type === 'archive-skill') setSkillArchived(operation.id,true);
   if (operation.type === 'archive-attribute') archiveAttribute(operation.id,true);
-  if (operation.type === 'archive-analogy') archiveAnalogy(operation.id);
+  if (operation.type === 'archive-analogy') {
+    try { archiveAnalogy(operation.id); }
+    catch (error) {
+      modal = null;
+      render();
+      toast(error.message || '無法封存這張類比卡。','error');
+      return;
+    }
+  }
   if (operation.type === 'undo-activity') {
     try {
       undoActivity(operation.id);
