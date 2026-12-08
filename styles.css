@@ -72,6 +72,9 @@ html[data-theme="dark"] .mobile-update-dot { border-color: #26343a; background: 
 .mobile-scrim, .mobile-menu { display: none; }
 
 .app-main { min-height: 100vh; margin-left: 252px; }
+.offline-session-banner { display: flex; align-items: flex-start; gap: 10px; margin: 16px clamp(22px, 3vw, 48px) 0; padding: 12px 16px; border: 1px solid #e3c98e; border-radius: 12px; color: #634d20; background: #fff8e8; font-size: 13px; line-height: 1.55; }
+.offline-session-banner .icon { margin-top: 1px; flex: 0 0 auto; }
+html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: #695833; background: #322d20; }
 .topbar { position: sticky; top: 0; z-index: 10; height: 84px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 0 clamp(22px, 3vw, 48px); background: rgba(244, 246, 244, .92); backdrop-filter: blur(16px); }
 .global-search { position: relative; width: min(410px, 46vw); height: 43px; display: flex; align-items: center; gap: 11px; padding: 0 14px; border: 1px solid var(--line); border-radius: 13px; color: #98a4a7; background: white; }
 .global-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 12px; }
@@ -684,6 +687,7 @@ html[data-theme="dark"] .mobile-update-dot { border-color: #26343a; background: 
   .nav-link { width: auto; min-height: 45px; justify-content: flex-start; margin: 0; padding: 0 13px; }
   .sidebar-logout { display: flex; }
   .app-main { margin-left: 0; }
+  .offline-session-banner { margin: 10px 12px 0; padding: 10px 12px; font-size: 12px; }
   .topbar { height: 66px; gap: 10px; padding: 0 16px; }
   .mobile-menu { display: inline-grid; }
   .global-search { width: auto; flex: 1; height: 39px; }

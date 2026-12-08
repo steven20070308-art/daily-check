@@ -10,6 +10,15 @@ test('language menu offers Traditional Chinese and all eight requested languages
   assert.deepEqual(LANGUAGE_OPTIONS.map(([code]) => code), ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR']);
 });
 
+test('offline session notices and network requirement are translated in every language', () => {
+  for (const [language] of LANGUAGE_OPTIONS) {
+    for (const key of ['auth-offline','offline-session-banner','local-session-loading','network-required']) {
+      assert.ok(t(key,{},language), `${key} should have a ${language} translation`);
+      if (language !== 'zh-TW') assert.notEqual(t(key,{},language), t(key,{},'zh-TW'), `${key} should not fall back to Chinese for ${language}`);
+    }
+  }
+});
+
 test('import snapshot restore confirmation includes its saved time and explains later progress is lost', () => {
   const date = '12/8/2026, 9:15 PM';
   const chinese = t('restore-import-snapshot-confirm', { date }, 'zh-TW');

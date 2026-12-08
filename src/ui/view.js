@@ -566,6 +566,27 @@ function conflictEntityLabel(item) {
   return item?.concept || item?.name || item?.title || item?.result || item?.localDate || item?.id || '未命名項目';
 }
 
+export const SYNC_CONFLICT_FIELD_NAMES = {
+  name:'名稱', title:'標題', concept:'概念', totalXp:'XP', status:'狀態', description:'說明',
+  result:'結果', reflection:'心得', durationMin:'練習時間', dueAt:'截止日期', deadline:'考試日期',
+  type:'任務類型', difficulty:'難度', priority:'優先級', estimatedDurationMin:'預估時間', baseXp:'基礎 XP',
+  recurrence:'重複頻率', skillId:'關聯技能', attributeId:'所屬領域', decayDays:'衰減起點', archived:'封存狀態',
+  isBlocked:'卡關狀態', prerequisiteSkillId:'前置技能', unlockRequiredLevel:'解鎖所需等級', sortOrder:'排序位置',
+  verificationEvidence:'驗證證據', verificationType:'驗證方式', verificationRewardGranted:'驗證獎勵', xpGained:'獲得 XP', questId:'關聯任務',
+  analogyId:'關聯類比卡', taskCompleted:'任務完成狀態', completedOverdue:'逾期完成', xpBreakdown:'XP 結算明細',
+  xpRuleSnapshot:'當時 XP 規則', localDate:'練習日期', levelAfter:'練習後等級', lastActiveAt:'最近練習時間', activityScore:'活躍度分數', activityStatus:'活躍度狀態',
+  cardIds:'卡片名單', lectures:'講義', hits:'戰鬥紀錄', attackLog:'戰鬥紀錄', weakCardIds:'弱點卡片',
+  scratchCounts:'模糊次數', forgottenCounts:'忘記次數', totalAttacks:'攻擊次數', rewardXp:'獎勵 XP',
+  defeatedAt:'擊敗時間', retreatedAt:'撤退時間', abandonedAt:'放棄時間',
+  bossBonusXp:'Boss 獎勵 XP', practiceRatings:'額外練習自評', createdAt:'建立時間', sourceLecture:'講義名稱', sourceContext:'熟悉情境', skillIds:'關聯技能',
+  summary:'概念摘要', analogyText:'情境化解釋', workedExample:'帶例子走一次', memoryHook:'記憶句',
+  selfCheckQuestion:'自我檢查問題', selfCheckAnswer:'自我檢查參考答案', mapping:'知識點與情境元素對應',
+  mappingText:'知識點與情境元素對應', limitations:'類比限制', limitationsText:'類比限制',
+  confusionPoints:'易混淆點', confusionPointsText:'易混淆點', tags:'標籤', tagsText:'標籤',
+  verifiedCount:'驗證次數', firstVerifiedAt:'首次驗證時間', verificationNote:'驗證備註', reviewIntervalDays:'複習間隔',
+  nextReviewAt:'下次複習日', lastReviewedAt:'上次複習日', reviewCount:'複習次數', reviewStats:'複習統計',
+};
+
 function syncConflictDifferences(local = {}, remote = {}, language = 'zh-TW') {
   const localItems = [];
   const remoteItems = [];
@@ -573,27 +594,6 @@ function syncConflictDifferences(local = {}, remote = {}, language = 'zh-TW') {
     ['attributes', '領域'], ['skills', '技能'], ['analogies', '類比卡'],
     ['quests', '任務'], ['activityLogs', '練習紀錄'], ['bossBattles', 'Boss'],
   ];
-  const fieldNames = {
-    name:'名稱', title:'標題', concept:'概念', totalXp:'XP', status:'狀態', description:'說明',
-    result:'結果', reflection:'心得', durationMin:'練習時間', dueAt:'截止日期', deadline:'考試日期',
-    type:'任務類型', difficulty:'難度', priority:'優先級', estimatedDurationMin:'預估時間', baseXp:'基礎 XP',
-    recurrence:'重複頻率', skillId:'關聯技能', attributeId:'所屬領域', decayDays:'衰減起點', archived:'封存狀態',
-    isBlocked:'卡關狀態', prerequisiteSkillId:'前置技能', unlockRequiredLevel:'解鎖所需等級', sortOrder:'排序位置',
-    verificationEvidence:'驗證證據', verificationType:'驗證方式', xpGained:'獲得 XP', questId:'關聯任務',
-    analogyId:'關聯類比卡', taskCompleted:'任務完成狀態', completedOverdue:'逾期完成', xpBreakdown:'XP 結算明細',
-    xpRuleSnapshot:'當時 XP 規則', localDate:'練習日期', levelAfter:'練習後等級',
-    cardIds:'卡片名單', lectures:'講義', hits:'戰鬥紀錄', attackLog:'戰鬥紀錄', weakCardIds:'弱點卡片',
-    scratchCounts:'模糊次數', forgottenCounts:'忘記次數', totalAttacks:'攻擊次數', rewardXp:'獎勵 XP',
-    defeatedAt:'擊敗時間', retreatedAt:'撤退時間', abandonedAt:'放棄時間', createdAt:'建立時間',
-    bossBonusXp:'Boss 獎勵 XP', practiceRatings:'額外練習自評',
-    sourceLecture:'講義名稱', sourceContext:'熟悉情境', summary:'概念摘要', analogyText:'情境化解釋',
-    workedExample:'帶例子走一次', memoryHook:'記憶句', selfCheckQuestion:'自我檢查問題',
-    selfCheckAnswer:'自我檢查參考答案', mapping:'知識點與情境元素對應', mappingText:'知識點與情境元素對應',
-    limitations:'類比限制', limitationsText:'類比限制', confusionPoints:'易混淆點', confusionPointsText:'易混淆點',
-    tags:'標籤', tagsText:'標籤', skillIds:'關聯技能', verifiedCount:'驗證次數',
-    firstVerifiedAt:'首次驗證時間', verificationNote:'驗證備註', reviewIntervalDays:'複習間隔',
-    nextReviewAt:'下次複習日', lastReviewedAt:'上次複習日', reviewCount:'複習次數', reviewStats:'複習統計',
-  };
   for (const [key, kind] of collections) {
     const localById = new Map((local[key] || []).map((item) => [item.id, item]));
     const remoteById = new Map((remote[key] || []).map((item) => [item.id, item]));
@@ -604,7 +604,7 @@ function syncConflictDifferences(local = {}, remote = {}, language = 'zh-TW') {
       else if (!sameSyncedState(item, cloudItem)) {
         const changed = [...new Set([...Object.keys(item || {}), ...Object.keys(cloudItem || {})])]
           .filter((field) => !['updatedAt', 'ownerUid'].includes(field) && !sameSyncedState(item[field], cloudItem[field]))
-          .map((field) => translateText(fieldNames[field] || field, language));
+          .map((field) => translateText(SYNC_CONFLICT_FIELD_NAMES[field] || field, language));
         localItems.push(`${translateText('本機版本', language)}：${label}${changed.length ? `（${changed.join('、')}）` : ''}`);
         remoteItems.push(`${translateText('雲端版本', language)}：${translateText(kind, language)}「${conflictEntityLabel(cloudItem)}」${changed.length ? `（${changed.join('、')}）` : ''}`);
       }
@@ -674,7 +674,7 @@ export function renderAppUpdateBanner(language = 'zh-TW') {
   return `<aside class="app-update-banner" role="region" aria-label="${escapeHtml(t('app-update-available',{},language))}" aria-live="polite"><span>${escapeHtml(t('app-update-available',{},language))}</span><div class="app-update-actions">${button('reload-app',t('app-update-reload',{},language),{kind:'primary'})}${button('dismiss-update',t('app-update-later',{},language))}</div></aside>`;
 }
 
-export function renderApp({ page, data, now = new Date(), filters = {}, mobileNavOpen = false, reminderVisible = false, uiPreferences = { theme: 'light', language: 'zh-TW' }, isGoogleUser = false, cloudSyncStatus = 'local', cloudSyncMessage = '', canInstallPwa = false, importSnapshot = null, syncBackups = [] }) {
+export function renderApp({ page, data, now = new Date(), filters = {}, mobileNavOpen = false, reminderVisible = false, uiPreferences = { theme: 'light', language: 'zh-TW' }, isGoogleUser = false, offlineSessionState = '', cloudSyncStatus = 'local', cloudSyncMessage = '', canInstallPwa = false, importSnapshot = null, syncBackups = [] }) {
   if (!isGoogleUser && uiPreferences.language === 'en') data = { ...localizeDemoData(data, uiPreferences.language), profile: { ...data.profile, displayName: 'Tester' } };
   const [title, description] = page === 'bosses' ? [bossText('頭目戰','Boss battles',uiPreferences.language),bossText('以分日複習擊破考前 Boss。','Break exam bosses through spaced reviews.',uiPreferences.language)] : (pageMeta[page] || pageMeta.today);
   const stats = buildStats(data, now);
@@ -689,7 +689,8 @@ export function renderApp({ page, data, now = new Date(), filters = {}, mobileNa
     : page === 'achievements' ? `${pageHeader(...pageMeta.achievements)}<!--PAGE-GUIDE-->${renderAchievementPanel(data,achievementCatalog,playerAchievement,uiPreferences.language)}`
     : renderSettings(data,uiPreferences,isGoogleUser,achievementCatalog,playerAchievement,cloudSyncStatus,cloudSyncMessage,canInstallPwa,importSnapshot,syncBackups)).replace('<!--PAGE-GUIDE-->', page === 'today' ? '' : (isGoogleUser ? '' : renderDemoGuide(page,uiPreferences.language))).replace('<!--TODAY-EXTRAS-->', page === 'today' ? `${isGoogleUser ? renderOnboarding(data,uiPreferences.language) + renderNextStepCard(data,uiPreferences.language) : ''}${renderPlayerLevel(stats,uiPreferences.language)}` : '');
   const search = filters.searchQuery || '';
-  return `<div class="app-shell ${mobileNavOpen?'mobile-nav-open':''}"><div class="mobile-scrim" data-action="close-nav"></div><aside class="sidebar"><a class="brand" href="#/today"><span class="brand-mark">${icon('spark',21)}</span><span><strong>喻見</strong><small>用你熟悉的世界，遇見新知識。</small></span></a><button class="profile-chip" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><span><strong>${renderPlayerName(data.profile.displayName,playerAchievement,uiPreferences.language)}</strong><small>${isGoogleUser?(cloudSyncStatus==='synced'?'Google 帳號 · Firestore 同步':'Google 帳號 · 本機暫存'):'學習者 · 示範模式'}</small></span><span class="profile-chevron">${icon('chevronDown',15)}</span></button><nav class="main-nav" aria-label="主要導覽">${navItems.map(([key,label,iconName])=>`<a class="nav-link ${page===key?'active':''}" href="#/${key}">${icon(iconName,19)}<span>${key==='bosses'?escapeHtml(bossText(label,'Boss battles',uiPreferences.language)):label}</span>${key==='tasks'?`<small>${data.quests.filter((item)=>item.status==='todo'||item.status==='in_progress').length}</small>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a class="nav-link ${page==='settings'?'active':''}" href="#/settings">${icon('settings',19)}<span>設定</span></a><div class="sidebar-version">版本 1.0 <span>·</span> 個人空間</div><button class="sidebar-logout" data-action="logout">${icon('logout',16)}${isGoogleUser?'登出 Google 帳號':'結束示範模式'}</button></div></aside><main class="app-main"><header class="topbar"><button class="icon-button mobile-menu" data-action="toggle-nav" aria-label="開啟導覽">${icon('menu',21)}</button><div class="global-search">${icon('search',18)}<input type="search" value="${escapeHtml(search)}" placeholder="搜尋任務、技能或類比…" aria-label="搜尋任務、技能或類比" data-filter="searchQuery"/><div id="global-search-results" class="search-results" hidden></div></div><div class="topbar-right"><span class="date-chip">${escapeHtml(formatDate(now,data.profile.timezone,{year:'numeric'},uiPreferences.language))}</span><button class="topbar-user" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span>${renderPlayerName(data.profile.displayName,playerAchievement,uiPreferences.language,'topbar-player-name')}</button></div></header><div class="content-wrap"><div class="mobile-page-context"><span>${escapeHtml(title)}</span><small>${escapeHtml(description)}</small></div>${content}<footer class="app-footer"><span>喻見 · 用你熟悉的世界，遇見新知識。</span><span>所有 XP 與活躍度規則皆可查看</span></footer></div></main><div id="modal-root"></div><div id="toast-region" class="toast-region" role="status" aria-live="polite"></div></div>`;
+  const offlineNotice = offlineSessionState === 'offline' ? t('offline-session-banner',{},uiPreferences.language) : offlineSessionState === 'checking' ? t('local-session-loading',{},uiPreferences.language) : '';
+  return `<div class="app-shell ${mobileNavOpen?'mobile-nav-open':''}"><div class="mobile-scrim" data-action="close-nav"></div><aside class="sidebar"><a class="brand" href="#/today"><span class="brand-mark">${icon('spark',21)}</span><span><strong>喻見</strong><small>用你熟悉的世界，遇見新知識。</small></span></a><button class="profile-chip" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span><span><strong>${renderPlayerName(data.profile.displayName,playerAchievement,uiPreferences.language)}</strong><small>${isGoogleUser?(cloudSyncStatus==='synced'?'Google 帳號 · Firestore 同步':'Google 帳號 · 本機暫存'):'學習者 · 示範模式'}</small></span><span class="profile-chevron">${icon('chevronDown',15)}</span></button><nav class="main-nav" aria-label="主要導覽">${navItems.map(([key,label,iconName])=>`<a class="nav-link ${page===key?'active':''}" href="#/${key}">${icon(iconName,19)}<span>${key==='bosses'?escapeHtml(bossText(label,'Boss battles',uiPreferences.language)):label}</span>${key==='tasks'?`<small>${data.quests.filter((item)=>item.status==='todo'||item.status==='in_progress').length}</small>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a class="nav-link ${page==='settings'?'active':''}" href="#/settings">${icon('settings',19)}<span>設定</span></a><div class="sidebar-version">版本 1.0 <span>·</span> 個人空間</div><button class="sidebar-logout" data-action="logout">${icon('logout',16)}${isGoogleUser?'登出 Google 帳號':'結束示範模式'}</button></div></aside><main class="app-main">${offlineNotice?`<aside class="offline-session-banner" role="status" aria-live="polite">${icon('alert',17)}<span>${escapeHtml(offlineNotice)}</span></aside>`:''}<header class="topbar"><button class="icon-button mobile-menu" data-action="toggle-nav" aria-label="開啟導覽">${icon('menu',21)}</button><div class="global-search">${icon('search',18)}<input type="search" value="${escapeHtml(search)}" placeholder="搜尋任務、技能或類比…" aria-label="搜尋任務、技能或類比" data-filter="searchQuery"/><div id="global-search-results" class="search-results" hidden></div></div><div class="topbar-right"><span class="date-chip">${escapeHtml(formatDate(now,data.profile.timezone,{year:'numeric'},uiPreferences.language))}</span><button class="topbar-user" data-action="go-settings"><span class="avatar">${escapeHtml((data.profile.displayName||'S').slice(0,1))}</span>${renderPlayerName(data.profile.displayName,playerAchievement,uiPreferences.language,'topbar-player-name')}</button></div></header><div class="content-wrap"><div class="mobile-page-context"><span>${escapeHtml(title)}</span><small>${escapeHtml(description)}</small></div>${content}<footer class="app-footer"><span>喻見 · 用你熟悉的世界，遇見新知識。</span><span>所有 XP 與活躍度規則皆可查看</span></footer></div></main><div id="modal-root"></div><div id="toast-region" class="toast-region" role="status" aria-live="polite"></div></div>`;
 }
 
 function lectureBatchBody(modal, language) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from '../src/ui/view.js';
+import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults, SYNC_CONFLICT_FIELD_NAMES } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 
 class MemoryStorage {
@@ -67,6 +67,29 @@ test('signed-out view and all seven application routes render complete shells', 
   assert.match(settingsApp, /喻見/);
   assert.match(settingsApp, /href="\.\/喻見類比RPG系統使用說明_v2\.docx"/);
   assert.match(settingsApp, /完整使用說明/);
+});
+
+test('offline session banner is shown while local account data remains available', () => {
+  const html = renderApp({ page:'today', data, now, isGoogleUser:true, offlineSessionState:'offline' });
+  assert.match(html, /class="offline-session-banner"/);
+  assert.match(html, /離線模式：目前無法連線 Google/);
+  const checking = renderApp({ page:'today', data, now, isGoogleUser:true, offlineSessionState:'checking' });
+  assert.match(checking, /先用本機資料顯示，Firebase 正在背景初始化/);
+});
+
+test('every seeded synced field has a Traditional Chinese conflict label', () => {
+  const collections = ['attributes','skills','analogies','quests','activityLogs','bossBattles'];
+  const ignored = new Set(['id','updatedAt','createdAt','ownerUid']);
+  for (const collection of collections) {
+    for (const item of data[collection] || []) {
+      for (const field of Object.keys(item)) {
+        if (ignored.has(field)) continue;
+        assert.ok(SYNC_CONFLICT_FIELD_NAMES[field], `${collection}.${field} needs a conflict field label`);
+      }
+    }
+  }
+  assert.equal(SYNC_CONFLICT_FIELD_NAMES.lastActiveAt, '最近練習時間');
+  assert.equal(SYNC_CONFLICT_FIELD_NAMES.verificationRewardGranted, '驗證獎勵');
 });
 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {
