@@ -952,6 +952,29 @@ function openConfirmation(title, message, operation) {
 
 function openAiDraftCloseConfirmation() {
   const returnModal = modal;
+  const form = app.querySelector('#modal-root form[data-form="analogy"]');
+  if (form && returnModal?.item) {
+    const formData = new FormData(form);
+    const values = Object.fromEntries(formData.entries());
+    const mappingText = values.mappingText || '';
+    const limitationsText = values.limitationsText || '';
+    const confusionPointsText = values.confusionPointsText || '';
+    const tagsText = values.tagsText || '';
+    delete values.mappingText;
+    delete values.limitationsText;
+    delete values.confusionPointsText;
+    delete values.tagsText;
+    delete values.skillIds;
+    returnModal.item = {
+      ...returnModal.item,
+      ...values,
+      mapping:parseAnalogyMapping(mappingText),
+      limitations:String(limitationsText).split('\n').map((value) => value.trim()).filter(Boolean),
+      confusionPoints:String(confusionPointsText).split('\n').map((value) => value.trim()).filter(Boolean),
+      tags:String(tagsText).split(/[，,]/).map((value) => value.trim()).filter(Boolean),
+      skillIds:formData.getAll('skillIds'),
+    };
+  }
   modal = {
     type:'confirm',
     title:t('ai-draft-close-title',{},uiPreferences.language),

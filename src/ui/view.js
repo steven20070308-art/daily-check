@@ -731,7 +731,10 @@ export function renderModal(modal, data, language = 'zh-TW') {
   if(modal.type==='log-detail') return wrap('練習結算明細','這筆紀錄依當時保存的 XP 規則計算。',logDetail(modal.item,data));
   if(modal.type==='confirm') {
     const demoClearOption=modal.operation?.type==='end-demo'?`<label class="check-field full-width"><input type="checkbox" data-demo-clear checked/><span><strong>${escapeHtml(t('demo-clear-label',{},language))}</strong><small>${escapeHtml(t('demo-clear-help',{},language))}</small></span></label>`:'';
-    return wrap(modal.title||'請確認操作',modal.message||'',modal.operation?`${demoClearOption}<div class="modal-actions"><button class="button button-secondary" data-action="close-modal">取消</button><button class="button button-danger" data-action="confirm-operation">${escapeHtml(modal.operation.type==='end-demo'?t('demo-end-confirm',{},language):'確認')}</button></div>`:`<p class="ai-generation-status" role="status">${escapeHtml(modal.message||'')}</p>`);
+    const aiDraftClose=modal.operation?.type==='close-ai-draft';
+    const cancelLabel=aiDraftClose?t('ai-draft-continue-editing',{},language):'取消';
+    const confirmLabel=aiDraftClose?t('ai-draft-close-button',{},language):modal.operation?.type==='end-demo'?t('demo-end-confirm',{},language):'確認';
+    return wrap(modal.title||'請確認操作',modal.message||'',modal.operation?`${demoClearOption}<div class="modal-actions"><button class="button button-secondary" data-action="close-modal">${escapeHtml(cancelLabel)}</button><button class="button button-danger" data-action="confirm-operation">${escapeHtml(confirmLabel)}</button></div>`:`<p class="ai-generation-status" role="status">${escapeHtml(modal.message||'')}</p>`);
   }
   return '';
 }
