@@ -528,15 +528,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .toast-region { position: fixed; right: 22px; bottom: 22px; z-index: 100; display: grid; gap: 8px; pointer-events: none; }
 .toast { max-width: min(390px, calc(100vw - 32px)); padding: 12px 15px; border: 1px solid #cfe1d8; border-radius: 12px; color: #2b6d5e; background: #f2faf5; box-shadow: 0 12px 35px rgba(31,55,66,.13); font-size: 11px; animation: rise-in .18s ease-out; }
 .toast-error { color: #984d43; border-color: #ebd0cb; background: #fff5f3; }
-.app-update-banner { position: fixed; top: auto; right: 22px; bottom: 22px; left: auto; z-index: 120; width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 14px 12px 18px; transform: none; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--surface); box-shadow: 0 14px 40px rgba(31,55,66,.2); }
+.app-update-banner { position: relative; z-index: 1; width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 12px 22px 0 auto; padding: 12px 14px 12px 18px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--surface); box-shadow: 0 14px 40px rgba(31,55,66,.12); }
 .app-update-banner > span { flex: 1; font-size: 13px; font-weight: 700; }
 .app-update-actions { display: flex; flex: 0 0 auto; gap: 8px; }
 .app-update-actions .button { min-height: 36px; padding: 0 12px; font-size: 11px; white-space: nowrap; }
-#app[data-update-banner="true"] .toast-region { bottom: 100px; }
-#app[data-update-banner="true"] .lecture-batch-floating { bottom: 100px; }
 
 @media (max-width: 760px) {
-  .app-update-banner { right: auto; bottom: 8px; left: 50%; width: calc(100vw - 16px); flex-wrap: wrap; gap: 10px; padding: 11px; transform: translateX(-50%); }
+  .app-update-banner { width: calc(100vw - 16px); flex-wrap: wrap; gap: 10px; margin: 8px auto 0; padding: 11px; }
   .app-update-banner > span { flex-basis: 100%; font-size: 12px; }
   .app-update-actions { width: 100%; justify-content: flex-end; }
 }

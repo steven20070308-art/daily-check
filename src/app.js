@@ -782,12 +782,10 @@ function toast(message, tone = 'success') {
 function mountAppUpdateBanner() {
   if (!appUpdateReady || !app || modal || mobileNavOpen) {
     app?.querySelector('.app-update-banner')?.remove();
-    if (app) delete app.dataset.updateBanner;
     return;
   }
   app.querySelector('.app-update-banner')?.remove();
   app.insertAdjacentHTML('afterbegin', renderAppUpdateBanner(uiPreferences.language));
-  app.dataset.updateBanner = 'true';
 }
 
 function showAppUpdateBanner() {
@@ -925,7 +923,6 @@ async function handleClick(event) {
   if (action === 'dismiss-update') {
     appUpdateReady = false;
     app.querySelector('.app-update-banner')?.remove();
-    delete app.dataset.updateBanner;
     return;
   }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
