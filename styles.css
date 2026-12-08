@@ -538,6 +538,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-update-banner > span { flex-basis: 100%; font-size: 12px; }
   .app-update-actions { width: 100%; justify-content: flex-end; }
   #app[data-update-banner="true"] .toast-region { bottom: 100px; }
+  #app[data-update-banner="true"] .lecture-batch-floating { bottom: 100px; }
 }
 
 /* Login */
