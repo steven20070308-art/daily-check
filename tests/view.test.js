@@ -269,12 +269,26 @@ test('sync conflict dialog counts the latest local state instead of its opening 
 });
 
 test('sync conflict dialog names items that differ between device and cloud', () => {
-  const local = { attributes:[], skills:[], analogies:[{ id:'local-card', concept:'這台裝置離線的修改' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
-  const remote = { attributes:[], skills:[], analogies:[{ id:'cloud-card', concept:'另一台裝置的修改' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const local = { attributes:[], skills:[], analogies:[{ id:'local-card', concept:'這台裝置離線的修改' }, { id:'same-card', concept:'佇列', summary:'本機摘要', memoryHook:'本機記憶句', selfCheckQuestion:'本機問題' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const remote = { attributes:[], skills:[], analogies:[{ id:'cloud-card', concept:'另一台裝置的修改' }, { id:'same-card', concept:'佇列', summary:'雲端摘要', memoryHook:'雲端記憶句', selfCheckQuestion:'雲端問題' }], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
   const html = renderModal({ type:'sync-conflict', remoteState:remote }, local);
   assert.match(html, /這台裝置離線的修改/);
   assert.match(html, /另一台裝置的修改/);
+  assert.match(html, /概念摘要/);
+  assert.match(html, /記憶句/);
+  assert.match(html, /自我檢查問題/);
   assert.match(html, /sync-conflict-differences/);
+});
+
+test('analogy cards in active or retreated Boss rosters show a disabled archive control', () => {
+  const battleData = structuredClone(data);
+  const card = battleData.analogies.find((item) => item.status !== 'archived');
+  battleData.bossBattles = [{ id:'boss-resumable', status:'retreated', cardIds:[card.id] }];
+  const html = renderApp({ page:'analogies', data:battleData });
+  assert.match(html, /Boss 戰名單中/);
+  assert.match(html, /Boss 戰名單中的卡片無法封存/);
+  assert.match(html, /<button class="icon-button" type="button"[^>]*disabled>/);
+  assert.doesNotMatch(html, new RegExp(`data-action="archive-analogy" data-id="${card.id}"`));
 });
 
 test('Google settings expose downloadable and restorable sync backups', () => {

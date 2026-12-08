@@ -130,7 +130,7 @@ test('a Boss cannot be defeated or rewarded while any shield remains', () => {
 test('an unresolved archived Boss card cannot be archived during battle or count as a victory', () => {
   const { repository, boss } = createBattleRepository();
   const cardId = boss.cardIds[0];
-  assert.throws(() => archiveAnalogy(cardId, repository), /仍在進行中的 Boss 名單內/);
+  assert.throws(() => archiveAnalogy(cardId, repository), /仍在可恢復的 Boss 名單內/);
 
   // A legacy or imported state can still contain an archived card in an active roster.
   repository.transact((state) => {
@@ -143,6 +143,12 @@ test('an unresolved archived Boss card cannot be archived during battle or count
   assert.equal(battleState.unresolvedUnavailableCardCount, 1);
   assert.equal(settleBossBattles(today, repository).some((item) => item.status === 'defeated'), false);
   assert.equal(repository.load().profile.bossBonusXp, current.profile.bossBonusXp);
+});
+
+test('cards in a retreated Boss roster cannot be archived before the battle is resumed or abandoned', () => {
+  const { repository, boss } = createBattleRepository();
+  repository.transact((state) => { state.bossBattles.find((item) => item.id === boss.id).status = 'retreated'; });
+  assert.throws(() => archiveAnalogy(boss.cardIds[0], repository), /仍在可恢復的 Boss 名單內/);
 });
 
 test('verifying a shield does not increase max armor or make progress go backwards', () => {

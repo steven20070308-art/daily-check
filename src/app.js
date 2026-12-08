@@ -1453,8 +1453,8 @@ async function handleClick(event) {
   }
   if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }
   if (action === 'archive-analogy') {
-    if ((data.bossBattles || []).some((boss) => boss.status === 'active' && (boss.cardIds || []).includes(id))) {
-      toast('這張卡仍在進行中的 Boss 名單內，請先完成或放棄該場戰鬥，再封存卡片。','error');
+    if ((data.bossBattles || []).some((boss) => ['active', 'retreated'].includes(boss.status) && (boss.cardIds || []).includes(id))) {
+      toast('這張卡仍在可恢復的 Boss 名單內，請先完成、放棄戰鬥或恢復卡片，再封存。','error');
       return;
     }
     openConfirmation('封存這張類比卡？','類比卡會從一般搜尋中隱藏，既有活動紀錄仍會保留。',{type:'archive-analogy',id}); return;

@@ -1236,6 +1236,26 @@ Object.assign(additionalPhrases, {
 });
 
 Object.assign(additionalPhrases, {
+  '講義名稱': { en:'Lecture name', de:'Name des Skripts', ja:'講義名', ko:'강의 자료 이름', fr:'Nom du cours', id:'Nama materi', es:'Nombre del apunte', 'pt-BR':'Nome da anotação' },
+  '概念摘要': { en:'Concept summary', de:'Zusammenfassung des Konzepts', ja:'概念の要約', ko:'개념 요약', fr:'Résumé du concept', id:'Ringkasan konsep', es:'Resumen del concepto', 'pt-BR':'Resumo do conceito' },
+  '情境化解釋': { en:'Contextual explanation', de:'Erklärung im Kontext', ja:'状況に沿った説明', ko:'상황에 맞춘 설명', fr:'Explication contextualisée', id:'Penjelasan kontekstual', es:'Explicación contextualizada', 'pt-BR':'Explicação contextualizada' },
+  '記憶句': { en:'Memory hook', de:'Eselsbrücke', ja:'記憶のヒント', ko:'기억 문구', fr:'Astuce mémoire', id:'Pengingat', es:'Frase para recordar', 'pt-BR':'Frase para memorizar' },
+  '自我檢查問題': { en:'Self-check question', de:'Selbsttestfrage', ja:'セルフチェック問題', ko:'자기 점검 질문', fr:'Question d’autoévaluation', id:'Pertanyaan evaluasi diri', es:'Pregunta de autoevaluación', 'pt-BR':'Pergunta de autoavaliação' },
+  '自我檢查參考答案': { en:'Self-check reference answer', de:'Musterantwort zum Selbsttest', ja:'セルフチェックの参考回答', ko:'자기 점검 참고 답변', fr:'Réponse de référence', id:'Jawaban acuan', es:'Respuesta de referencia', 'pt-BR':'Resposta de referência' },
+  '知識點與情境元素對應': { en:'Concept-to-context mappings', de:'Zuordnung von Konzept und Kontext', ja:'概念と状況要素の対応', ko:'개념과 상황 요소의 대응', fr:'Correspondances entre concept et contexte', id:'Pemetaan konsep dan konteks', es:'Correspondencias entre concepto y contexto', 'pt-BR':'Correspondências entre conceito e contexto' },
+  '易混淆點': { en:'Common confusions', de:'Häufige Verwechslungen', ja:'混同しやすい点', ko:'혼동하기 쉬운 점', fr:'Confusions fréquentes', id:'Hal yang sering tertukar', es:'Confusiones frecuentes', 'pt-BR':'Confusões frequentes' },
+  '首次驗證時間': { en:'First verified', de:'Erstmals überprüft', ja:'初回の検証日時', ko:'최초 검증 시간', fr:'Première vérification', id:'Waktu verifikasi pertama', es:'Primera verificación', 'pt-BR':'Primeira verificação' },
+  '驗證備註': { en:'Verification note', de:'Prüfnotiz', ja:'検証メモ', ko:'검증 메모', fr:'Note de vérification', id:'Catatan verifikasi', es:'Nota de verificación', 'pt-BR':'Nota de verificação' },
+  '複習間隔': { en:'Review interval', de:'Wiederholungsabstand', ja:'復習間隔', ko:'복습 간격', fr:'Intervalle de révision', id:'Jarak pengulangan', es:'Intervalo de repaso', 'pt-BR':'Intervalo de revisão' },
+  '下次複習日': { en:'Next review date', de:'Nächste Wiederholung', ja:'次回の復習日', ko:'다음 복습 날짜', fr:'Date de la prochaine révision', id:'Tanggal pengulangan berikutnya', es:'Próxima fecha de repaso', 'pt-BR':'Próxima data de revisão' },
+  '上次複習日': { en:'Last reviewed', de:'Zuletzt wiederholt', ja:'前回の復習日', ko:'마지막 복습 날짜', fr:'Dernière révision', id:'Terakhir diulang', es:'Último repaso', 'pt-BR':'Última revisão' },
+  '複習次數': { en:'Review count', de:'Anzahl der Wiederholungen', ja:'復習回数', ko:'복습 횟수', fr:'Nombre de révisions', id:'Jumlah pengulangan', es:'Número de repasos', 'pt-BR':'Número de revisões' },
+  '複習統計': { en:'Review statistics', de:'Wiederholungsstatistik', ja:'復習の統計', ko:'복습 통계', fr:'Statistiques de révision', id:'Statistik pengulangan', es:'Estadísticas de repaso', 'pt-BR':'Estatísticas de revisão' },
+  'Boss 戰名單中': { en:'In a Boss battle', de:'In einem Bosskampf', ja:'ボス戦の対象', ko:'보스 전투 대상', fr:'Dans un combat de boss', id:'Dalam pertarungan Boss', es:'En una batalla contra un jefe', 'pt-BR':'Em uma batalha contra chefe' },
+  'Boss 戰名單中的卡片無法封存': { en:'Cards in an active or resumable Boss battle cannot be archived', de:'Karten in einem aktiven oder fortsetzbaren Bosskampf können nicht archiviert werden', ja:'進行中または再開可能なボス戦のカードはアーカイブできません', ko:'진행 중이거나 재개할 수 있는 보스 전투의 카드는 보관할 수 없습니다', fr:'Les cartes d’un combat de boss actif ou reprenable ne peuvent pas être archivées', id:'Kartu dalam pertarungan Boss aktif atau yang dapat dilanjutkan tidak dapat diarsipkan', es:'No se pueden archivar tarjetas de una batalla contra un jefe activa o reanudable', 'pt-BR':'Cartões de uma batalha contra chefe ativa ou retomável não podem ser arquivados' },
+});
+
+Object.assign(additionalPhrases, {
   '本機版本': { en:'Device version', de:'Geräteversion', ja:'この端末の版', ko:'이 기기 버전', fr:'Version de cet appareil', id:'Versi perangkat', es:'Versión de este dispositivo', 'pt-BR':'Versão deste dispositivo' },
   '雲端版本': { en:'Cloud version', de:'Cloud-Version', ja:'クラウド版', ko:'클라우드 버전', fr:'Version cloud', id:'Versi cloud', es:'Versión en la nube', 'pt-BR':'Versão na nuvem' },
   '個人設定有修改': { en:'Personal settings changed', de:'Persönliche Einstellungen geändert', ja:'個人設定に変更あり', ko:'개인 설정이 변경됨', fr:'Préférences personnelles modifiées', id:'Pengaturan pribadi berubah', es:'Cambios en los ajustes personales', 'pt-BR':'Configurações pessoais alteradas' },
