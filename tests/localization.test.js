@@ -10,6 +10,16 @@ test('language menu offers Traditional Chinese and all eight requested languages
   assert.deepEqual(LANGUAGE_OPTIONS.map(([code]) => code), ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR']);
 });
 
+test('import snapshot restore confirmation includes its saved time and explains later progress is lost', () => {
+  const date = '12/8/2026, 9:15 PM';
+  const chinese = t('restore-import-snapshot-confirm', { date }, 'zh-TW');
+  const english = t('restore-import-snapshot-confirm', { date }, 'en');
+  assert.ok(chinese.includes(date));
+  assert.match(chinese, /之後的進度會消失/);
+  assert.ok(english.includes(date));
+  assert.match(english, /progress made afterward will be lost/);
+});
+
 test('daily XP soft-cap labels are translated in every supported language', () => {
   for (const [language] of LANGUAGE_OPTIONS.filter(([code]) => code !== 'zh-TW')) {
     assert.notEqual(translateText('每日 XP 軟上限', language), '每日 XP 軟上限');

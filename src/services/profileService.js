@@ -192,7 +192,9 @@ export function restoreImportSnapshot(storageKey, dataRepository = repository, s
   if (!snapshot.data.profile || !Array.isArray(snapshot.data.analogies) || !Array.isArray(snapshot.data.quests)) {
     throw new Error('匯入前快照資料不完整，無法還原。');
   }
-  return dataRepository.save(snapshot.data);
+  const restored = dataRepository.save(snapshot.data);
+  clearImportSnapshot(storageKey, storage);
+  return restored;
 }
 
 export function deleteDemoAccount(storage = globalThis.localStorage) {

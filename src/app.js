@@ -1422,7 +1422,11 @@ async function handleClick(event) {
   if (action === 'export-data') { downloadExport(); return; }
   if (action === 'import-data') { app.querySelector('[data-import-file]')?.click(); return; }
   if (action === 'restore-import-snapshot') {
-    openConfirmation('還原匯入前快照？','這會以匯入前保存的資料取代目前資料，並同步套用到目前帳號。',{type:'restore-import-snapshot'});
+    const snapshot = readImportSnapshotInfo(repository.storageKey);
+    if (!snapshot) { render(); toast('找不到可還原的匯入前快照。','error'); return; }
+    const savedAt = new Date(snapshot.savedAt);
+    const savedAtLabel = Number.isNaN(savedAt.getTime()) ? '時間不明' : savedAt.toLocaleString(uiPreferences.language);
+    openConfirmation('還原匯入前快照？',t('restore-import-snapshot-confirm',{date:savedAtLabel},uiPreferences.language),{type:'restore-import-snapshot'});
     return;
   }
   if (action === 'ai-cancel') {

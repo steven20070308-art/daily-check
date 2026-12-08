@@ -11,7 +11,7 @@ import { reminderIsDue } from '../src/services/reminderService.js';
 import { completeAnalogyReview, getAnalogyReviewStats, REVIEW_INTERVALS } from '../src/services/reviewService.js';
 import { isLocalStateNewer } from '../src/services/firestoreSyncService.js';
 import { buildAnswerGradingBasis } from '../src/services/firebaseAiService.js';
-import { exportUserData, importUserData, prepareUserDataImport } from '../src/services/profileService.js';
+import { exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, restoreImportSnapshot, saveImportSnapshot } from '../src/services/profileService.js';
 import { renderApp, renderModal } from '../src/ui/view.js';
 
 class MemoryStorage {
@@ -134,6 +134,21 @@ test('importing an older backup preserves the account one-time Boss repair marke
   const malformedBackup = structuredClone(oldBackup);
   malformedBackup.profile.bossBattleRepairVersion = 2;
   assert.throws(() => prepareUserDataImport(exportUserData(malformedBackup), current), /Boss 修復版本/);
+});
+
+test('successfully restoring an import snapshot clears the old snapshot', () => {
+  const storage = new MemoryStorage();
+  const repository = new MockRepository(storage, () => now);
+  const snapshot = repository.load();
+  snapshot.profile.weeklyReviewGoal = 3;
+  saveImportSnapshot(repository.storageKey, snapshot, storage);
+
+  repository.transact((state) => { state.profile.weeklyReviewGoal = 8; });
+  assert.ok(readImportSnapshotInfo(repository.storageKey, storage));
+
+  const restored = restoreImportSnapshot(repository.storageKey, repository, storage);
+  assert.equal(restored.profile.weeklyReviewGoal, 3);
+  assert.equal(readImportSnapshotInfo(repository.storageKey, storage), null);
 });
 
 test('confirming edits to an already verified analogy preserves its status and count', () => {
