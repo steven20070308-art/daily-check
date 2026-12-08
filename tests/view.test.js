@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { renderApp, renderLogin, renderLectureBatchIndicator, renderModal, renderSearchResults } from '../src/ui/view.js';
+import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 
 class MemoryStorage {
@@ -13,6 +13,15 @@ class MemoryStorage {
 
 const data = new MockRepository(new MemoryStorage(), () => new Date('2026-12-04T05:00:00.000Z')).load();
 const now = new Date('2026-12-04T05:00:00.000Z');
+
+test('app update notice renders persistent banner actions separate from transient toasts', () => {
+  const banner = renderAppUpdateBanner('en');
+  assert.match(banner, /class="app-update-banner"/);
+  assert.match(banner, /A new version of Yujian is ready/);
+  assert.match(banner, /data-action="reload-app"/);
+  assert.match(banner, /data-action="dismiss-update"/);
+  assert.doesNotMatch(banner, /toast-region/);
+});
 
 test('signed-out view and all seven application routes render complete shells', () => {
   const login = renderLogin();

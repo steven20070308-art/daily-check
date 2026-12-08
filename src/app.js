@@ -1,5 +1,6 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
+import { getAppUpdateReloadBlocker } from './domain/appUpdate.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
@@ -12,7 +13,7 @@ import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, resetDemoData, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
-import { escapeHtml, renderApp, renderLogin, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
+import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
@@ -30,7 +31,8 @@ let modal = null;
 let mountedModal = null;
 let modalOpener = null;
 let modalFormDirty = false;
-let pendingAppUpdateNotice = false;
+let appUpdateReady = false;
+let activeAiRequestCount = 0;
 let mobileNavOpen = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
@@ -307,12 +309,14 @@ function render() {
   document.documentElement.lang = uiPreferences.language;
   if (!authReady) {
     app.innerHTML = '<div class="boot-screen"><span class="boot-mark">✦</span><p>正在連線登入服務…</p></div>';
+    mountAppUpdateBanner();
     return;
   }
   if (!hasAppSession()) {
     app.innerHTML = renderLogin({ busy: googleAuthBusy, error: loginError, notice: loginNotice, language: uiPreferences.language });
     translateRenderedApp(app, uiPreferences.language);
     updateModalFocus(previousDialogFocus);
+    mountAppUpdateBanner();
     return;
   }
   if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
@@ -334,7 +338,7 @@ function render() {
   if (activityForm) syncActivityVerificationFields(activityForm);
   else updateActivityXpPreview(data);
   updateModalFocus(previousDialogFocus);
-  if (pendingAppUpdateNotice) showUpdateToast();
+  mountAppUpdateBanner();
 }
 
 async function initializeUserSync(user) {
@@ -775,13 +779,15 @@ function toast(message, tone = 'success') {
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
 }
 
-function showUpdateToast() {
-  const region = document.querySelector('#toast-region');
-  if (!region) { pendingAppUpdateNotice = true; return; }
-  pendingAppUpdateNotice = false;
-  window.clearTimeout(toastTimer);
-  toastTimer = 0;
-  region.innerHTML = `<div class="toast toast-update"><span>${escapeHtml(t('app-update-available',{},uiPreferences.language))}</span><button type="button" class="button button-primary" data-action="reload-app">${escapeHtml(t('app-update-reload',{},uiPreferences.language))}</button><button type="button" class="button button-secondary" data-action="dismiss-update">${escapeHtml(t('app-update-later',{},uiPreferences.language))}</button></div>`;
+function mountAppUpdateBanner() {
+  if (!appUpdateReady || !app) return;
+  app.querySelector('.app-update-banner')?.remove();
+  app.insertAdjacentHTML('afterbegin', renderAppUpdateBanner(uiPreferences.language));
+}
+
+function showAppUpdateBanner() {
+  appUpdateReady = true;
+  mountAppUpdateBanner();
 }
 
 function updateActivityXpPreview(data = null) {
@@ -890,8 +896,32 @@ async function handleClick(event) {
     else openConfirmation(t('demo-end-title',{},uiPreferences.language),t('demo-end-message',{},uiPreferences.language),{type:'end-demo'});
     return;
   }
-  if (action === 'reload-app') { window.location.reload(); return; }
-  if (action === 'dismiss-update') { app.querySelector('#toast-region').innerHTML = ''; return; }
+  if (action === 'reload-app') {
+    const reloadBlocker = getAppUpdateReloadBlocker({
+      hasUnsavedForm:modalFormDirty && Boolean(app.querySelector('#modal-root form[data-form]')),
+      lectureBatchRunning:Boolean(lectureBatch?.running),
+      aiWorkRunning:activeAiRequestCount > 0 || Boolean(aiGenerationController) || Boolean(studyFileController),
+    });
+    if (reloadBlocker === 'unsaved') {
+      toast(t('app-update-unsaved',{},uiPreferences.language), 'error');
+      return;
+    }
+    if (reloadBlocker === 'lecture-batch') {
+      toast(t('lecture-batch-leave-warning',{n:lectureBatchPendingCount(lectureBatch)},uiPreferences.language), 'error');
+      return;
+    }
+    if (reloadBlocker === 'ai') {
+      toast(t('app-update-work-running',{},uiPreferences.language), 'error');
+      return;
+    }
+    window.location.reload();
+    return;
+  }
+  if (action === 'dismiss-update') {
+    appUpdateReady = false;
+    app.querySelector('.app-update-banner')?.remove();
+    return;
+  }
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
@@ -1083,6 +1113,7 @@ async function handleClick(event) {
     if (!answer) { toast('先寫下你的回答，再請 AI 批改。', 'error'); return; }
     const aiRequest = consumeAiRequest();
     if (!aiRequest) return;
+    activeAiRequestCount += 1;
     let requestSucceeded = false;
     actionButton.disabled = true;
     actionButton.textContent = 'AI 正在整理回饋…';
@@ -1106,6 +1137,8 @@ async function handleClick(event) {
       actionButton.disabled = false;
       actionButton.textContent = '✦ AI 批改我的回答';
       toast(error.message || 'AI 批改失敗，請稍後重試。', 'error');
+    } finally {
+      activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
     }
     return;
   }
@@ -1117,6 +1150,7 @@ async function handleClick(event) {
     modal.sourceContext = values.sourceContext || '';
     const aiRequest = consumeAiRequest();
     if (!aiRequest) return;
+    activeAiRequestCount += 1;
     let requestSucceeded = false;
     actionButton.disabled = true;
     actionButton.textContent = '正在尋找適合的情境…';
@@ -1129,6 +1163,8 @@ async function handleClick(event) {
       actionButton.disabled = false;
       actionButton.textContent = '推薦三種熟悉情境';
       toast(error.message || '情境推薦失敗，請稍後重試。', 'error');
+    } finally {
+      activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
     }
     return;
   }
@@ -1223,6 +1259,7 @@ async function handleStudyFile(file) {
   const requestId = ++studyRequestId;
   const controller = new AbortController();
   studyFileController = controller;
+  activeAiRequestCount += 1;
   let timedOut = false;
   modal = { type:'lecture-loading', stage:'extract', fileName:file.name, requestId };
   render();
@@ -1253,6 +1290,7 @@ async function handleStudyFile(file) {
   } finally {
     window.clearTimeout(timeoutId);
     if (studyFileController === controller) studyFileController = null;
+    activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
   }
 }
 
@@ -1665,6 +1703,7 @@ async function handleSubmit(event) {
       let timedOut = false;
       let requestSucceeded = false;
       aiGenerationController = controller;
+      activeAiRequestCount += 1;
       const timeoutId = window.setTimeout(() => { timedOut = true; controller.abort(); }, 120000);
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = '正在分析與對照…'; }
       if (cancelButton) { cancelButton.hidden = false; cancelButton.disabled = false; }
@@ -1696,6 +1735,7 @@ async function handleSubmit(event) {
       } finally {
         window.clearTimeout(timeoutId);
         if (aiGenerationController === controller) aiGenerationController = null;
+        activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
       }
       return;
     }
@@ -1995,7 +2035,7 @@ repository.setSaveListener(handleRepositorySave);
 if ('serviceWorker' in navigator) {
   let hasController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hasController) showUpdateToast();
+    if (hasController) showAppUpdateBanner();
     hasController = true;
   });
   navigator.serviceWorker.register(new URL('../service-worker.js', import.meta.url), { updateViaCache: 'none' }).then((registration) => registration.update()).catch((error) => {
