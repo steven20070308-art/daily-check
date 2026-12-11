@@ -14,16 +14,42 @@ function fakeAdapter() {
   };
 }
 
-test('lecture files save, read, and replace same namespace/name/size without duplication', async () => {
+test('lecture files use SHA-256 to reuse identical content across names in one namespace', async () => {
   const adapter = fakeAdapter();
-  const store = createLectureFileStore({ adapter, idFactory:()=>'file-1', now:()=>new Date('2026-12-11T00:00:00Z') });
+  let now = 0;
+  let id = 0;
+  const store = createLectureFileStore({ adapter, idFactory:()=>`file-${++id}`, now:()=>new Date(Date.UTC(2026,11,11,0,0,now++)) });
   const first = await store.save({ namespace:'alice', lectureName:'Biology', fileName:'notes.pdf', mimeType:'application/pdf', size:8, content:new Blob(['first']) });
-  const second = await store.save({ namespace:'alice', lectureName:'Biology', fileName:'notes.pdf', mimeType:'application/pdf', size:8, content:new Blob(['second']) });
+  const second = await store.save({ namespace:'alice', lectureName:'Renamed upload', fileName:'copy.pdf', mimeType:'application/pdf', size:5, content:new Blob(['first']) });
   assert.equal(first.saved, true);
-  assert.equal(second.replaced, true);
+  assert.equal(second.reused, true);
+  assert.equal(second.file.id, first.file.id);
+  assert.equal(second.file.lectureName, 'Biology');
+  assert.match(second.file.contentHash, /^[a-f0-9]{64}$/);
   assert.equal((await store.list('alice')).length, 1);
   assert.equal(await store.get('file-1','bob'), null);
   assert.equal(await store.get('file-1','alice').then((file)=>file.fileName), 'notes.pdf');
+});
+
+test('different content with the same file name and size stays as a separate lecture', async () => {
+  const adapter = fakeAdapter();
+  let id = 0;
+  const store = createLectureFileStore({ adapter, idFactory:()=>`file-${++id}` });
+  const first = await store.save({ namespace:'alice', fileName:'notes.md', size:4, content:'AAAA' });
+  const second = await store.save({ namespace:'alice', fileName:'notes.md', size:4, content:'BBBB' });
+  assert.notEqual(first.file.contentHash, second.file.contentHash);
+  assert.equal((await store.list('alice')).length, 2);
+});
+
+test('upload deduplication hashes the original file bytes, not a normalized text string', async () => {
+  const adapter=fakeAdapter();
+  const store=createLectureFileStore({adapter,idFactory:()=>'original-bytes'});
+  const original=new Blob(['\uFEFFQueue\r\n']);
+  const saved=await store.save({namespace:'alice',fileName:'queue.md',mimeType:'text/markdown',size:original.size,content:'Queue\r\n',hashContent:original});
+  assert.equal(saved.file.contentHash,await (await import('../src/services/lectureFileStore.js')).lectureContentHash(original));
+  const duplicate=await store.save({namespace:'alice',fileName:'copy.md',mimeType:'text/markdown',size:original.size,content:'Queue\r\n',hashContent:original});
+  assert.equal(duplicate.reused,true);
+  assert.equal((await store.list('alice')).length,1);
 });
 
 test('lecture files are isolated by namespace and can be individually or namespace deleted', async () => {
@@ -38,6 +64,18 @@ test('lecture files are isolated by namespace and can be individually or namespa
   assert.equal(await store.delete('file-1','alice'), true);
   await store.deleteNamespace('bob');
   assert.equal(adapter.files.size, 0);
+});
+
+test('lecture concept cache and editable lecture name persist on the shared local file record', async () => {
+  const adapter = fakeAdapter();
+  const store = createLectureFileStore({ adapter, idFactory:()=>'lecture-1', now:()=>new Date('2026-12-11T00:00:00Z') });
+  await store.save({ namespace:'alice', lectureName:'Chapter 1', fileName:'chapter.md', size:3, content:'abc' });
+  await store.setConceptCache('lecture-1','alice',[{ concept:'Queue', summary:'FIFO' }]);
+  await store.rename('lecture-1','alice','資料結構第一章');
+  const saved = await store.get('lecture-1','alice');
+  assert.equal(saved.lectureName,'資料結構第一章');
+  assert.deepEqual(saved.conceptCache.concepts,[{ concept:'Queue', summary:'FIFO' }]);
+  assert.equal(saved.conceptCache.extractedAt,'2026-12-11T00:00:00.000Z');
 });
 
 test('clearing demo or cloud account data removes only that namespace, while logout preserves originals', async () => {

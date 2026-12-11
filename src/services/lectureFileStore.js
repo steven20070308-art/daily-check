@@ -2,6 +2,20 @@ export const LECTURE_FILE_DATABASE = 'yujian-lecture-files';
 export const LECTURE_FILE_STORE = 'files';
 export const LECTURE_FILE_MAX_BYTES = 200 * 1024 * 1024;
 
+async function contentBytes(content) {
+  if (typeof content === 'string') return new TextEncoder().encode(content);
+  if (content instanceof ArrayBuffer) return new Uint8Array(content);
+  if (ArrayBuffer.isView(content)) return new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+  if (typeof content?.arrayBuffer === 'function') return new Uint8Array(await content.arrayBuffer());
+  throw new Error('Unsupported lecture content.');
+}
+
+export async function lectureContentHash(content, cryptoProvider = globalThis.crypto) {
+  if (!cryptoProvider?.subtle?.digest) throw new Error('SHA-256 is unavailable.');
+  const digest = await cryptoProvider.subtle.digest('SHA-256', await contentBytes(content));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function requestValue(request) {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -73,13 +87,32 @@ export function createIndexedDbLectureAdapter(indexedDB = globalThis.indexedDB) 
   };
 }
 
-export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter(), estimate = () => globalThis.navigator?.storage?.estimate?.() || Promise.resolve(null), now = () => new Date(), idFactory = () => `lecture-file-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}` } = {}) {
+export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter(), estimate = () => globalThis.navigator?.storage?.estimate?.() || Promise.resolve(null), now = () => new Date(), idFactory = () => `lecture-file-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`, cryptoProvider = globalThis.crypto } = {}) {
   return {
-    async save({ namespace, lectureName, fileName, mimeType, size, content }) {
+    async save({ namespace, lectureName, fileName, mimeType, size, content, hashContent = content }) {
       if (!namespace || !fileName || !Number.isFinite(Number(size)) || Number(size) < 0 || content === undefined) return { saved:false, reason:'invalid' };
       try {
         const files = await adapter.getAll();
-        const existing = files.find((item) => item.namespace === namespace && item.fileName === fileName && item.size === Number(size));
+        const contentHash = await lectureContentHash(hashContent, cryptoProvider);
+        let existing = null;
+        for (const item of files) {
+          if (item.namespace !== namespace) continue;
+          let itemHash = item.contentHash;
+          if (!itemHash) {
+            itemHash = await lectureContentHash(item.content, cryptoProvider);
+            item.contentHash = itemHash;
+            await adapter.put(item);
+          }
+          if (itemHash === contentHash) {
+            existing = item;
+            break;
+          }
+        }
+        if (existing) {
+          existing.lastUsedAt = now().toISOString();
+          await adapter.put(existing);
+          return { saved:true, file:existing, replaced:false, reused:true };
+        }
         const otherBytes = files.reduce((sum, item) => sum + (item.id === existing?.id ? 0 : Number(item.size) || 0), 0);
         if (otherBytes + Number(size) > LECTURE_FILE_MAX_BYTES) return { saved:false, reason:'capacity' };
         const usage = await Promise.resolve().then(() => estimate()).catch(() => null);
@@ -88,10 +121,10 @@ export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter
         const record = {
           id:existing?.id || idFactory(), namespace, lectureName:String(lectureName || fileName).slice(0, 120),
           fileName:String(fileName).slice(0, 255), mimeType:String(mimeType || 'text/plain').slice(0, 100),
-          size:Number(size), savedAt, lastUsedAt:savedAt, content,
+          size:Number(size), contentHash, conceptCache:null, savedAt, lastUsedAt:savedAt, content,
         };
         await adapter.put(record);
-        return { saved:true, file:record, replaced:Boolean(existing) };
+        return { saved:true, file:record, replaced:false, reused:false };
       } catch (error) {
         return { saved:false, reason:error?.name === 'QuotaExceededError' ? 'capacity' : 'storage', error };
       }
@@ -103,6 +136,23 @@ export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter
     async touch(id, namespace) {
       const record = await this.get(id, namespace);
       if (!record) return null;
+      record.lastUsedAt = now().toISOString();
+      await adapter.put(record);
+      return record;
+    },
+    async setConceptCache(id, namespace, concepts) {
+      const record = await this.get(id, namespace);
+      if (!record || !Array.isArray(concepts)) return null;
+      record.conceptCache = { concepts:structuredClone(concepts), extractedAt:now().toISOString() };
+      record.lastUsedAt = now().toISOString();
+      await adapter.put(record);
+      return record;
+    },
+    async rename(id, namespace, lectureName) {
+      const record = await this.get(id, namespace);
+      const name = String(lectureName || '').trim().slice(0, 120);
+      if (!record || !name) return null;
+      record.lectureName = name;
       record.lastUsedAt = now().toISOString();
       await adapter.put(record);
       return record;

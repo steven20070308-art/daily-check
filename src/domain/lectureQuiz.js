@@ -17,11 +17,9 @@ function cleanText(value, maxLength) {
 export function validateLectureQuizQuestion(raw, allowedTypes = ['single', 'short']) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const type = raw.type;
-  if (typeof raw.id !== 'string' || raw.id.trim().length > 40
-    || typeof raw.question !== 'string' || raw.question.trim().length > 250
-    || typeof raw.explanation !== 'string' || raw.explanation.trim().length > 250
-    || typeof raw.concept !== 'string' || raw.concept.trim().length > 80
-    || typeof raw.evidence !== 'string' || raw.evidence.trim().length > 120) return null;
+  if (typeof raw.id !== 'string' || typeof raw.question !== 'string'
+    || typeof raw.explanation !== 'string' || typeof raw.concept !== 'string'
+    || typeof raw.evidence !== 'string') return null;
   if (!VALID_TYPES.has(type) || !allowedTypes.includes(type)) return null;
   const id = cleanText(raw.id, 40);
   const question = cleanText(raw.question, 250);
@@ -29,12 +27,12 @@ export function validateLectureQuizQuestion(raw, allowedTypes = ['single', 'shor
   const concept = cleanText(raw.concept, 80);
   const evidence = cleanText(raw.evidence, 120);
   const difficulty = raw.difficulty;
-  const options = Array.isArray(raw.options) ? raw.options.map((item) => cleanText(item, 80)) : null;
-  if (Array.isArray(raw.options) && raw.options.some((item)=>typeof item!=='string'||item.trim().length>80)) return null;
+  const options = Array.isArray(raw.options) ? raw.options.map((item) => typeof item === 'string' ? cleanText(item, 80) : '') : null;
+  if (Array.isArray(raw.options) && raw.options.some((item)=>typeof item!=='string')) return null;
   if (!id || !question || !explanation || !concept || !evidence || !VALID_DIFFICULTIES.has(difficulty) || !options) return null;
   if (type === 'single' && (options.length !== 4 || options.some((item) => !item) || !Number.isInteger(raw.answer) || raw.answer < 0 || raw.answer > 3)) return null;
   if (type === 'true-false' && (options.length !== 2 || options.some((item) => !item) || !Number.isInteger(raw.answer) || raw.answer < 0 || raw.answer > 1)) return null;
-  if (type === 'short' && (options.length !== 0 || typeof raw.answer !== 'string' || !raw.answer.trim() || raw.answer.trim().length > 200)) return null;
+  if (type === 'short' && (options.length !== 0 || typeof raw.answer !== 'string' || !raw.answer.trim())) return null;
   return { id, type, question, options, answer:type === 'short' ? cleanText(raw.answer, 200) : raw.answer, explanation, concept, evidence, difficulty };
 }
 

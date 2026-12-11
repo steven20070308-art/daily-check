@@ -4,7 +4,7 @@ import {
   calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
   quizAttemptEarnsXpToday, summarizeQuizMastery, validateGeneratedLectureQuiz,
 } from '../src/domain/lectureQuiz.js';
-import { generateLectureQuizWithModel, buildLectureQuizPrompt } from '../src/services/firebaseAiService.js';
+import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
 
 const question = (overrides = {}) => ({
   id:'q1', type:'single', question:'Queue 的特性是？', options:['FIFO','LIFO','隨機','無順序'], answer:0,
@@ -35,6 +35,42 @@ test('Gemini quiz adapter parses strict JSON and applies the output validator', 
   assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/不可引入外部知識/);
 });
 
+test('quiz response schema limits the structured output to the supported question fields', () => {
+  const Schema={
+    string:()=>({kind:'string'}),
+    array:(options)=>({kind:'array',...options}),
+    object:(options)=>({kind:'object',...options}),
+  };
+  const schema=buildLectureQuizResponseSchema(Schema);
+  assert.equal(schema.properties.questions.kind,'array');
+  assert.equal(schema.properties.questions.maxItems,15);
+  assert.deepEqual(Object.keys(schema.properties.questions.items.properties),[
+    'id','type','question','options','answer','explanation','concept','evidence','difficulty',
+  ]);
+});
+
+test('long generated quiz fields are truncated and the item remains usable', () => {
+  const long=validateGeneratedLectureQuiz({questions:[question({
+    question:'題'.repeat(260),
+    options:['選'.repeat(90),'第二個','第三個','第四個'],
+    explanation:'解析'.repeat(140),
+    concept:'概念'.repeat(50),
+    evidence:'證據'.repeat(70),
+  })]},{questionCount:1,questionTypes:['single']});
+  assert.equal(long.length,1);
+  assert.equal(long[0].question.length,250);
+  assert.equal(long[0].options[0].length,80);
+  assert.equal(long[0].explanation.length,250);
+  assert.equal(long[0].concept.length,80);
+  assert.equal(long[0].evidence.length,120);
+});
+
+test('numeric answer strings from the strict response schema normalize to option indices', async () => {
+  const model={generateContent:async()=>({response:{text:()=>JSON.stringify({questions:[question({answer:'2'})]})}})};
+  const result=await generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:1,questionTypes:['single']});
+  assert.equal(result[0].answer,2);
+});
+
 test('Gemini quiz adapter retries once with a compact prompt after truncated JSON', async () => {
   const payload={questions:[
     question({id:'q1'}),
@@ -51,7 +87,7 @@ test('Gemini quiz adapter retries once with a compact prompt after truncated JSO
   assert.equal(requests.length,2);
   assert.match(requests[1],/回覆曾被截斷/);
   assert.equal(result.length,3);
-  assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/解析最多 180 字/);
+  assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/explanation 最多 250 字/);
 });
 
 test('objective grading, total score and concept mastery are calculated locally', () => {

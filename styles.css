@@ -1436,6 +1436,11 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
 .lecture-file-list li>div:first-child{display:grid;gap:4px;min-width:0}
 .lecture-file-list li strong,.lecture-file-list li small{overflow-wrap:anywhere}
 .lecture-file-list li small{color:var(--muted)}
+.lecture-source-panel{margin:16px 0;padding:18px}
+.lecture-import-actions{display:grid;gap:10px;margin-top:16px}
+.lecture-library-manager-list{max-height:55vh;overflow:auto;padding-right:3px}
+.lecture-source-panel .lecture-file-list li{align-items:center}
+@media(max-width:680px){.lecture-source-panel{padding:14px}.lecture-source-panel .section-heading{align-items:stretch;flex-direction:column}.lecture-source-panel .lecture-file-list li{align-items:stretch}.lecture-import-actions .button{width:100%}}
 .boss-lecture-quiz-links{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 html[data-theme="dark"] .quiz-result-summary{border-color:var(--line);background:linear-gradient(120deg,#263b36,var(--surface))}
 html[data-theme="dark"] .quiz-result-summary strong{color:#8bd4c4}

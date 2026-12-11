@@ -127,7 +127,7 @@ test('every seeded synced field has a Traditional Chinese conflict label', () =>
 test('lecture quiz list, configuration, and one-question attempt have actionable controls', () => {
   const quiz={id:'quiz-ui',title:'資料結構第一章',sourceLecture:'第一章',sourceType:'file',sourceFileId:'missing-file',sourceCardIds:[],createdAt:'2026-12-11T00:00:00.000Z',updatedAt:'2026-12-11T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single','short'],difficulty:'standard',selectedItemIds:['Queue']},questions:[{id:'q1',type:'single',question:'Queue 依什麼順序移除？',options:['FIFO','LIFO','隨機','無序'],answer:0,explanation:'先進先出。',concept:'Queue',evidence:'先進先出',difficulty:'standard'}],attempts:[]};
   const view=renderApp({page:'quizzes',data:{...data,quizSets:[quiz],analogies:[]}});
-  assert.match(view,/講義原文只保存在原本的裝置/);
+  assert.match(view,/這台裝置的講義原文已刪除或尚未匯入/);
   assert.match(view,/quiz-restart/);
   const settings=renderModal({type:'quiz-settings',sourceType:'file',lectureName:'第一章',items:[{concept:'Queue'}],selectedItemIds:['Queue'],remainingAiUses:10},data);
   assert.match(settings,/name="questionTypes"/);
@@ -310,6 +310,44 @@ test('lecture filters keep full lecture names and expose the quiz entry point', 
   assert.match(html,/Queue filtered card/);
   assert.match(html,/data-action="quiz-lecture-cards"/);
   assert.match(html,/下次複習日：2026-12-14/);
+});
+
+test('both lecture pages share one import entry and quiz page merges local, card, and quiz lecture sources', () => {
+  const lecture='資料結構第一章';
+  const file={id:'local-lecture',fileName:'chapter.md',lectureName:lecture,size:120,savedAt:'2026-12-11T00:00:00Z',mimeType:'text/markdown',conceptCache:{concepts:[{concept:'Queue'}]}};
+  const cards=[{...data.analogies[0],id:'lecture-card',concept:'Queue',sourceLecture:lecture,status:'verified'}];
+  const quiz={id:'quiz-only',title:'離散數學',sourceLecture:'離散數學第二章',sourceType:'cards',sourceFileId:'',sourceCardIds:[],questions:[],attempts:[]};
+  const analogyHtml=renderApp({page:'analogies',data:{...data,analogies:cards},lectureFiles:[file],now});
+  assert.match(analogyHtml,/data-action="choose-study-file"[^>]*data-origin="analogies"/);
+  assert.match(analogyHtml,/從已匯入講義建立卡片/);
+  assert.match(analogyHtml,/data-action="extract-saved-lecture" data-id="local-lecture"/);
+  assert.match(analogyHtml,/data-study-file/);
+
+  const quizHtml=renderApp({page:'quizzes',data:{...data,analogies:cards,quizSets:[quiz]},lectureFiles:[file],now});
+  assert.match(quizHtml,/data-action="choose-study-file"[^>]*data-origin="quizzes"/);
+  assert.match(quizHtml,/data-study-file/);
+  assert.match(quizHtml,/data-action="quiz-library-original" data-id="local-lecture"/);
+  assert.match(quizHtml,/data-action="quiz-library-cards" data-lecture="資料結構第一章"/);
+  assert.match(quizHtml,/有原文（這台裝置）/);
+  assert.match(quizHtml,/只有測驗題組（無原文）/);
+  assert.match(quizHtml,/離散數學第二章/);
+});
+
+test('lecture import offers extraction, quiz generation, and save-only choices; manager supports rename and delete', () => {
+  const file={id:'local-lecture',fileName:'chapter.md',lectureName:'資料結構第一章',size:120,savedAt:'2026-12-11T00:00:00Z'};
+  const choice=renderModal({type:'lecture-import-choice',fileName:file.fileName,lectureName:file.lectureName,saved:true,defaultAction:'quiz'},data);
+  assert.match(choice,/data-action="lecture-import-extract"/);
+  assert.match(choice,/data-action="lecture-import-quiz"/);
+  assert.match(choice,/data-action="lecture-import-save-only"/);
+
+  const manager=renderModal({type:'lecture-library-manager'},data,'zh-TW',[file]);
+  assert.match(manager,/data-action="rename-lecture-file" data-id="local-lecture"/);
+  assert.match(manager,/data-action="delete-lecture-file" data-id="local-lecture"/);
+  const rename=renderModal({type:'rename-lecture-file',id:file.id,oldName:file.lectureName,fileName:file.fileName},data);
+  assert.match(rename,/name="updateReferences" checked/);
+  assert.match(rename,/一併更新相關卡片與題組名稱/);
+  const confirmation=renderModal({type:'confirm',title:'刪除本機講義原文？',message:'類比卡與題組會保留，但之後無法用原文重新出題或擷取。',operation:{type:'delete-lecture-file'}},data);
+  assert.match(confirmation,/類比卡與題組會保留/);
 });
 
 test('analogy detail displays its next review date and unlinked cards offer available skills for verification', () => {
