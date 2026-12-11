@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
+  quizAttemptEarnsXpToday, summarizeQuizMastery, validateGeneratedLectureQuiz,
+} from '../src/domain/lectureQuiz.js';
+import { generateLectureQuizWithModel, buildLectureQuizPrompt } from '../src/services/firebaseAiService.js';
+
+const question = (overrides = {}) => ({
+  id:'q1', type:'single', question:'Queue 的特性是？', options:['FIFO','LIFO','隨機','無順序'], answer:0,
+  explanation:'先進先出。', concept:'Queue', evidence:'先進先出', difficulty:'standard', ...overrides,
+});
+
+test('generated quiz filters missing evidence, bad option counts, out-of-range answers and duplicate questions', () => {
+  const result = validateGeneratedLectureQuiz({ questions:[
+    question({ id:'missing-evidence', evidence:'' }),
+    question({ id:'wrong-options', options:['FIFO','LIFO'] }),
+    question({ id:'bad-answer', answer:4 }),
+    question({ id:'valid-1' }),
+    question({ id:'duplicate', question:'Queue 的特性是？' }),
+    question({ id:'valid-2', question:'Queue 移除元素的順序為何？', answer:0 }),
+    question({ id:'valid-3', question:'Queue 遵循哪個原則？', answer:0 }),
+  ] }, { questionCount:5, questionTypes:['single'] });
+  assert.equal(result.length,3);
+  assert.throws(() => validateGeneratedLectureQuiz({ questions:[question({ evidence:'' }), question({ id:'bad', answer:8 })] }, { questionCount:5 }), { code:'AI_INSUFFICIENT_QUIZ_QUESTIONS' });
+});
+
+test('Gemini quiz adapter parses strict JSON and applies the output validator', async () => {
+  const payload={questions:[question({evidence:''}),question({id:'valid',question:'Queue 如何移除資料？'})]};
+  let sentRequest;
+  const model={generateContent:async(request)=>{sentRequest=request;return {response:{text:()=>JSON.stringify(payload)}};}};
+  const result=await generateLectureQuizWithModel(model,{type:'cards',lectureName:'資料結構',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:1,questionTypes:['single']});
+  assert.equal(result.length,1);
+  assert.match(String(sentRequest),/Queue/);
+  assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/不可引入外部知識/);
+});
+
+test('objective grading, total score and concept mastery are calculated locally', () => {
+  const questions = [question(), question({ id:'q2', question:'第二題', concept:'Queue' }), question({ id:'q3', type:'short', question:'說明 Queue', answer:'先進先出', options:[], concept:'Queue' })];
+  assert.equal(gradeObjectiveQuizQuestion(questions[0], '0'), 1);
+  assert.equal(gradeObjectiveQuizQuestion(questions[0], '1'), 0);
+  const answers = [{ questionId:'q1', response:'0' }, { questionId:'q2', response:'1' }, { questionId:'q3', score:0.5 }];
+  assert.deepEqual(calculateQuizScore(questions, answers), {
+    score:50, correct:1.5, total:3,
+    outcomes:[{ questionId:'q1', concept:'Queue', score:1, correct:true }, { questionId:'q2', concept:'Queue', score:0, correct:false }, { questionId:'q3', concept:'Queue', score:0.5, correct:false }],
+  });
+  assert.deepEqual(summarizeQuizMastery(questions, answers).map(({ concept, mastery }) => ({ concept, mastery })), [{ concept:'Queue', mastery:50 }]);
+});
+
+test('quiz XP is awarded only once per set per local day and counts against the daily soft cap', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const quizSet = { attempts:[{ finishedAt:'2026-12-11T01:00:00Z', xpGained:12 }] };
+  assert.equal(quizAttemptEarnsXpToday(quizSet, now, 'UTC'), false);
+  assert.equal(quizAttemptEarnsXpToday({ attempts:[] }, now, 'UTC'), true);
+  assert.deepEqual(calculateQuizXp({ accuracy:0.8, dailyXpBefore:145 }), { rawXp:18, xpGained:11 });
+  assert.equal(getDailyQuizXpBefore([{ attempts:[{ finishedAt:'2026-12-11T02:00:00Z', xpGained:12 }] }], [], '2026-12-11', 'UTC'), 12);
+});

@@ -21,6 +21,10 @@ test('demo transfer keeps personal cards and records without importing starter p
   demo.analogies.push({ id:'analogy-personal', concept:'個人概念', status:'draft', skillIds:['skill-js'], createdAt:now.toISOString() });
   demo.quests.push({ id:'quest-personal-transfer', title:'我的練習', skillId:'skill-js', analogyId:'analogy-personal', status:'todo' });
   demo.activityLogs.push({ id:'log-personal-transfer', questId:'quest-personal-transfer', skillId:'skill-js', analogyId:'analogy-personal', xpGained:25 });
+  demo.quizSets=[
+    {id:'seed-quiz-sample',sourceCardIds:[],attempts:[]},
+    {id:'quiz-personal-transfer',sourceFileId:'demo-local-file',sourceCardIds:['analogy-personal','analogy-queue'],attempts:[{xpGained:12}]},
+  ];
   demo.profile.bossBonusXp = 75;
   demo.profile.achievementUnlockIds = ['skills_5'];
   demo.profile.equippedAchievementId = 'skills_5';
@@ -41,6 +45,10 @@ test('demo transfer keeps personal cards and records without importing starter p
   assert.equal(transfer.skills.find((skill) => skill.id === 'skill-from-demo-skill-js').totalXp, 25);
   assert.equal(transfer.analogies[0].skillIds[0], 'skill-from-demo-skill-js');
   assert.equal(transfer.activityLogs[0].undoSnapshot, undefined);
+  assert.deepEqual(transfer.quizSets.map((set)=>set.id),['quiz-from-demo-quiz-personal-transfer']);
+  assert.equal(transfer.quizSets[0].sourceFileId,'');
+  assert.deepEqual(transfer.quizSets[0].sourceCardIds,['analogy-personal']);
+  assert.equal(transfer.profile.quizBonusXp,12);
 });
 
 test('advanced skills stay locked until the prerequisite reaches its required level', () => {

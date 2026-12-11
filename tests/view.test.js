@@ -23,7 +23,7 @@ test('app update notice renders persistent banner actions separate from transien
   assert.doesNotMatch(banner, /toast-region/);
 });
 
-test('signed-out view and all seven application routes render complete shells', () => {
+test('signed-out view and all nine application routes render complete shells', () => {
   const login = renderLogin();
   assert.match(login, /data-action="google-login"/);
   assert.match(login, /data-action="demo-login"/);
@@ -34,16 +34,20 @@ test('signed-out view and all seven application routes render complete shells', 
     skills: '技能樹',
     analogies: '類比卡庫',
     tasks: '任務',
+    bosses: '頭目戰',
     history: '練習紀錄',
     achievements: '稱號與成就',
+    quizzes: '講義測驗',
     settings: '個人偏好',
   };
   for (const [page, label] of Object.entries(expected)) {
     const html = renderApp({ page, data, now });
     assert.match(html, new RegExp(label));
-    assert.match(html, /class="demo-guide"/);
-    assert.match(html, /本頁教學指引/);
-    assert.match(html, /查看操作步驟/);
+    if (!['quizzes','bosses'].includes(page)) {
+      assert.match(html, /class="demo-guide"/);
+      assert.match(html, /本頁教學指引/);
+      assert.match(html, /查看操作步驟/);
+    }
     assert.match(html, /class="sidebar"/);
     assert.doesNotMatch(html, /undefined/);
   }
@@ -99,7 +103,7 @@ test('offline session banner is shown while local account data remains available
 });
 
 test('every seeded synced field has a Traditional Chinese conflict label', () => {
-  const collections = ['attributes','skills','analogies','quests','activityLogs','bossBattles'];
+  const collections = ['attributes','skills','analogies','quests','activityLogs','bossBattles','quizSets'];
   const ignored = new Set(['id','updatedAt','createdAt','ownerUid']);
   for (const collection of collections) {
     for (const item of data[collection] || []) {
@@ -111,6 +115,31 @@ test('every seeded synced field has a Traditional Chinese conflict label', () =>
   }
   assert.equal(SYNC_CONFLICT_FIELD_NAMES.lastActiveAt, '最近練習時間');
   assert.equal(SYNC_CONFLICT_FIELD_NAMES.verificationRewardGranted, '驗證獎勵');
+  const quiz={id:'quiz-test',title:'第一章',sourceLecture:'講義',sourceType:'file',sourceFileId:'file-id',sourceCardIds:['card-id'],createdAt:'now',updatedAt:'now',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Queue']},questions:[{id:'q1',type:'single',question:'Q?',options:['a','b','c','d'],answer:0,explanation:'why',concept:'Queue',evidence:'evidence',difficulty:'standard'}],attempts:[{id:'a1',startedAt:'now',finishedAt:'now',answers:[{questionId:'q1',response:'0',score:1,feedback:'good',selfAssessed:false}],score:100,xpGained:10}]};
+  for (const field of Object.keys(quiz)) if (!ignored.has(field)) assert.ok(SYNC_CONFLICT_FIELD_NAMES[field],`quizSets.${field} needs a conflict field label`);
+  for (const object of [quiz.settings,quiz.questions[0],quiz.attempts[0],quiz.attempts[0].answers[0]]) for (const field of Object.keys(object)) {
+    if (ignored.has(field)) continue;
+    assert.ok(SYNC_CONFLICT_FIELD_NAMES[field],`quizSets nested ${field} needs a conflict field label`);
+  }
+});
+
+test('lecture quiz list, configuration, and one-question attempt have actionable controls', () => {
+  const quiz={id:'quiz-ui',title:'資料結構第一章',sourceLecture:'第一章',sourceType:'file',sourceFileId:'missing-file',sourceCardIds:[],createdAt:'2026-12-11T00:00:00.000Z',updatedAt:'2026-12-11T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single','short'],difficulty:'standard',selectedItemIds:['Queue']},questions:[{id:'q1',type:'single',question:'Queue 依什麼順序移除？',options:['FIFO','LIFO','隨機','無序'],answer:0,explanation:'先進先出。',concept:'Queue',evidence:'先進先出',difficulty:'standard'}],attempts:[]};
+  const view=renderApp({page:'quizzes',data:{...data,quizSets:[quiz],analogies:[]}});
+  assert.match(view,/講義原文只保存在原本的裝置/);
+  assert.match(view,/quiz-restart/);
+  const settings=renderModal({type:'quiz-settings',sourceType:'file',lectureName:'第一章',items:[{concept:'Queue'}],selectedItemIds:['Queue'],remainingAiUses:10},data);
+  assert.match(settings,/name="questionTypes"/);
+  assert.match(settings,/出題會使用 1 次 AI/);
+  assert.doesNotMatch(settings,/data-action="quiz-use-saved-file"/);
+  const leaveConfirmation=renderModal({type:'confirm',title:'離開這份測驗？',message:'目前未交卷的作答會被捨棄。',operation:{type:'discard-quiz-attempt'}},data);
+  assert.match(leaveConfirmation,/data-action="confirm-operation">離開測驗/);
+  const attempt=renderModal({type:'quiz-attempt',quizSetId:'quiz-ui',questionIndex:0,answers:{}},{...data,quizSets:[quiz]});
+  assert.match(attempt,/下一題|交卷/);
+  const loading=renderModal({type:'lecture-loading',stage:'quiz',fileName:'第一章'},data);
+  assert.match(loading,/Gemini 正在根據提供的講義內容產生測驗題目/);
+  const bossSetup=renderModal({type:'boss-create',minDate:'2026-12-04'},data);
+  assert.match(bossSetup,/data-action="quiz-lecture-cards"/);
 });
 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {
@@ -322,6 +351,28 @@ test('sync conflict dialog names items that differ between device and cloud', ()
   assert.match(html, /記憶句/);
   assert.match(html, /自我檢查問題/);
   assert.match(html, /sync-conflict-differences/);
+});
+
+test('sync conflict dialog recommends the populated side when the other side is empty', () => {
+  const blank = { attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const cloud = { ...blank, analogies:[{ id:'cloud-card', concept:'雲端資料' }] };
+  const html = renderModal({ type:'sync-conflict', remoteState:cloud }, blank);
+  assert.match(html, /使用雲端資料（建議）/);
+  assert.match(html, /data-action="resolve-sync-device"/);
+  assert.match(html, /若一邊沒有學習紀錄，建議保留有資料的一邊/);
+});
+
+test('profile key order alone does not show a sync conflict difference', () => {
+  const local = {
+    attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{},
+    profile:{ xpRules:{ activity:10, review:5 }, decayDefaults:{ graceDays:3, decayRate:0.1 } },
+  };
+  const remote = {
+    ...local,
+    profile:{ decayDefaults:{ decayRate:0.1, graceDays:3 }, xpRules:{ review:5, activity:10 } },
+  };
+  const html = renderModal({ type:'sync-conflict', remoteState:remote }, local);
+  assert.doesNotMatch(html, /個人設定有修改/);
 });
 
 test('analogy cards in active or retreated Boss rosters show a disabled archive control', () => {

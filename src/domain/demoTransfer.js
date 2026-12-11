@@ -20,6 +20,7 @@ export function hasCustomDemoContent(state) {
   if (Object.entries(seeded).some(([key,ids]) => (state?.[key] || []).some((item) => !ids.has(item.id)))) return true;
   if ((state?.activityLogs || []).some((item) => !String(item.id || '').startsWith('seed-log-'))) return true;
   if ((state?.bossBattles || []).some((item) => item.id !== DEMO_BOSS_ID)) return true;
+  if ((state?.quizSets || []).some((item) => !String(item.id || '').startsWith('seed-'))) return true;
   const showcaseBoss = (state?.bossBattles || []).find((item) => item.id === DEMO_BOSS_ID);
   if (showcaseBoss && (showcaseBoss.status !== 'active' || Number(showcaseBoss.totalAttacks) > 5 || (showcaseBoss.attackLog || []).length > 1
     || Object.values(showcaseBoss.hits || {}).reduce((sum, dates) => sum + new Set(dates || []).size, 0) > 4)) return true;
@@ -111,10 +112,22 @@ export function buildPersonalDemoTransfer(demoState, accountState) {
     return copy;
   });
   transfer.bossBattles = [];
+  transfer.quizSets = [
+    ...(accountState.quizSets || []),
+    ...(demoState.quizSets || []).filter((item) => !String(item.id || '').startsWith('seed-')).map((item) => ({
+      ...structuredClone(item),
+      id:importedId('quiz', item.id),
+      sourceFileId:'',
+      sourceCardIds:(item.sourceCardIds || []).filter((id) => analogyIds.has(id)),
+    })),
+  ];
   transfer.dailyProgress = {};
   transfer.syncTombstones = accountState.syncTombstones || [];
   transfer.userSeedCleanupVersion = 2;
   transfer.profile = { ...accountState.profile };
+  transfer.profile.quizBonusXp = Math.max(0,Number(accountState.profile?.quizBonusXp)||0)
+    + transfer.quizSets.filter((item)=>!(accountState.quizSets||[]).some((current)=>current.id===item.id))
+      .flatMap((item)=>item.attempts||[]).reduce((sum,attempt)=>sum+Math.max(0,Number(attempt.xpGained)||0),0);
   delete transfer.profile.demoBossShowcaseVersion;
   delete transfer.profile.demoTransferCleanupVersion;
   return transfer;

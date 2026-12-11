@@ -39,6 +39,7 @@ function createProfile(now, identity = {}) {
     weeklyReviewGoal: '',
     equippedAchievementId: '',
     bossBonusXp: 0,
+    quizBonusXp: 0,
     undoCount: 0,
     achievementUnlockIds: [],
     achievementRulesVersion: ACHIEVEMENT_RULES_VERSION,
@@ -59,9 +60,10 @@ function createEmptyUserData(now = new Date()) {
     quests: [],
     activityLogs: [],
     bossBattles: [],
+    quizSets: [],
     dailyProgress: {},
     updatedAt: now.toISOString(),
-    schemaVersion: 1,
+    schemaVersion: 2,
     userSeedCleanupVersion: USER_SEED_CLEANUP_VERSION,
   };
 }
@@ -75,6 +77,7 @@ function removeDemoSeedContent(state) {
   state.quests = Array.isArray(state.quests) ? state.quests : [];
   state.activityLogs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
   state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
+  state.quizSets = Array.isArray(state.quizSets) ? state.quizSets : [];
 
   state.activityLogs = state.activityLogs.filter((log) => !String(log.id || '').startsWith('seed-log-'));
   if (migratedFullDemo) {
@@ -379,8 +382,9 @@ function createSeedData(now = new Date()) {
     quests,
     activityLogs,
     bossBattles: [bossShowcase.boss],
+    quizSets: [],
     dailyProgress: {},
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 }
 
@@ -425,6 +429,9 @@ export class MockRepository {
         let changed = false;
         state.profile ||= createProfile(this.now());
         state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
+        if (!Array.isArray(state.quizSets)) { state.quizSets = []; changed = true; }
+        if (!Number.isFinite(Number(state.profile.quizBonusXp))) { state.profile.quizBonusXp = 0; changed = true; }
+        if (Number(state.schemaVersion) < 2) { state.schemaVersion = 2; changed = true; }
         state.syncTombstones = (state.syncTombstones || []).map((entry) => {
           const id = entry.id || `${entry.collection}__${encodeURIComponent(entry.itemId)}`;
           const updatedAt = entry.updatedAt || entry.deletedAt;
@@ -432,7 +439,7 @@ export class MockRepository {
           return { ...entry, id, updatedAt };
         });
         if (isDemoNamespace && state.profile) {
-          changed = state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
+          changed = changed || state.profile.uid !== 'demo-user' || state.profile.displayName !== '測試者' || state.profile.email !== 'demo@example.test';
           state.profile.uid = 'demo-user';
           state.profile.displayName = '測試者';
           state.profile.email = 'demo@example.test';
@@ -487,7 +494,7 @@ export class MockRepository {
       const updatedAt = this.now().toISOString();
       state.updatedAt = updatedAt;
       state.syncTombstones = Array.isArray(state.syncTombstones) ? state.syncTombstones : [];
-      for (const collection of ['attributes', 'skills', 'analogies', 'quests', 'activityLogs']) {
+      for (const collection of ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'quizSets']) {
         const before = new Map((previousState[collection] || []).map((item) => [item.id, item]));
         const after = new Map((state[collection] || []).map((item) => [item.id, item]));
         for (const [id, item] of after) {
@@ -507,6 +514,8 @@ export class MockRepository {
     }
     state.profile ||= createProfile(this.now());
     state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
+    state.quizSets = Array.isArray(state.quizSets) ? state.quizSets : [];
+    state.profile.quizBonusXp = Math.max(0, Number(state.profile.quizBonusXp) || 0);
     state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
     if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
       const previousUnlocks = new Set(state.profile.achievementUnlockIds);

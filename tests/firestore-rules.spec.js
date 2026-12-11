@@ -53,6 +53,18 @@ function aiUsageWrite(count = 1) {
   return { count, updatedAt:serverTimestamp() };
 }
 
+function quizSet(overrides = {}) {
+  return {
+    id:'quiz-1', ownerUid:'alice', updatedAt:timestamp, title:'Chapter 1', sourceLecture:'Chapter 1.pdf', sourceType:'cards', sourceFileId:'', sourceCardIds:['card-1'], createdAt:timestamp,
+    settings:{ questionCount:5, questionTypes:['single','short'], difficulty:'standard', selectedItemIds:['card-1'] },
+    questions:[{ id:'q1', type:'single', question:'Queue 的特性？', options:['FIFO','LIFO','隨機','無序'], answer:0, explanation:'先進先出', concept:'Queue', evidence:'先進先出', difficulty:'standard' }],
+    attempts:[],
+    ...overrides,
+  };
+}
+
+function quizRef(db, id = 'quiz-1') { return doc(db, 'users/alice/quizSets', id); }
+
 test('an owner can create a Boss and save an attack update', async () => {
   const db = environment.authenticatedContext('alice').firestore();
   const reference = bossRef(db);
@@ -163,4 +175,31 @@ test('daily AI usage is private and deletable only by its owner', async () => {
   await assertFails(setDoc(otherUserReference, aiUsageWrite()));
   await assertFails(deleteDoc(otherUserReference));
   await assertSucceeds(deleteDoc(reference));
+});
+
+test('an owner can create, read, update, and delete a valid quiz set', async () => {
+  const db = environment.authenticatedContext('alice').firestore();
+  const reference = quizRef(db);
+  await assertSucceeds(setDoc(reference, quizSet()));
+  await assertSucceeds(getDoc(reference));
+  await assertSucceeds(updateDoc(reference, {
+    title:'Chapter 1 review',
+    updatedAt:timestamp,
+    attempts:[{ id:'attempt-1', startedAt:timestamp, finishedAt:timestamp, answers:[{ questionId:'q1', response:'0', score:1, feedback:'正確', selfAssessed:false }], score:100, xpGained:20 }],
+  }));
+  await assertSucceeds(deleteDoc(reference));
+});
+
+test('quiz rules reject oversized or malformed records and another user cannot access them', async () => {
+  const db = environment.authenticatedContext('alice').firestore();
+  await assertFails(setDoc(quizRef(db), quizSet({ extraField:'not allowed' })));
+  await assertFails(setDoc(quizRef(db,'too-many'), quizSet({ id:'too-many', questions:Array.from({ length:101 }, (_,index)=>({ ...quizSet().questions[0], id:`q${index}` })) })));
+  await assertFails(setDoc(quizRef(db,'bad-settings'), quizSet({ id:'bad-settings', settings:{ ...quizSet().settings, difficulty:'expert' } })));
+  await assertFails(setDoc(quizRef(db,'bad-source'), quizSet({ id:'bad-source', sourceLecture:'x'.repeat(121) })));
+
+  await assertSucceeds(setDoc(quizRef(db), quizSet()));
+  const otherDb = environment.authenticatedContext('bob').firestore();
+  await assertFails(getDoc(quizRef(otherDb)));
+  await assertFails(setDoc(quizRef(otherDb), quizSet()));
+  await assertFails(deleteDoc(quizRef(otherDb)));
 });

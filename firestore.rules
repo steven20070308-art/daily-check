@@ -14,6 +14,10 @@ rules_version = '2';
 //   YYYY-MM-DD, status is active|defeated|retreated|abandoned, hits and scratchCounts are
 //   maps keyed only by cardIds (max 500), weakCardIds has at most 500 entries,
 //   attackLog has at most 120 entries, and rewardXp is an integer 0-10000.
+// - users/{uid}/quizSets/{id} stores bounded settings, up to 100 questions,
+//   and up to 20 attempts. Lecture originals are never stored in Firestore.
+//   Firestore itself enforces the 1 MiB document limit. Rules bound the root
+//   structure; the app validates nested question and attempt fields.
 // - users/{uid}/dailyProgress/{date} stores one day's counters per document.
 // - users/{uid}/aiUsage/{date} stores a daily AI usage reminder counter with
 //   exactly count (integer) and updatedAt (server timestamp) fields.
@@ -74,7 +78,7 @@ service cloud.firestore {
         && validTimestamp(envelope.updatedAt)
         && state is map
         && state.keys().hasAll(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion'])
-        && state.keys().hasOnly(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'dailyProgress', 'schemaVersion', 'userSeedCleanupVersion', 'syncTombstones'])
+        && state.keys().hasOnly(['profile', 'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'dailyProgress', 'schemaVersion', 'userSeedCleanupVersion', 'syncTombstones'])
         && state.profile is map
         && state.attributes is list && state.attributes.size() <= 10000
         && state.skills is list && state.skills.size() <= 10000
@@ -110,6 +114,38 @@ service cloud.firestore {
         && request.resource.data.id == recordId
         && request.resource.data.ownerUid == uid
         && validTimestamp(request.resource.data.updatedAt);
+    }
+
+    function validQuizSet(uid, recordId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'ownerUid', 'updatedAt', 'title', 'sourceLecture', 'sourceType', 'sourceFileId', 'sourceCardIds', 'createdAt', 'settings', 'questions', 'attempts'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'updatedAt', 'title', 'sourceLecture', 'sourceType', 'sourceFileId', 'sourceCardIds', 'createdAt', 'settings', 'questions', 'attempts'])
+        && data.id == recordId && data.ownerUid == uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.sourceLecture is string && data.sourceLecture.size() <= 120
+        && data.sourceType in ['file', 'cards']
+        && data.sourceFileId is string && data.sourceFileId.size() <= 80
+        && data.sourceCardIds is list && data.sourceCardIds.size() <= 100
+        && validTimestamp(data.createdAt)
+        && validTimestamp(data.updatedAt)
+        && data.settings is map
+        && data.settings.keys().hasAll(['questionCount', 'questionTypes', 'difficulty', 'selectedItemIds'])
+        && data.settings.keys().hasOnly(['questionCount', 'questionTypes', 'difficulty', 'selectedItemIds'])
+        && data.settings.questionCount in [5, 10, 15]
+        && data.settings.questionTypes is list && data.settings.questionTypes.size() >= 1 && data.settings.questionTypes.size() <= 3
+        && data.settings.questionTypes.hasOnly(['single', 'true-false', 'short'])
+        && data.settings.difficulty in ['basic', 'standard', 'challenge']
+        && data.settings.selectedItemIds is list && data.settings.selectedItemIds.size() <= 100
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 100
+        // Security Rules can bound these arrays but cannot iterate over list
+        // entries. The app validates every nested question/attempt; Firestore
+        // still enforces its hard 1 MiB document size limit.
+        && data.attempts is list && data.attempts.size() <= 20;
+    }
+
+    function validQuizSetUpdate(uid, recordId) {
+      return validQuizSet(uid, recordId)
+        && request.resource.data.createdAt == resource.data.createdAt;
     }
 
     function validBossBattle(uid, recordId) {
@@ -183,7 +219,7 @@ service cloud.firestore {
       return request.resource.data.keys().hasAll(['id', 'ownerUid', 'collection', 'itemId', 'deletedAt', 'updatedAt'])
         && request.resource.data.id == recordId
         && request.resource.data.ownerUid == uid
-        && request.resource.data.collection in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'dailyProgress']
+        && request.resource.data.collection in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'dailyProgress']
         && request.resource.data.itemId is string
         && request.resource.data.itemId.size() > 0
         && validTimestamp(request.resource.data.deletedAt)
@@ -235,16 +271,18 @@ service cloud.firestore {
     }
 
     match /users/{uid}/{collectionName}/{recordId} {
-      allow read: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'dailyProgress', 'syncTombstones'];
+      allow read: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'dailyProgress', 'syncTombstones'];
       allow create: if isOwner(uid)
         && ((validUserRecord(uid, collectionName, recordId))
           || (collectionName == 'bossBattles' && validBossBattleCreate(uid, recordId))
+          || (collectionName == 'quizSets' && validQuizSet(uid, recordId))
           || (collectionName == 'syncTombstones' && validTombstone(uid, recordId)));
       allow update: if isOwner(uid)
         && ((validUserRecord(uid, collectionName, recordId))
           || (collectionName == 'bossBattles' && validBossBattleUpdate(uid, recordId))
+          || (collectionName == 'quizSets' && validQuizSetUpdate(uid, recordId))
           || (collectionName == 'syncTombstones' && validTombstone(uid, recordId)));
-      allow delete: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'dailyProgress', 'syncTombstones'];
+      allow delete: if isOwner(uid) && collectionName in ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'dailyProgress', 'syncTombstones'];
     }
   }
 }

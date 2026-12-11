@@ -1,0 +1,184 @@
+import { dateKey } from './date.js';
+
+export const LECTURE_QUIZ_MAX_QUESTIONS = 100;
+export const LECTURE_QUIZ_ATTEMPT_LIMIT = 20;
+export const LECTURE_QUIZ_XP_BASE = 10;
+export const LECTURE_QUIZ_XP_ACCURACY_MAX = 10;
+export const LECTURE_QUIZ_DAILY_SOFT_CAP = 150;
+export const LECTURE_QUIZ_OVER_CAP_MULTIPLIER = 0.5;
+
+const VALID_TYPES = new Set(['single', 'true-false', 'short']);
+const VALID_DIFFICULTIES = new Set(['basic', 'standard', 'challenge']);
+
+function cleanText(value, maxLength) {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+}
+
+export function validateLectureQuizQuestion(raw, allowedTypes = ['single', 'short']) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const type = raw.type;
+  if (typeof raw.id !== 'string' || raw.id.trim().length > 40
+    || typeof raw.question !== 'string' || raw.question.trim().length > 250
+    || typeof raw.explanation !== 'string' || raw.explanation.trim().length > 250
+    || typeof raw.concept !== 'string' || raw.concept.trim().length > 80
+    || typeof raw.evidence !== 'string' || raw.evidence.trim().length > 120) return null;
+  if (!VALID_TYPES.has(type) || !allowedTypes.includes(type)) return null;
+  const id = cleanText(raw.id, 40);
+  const question = cleanText(raw.question, 250);
+  const explanation = cleanText(raw.explanation, 250);
+  const concept = cleanText(raw.concept, 80);
+  const evidence = cleanText(raw.evidence, 120);
+  const difficulty = raw.difficulty;
+  const options = Array.isArray(raw.options) ? raw.options.map((item) => cleanText(item, 80)) : null;
+  if (Array.isArray(raw.options) && raw.options.some((item)=>typeof item!=='string'||item.trim().length>80)) return null;
+  if (!id || !question || !explanation || !concept || !evidence || !VALID_DIFFICULTIES.has(difficulty) || !options) return null;
+  if (type === 'single' && (options.length !== 4 || options.some((item) => !item) || !Number.isInteger(raw.answer) || raw.answer < 0 || raw.answer > 3)) return null;
+  if (type === 'true-false' && (options.length !== 2 || options.some((item) => !item) || !Number.isInteger(raw.answer) || raw.answer < 0 || raw.answer > 1)) return null;
+  if (type === 'short' && (options.length !== 0 || typeof raw.answer !== 'string' || !raw.answer.trim() || raw.answer.trim().length > 200)) return null;
+  return { id, type, question, options, answer:type === 'short' ? cleanText(raw.answer, 200) : raw.answer, explanation, concept, evidence, difficulty };
+}
+
+export function normalizeQuizQuestionKey(question) {
+  return cleanText(question, 500).normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
+}
+
+export function validateGeneratedLectureQuiz(payload, { questionCount = 10, questionTypes = ['single', 'short'] } = {}) {
+  const requested = Math.max(1, Math.min(15, Number(questionCount) || 10));
+  if (!Array.isArray(payload?.questions)) throw new Error('AI 沒有回傳有效的測驗題目。');
+  const questions = [];
+  const seenIds = new Set();
+  const seenQuestions = new Set();
+  for (const raw of payload.questions) {
+    const item = validateLectureQuizQuestion(raw, questionTypes);
+    if (!item) continue;
+    const key = normalizeQuizQuestionKey(item.question);
+    if (!key || seenIds.has(item.id) || seenQuestions.has(key)) continue;
+    seenIds.add(item.id);
+    seenQuestions.add(key);
+    questions.push(item);
+    if (questions.length === requested) break;
+  }
+  if (questions.length < requested / 2) {
+    const error = new Error('有效題目不足，請調整範圍或講義內容後重試。');
+    error.code = 'AI_INSUFFICIENT_QUIZ_QUESTIONS';
+    throw error;
+  }
+  return questions;
+}
+
+export function gradeObjectiveQuizQuestion(question, response) {
+  if (!question || question.type === 'short') return null;
+  const value = response === '' || response === null || response === undefined ? null : Number(response);
+  return Number.isInteger(value) && value === question.answer ? 1 : 0;
+}
+
+export function calculateQuizScore(questions = [], answers = []) {
+  const byId = new Map(answers.map((answer) => [answer.questionId, answer]));
+  const outcomes = questions.map((question) => {
+    const answer = byId.get(question.id);
+    const score = question.type === 'short'
+      ? (Number.isFinite(Number(answer?.score)) ? Math.max(0, Math.min(1, Number(answer.score))) : 0)
+      : gradeObjectiveQuizQuestion(question, answer?.response);
+    return { questionId:question.id, concept:question.concept, score, correct:score === 1 };
+  });
+  const raw = outcomes.reduce((sum, item) => sum + item.score, 0);
+  return { score:questions.length ? Math.round(raw / questions.length * 100) : 0, correct:raw, total:questions.length, outcomes };
+}
+
+export function summarizeQuizMastery(questions = [], answers = []) {
+  const byId = new Map(answers.map((answer) => [answer.questionId, answer]));
+  const concepts = new Map();
+  for (const question of questions) {
+    const bucket = concepts.get(question.concept) || { concept:question.concept, earned:0, total:0, questions:0 };
+    const answer = byId.get(question.id);
+    const score = question.type === 'short'
+      ? (Number.isFinite(Number(answer?.score)) ? Math.max(0, Math.min(1, Number(answer.score))) : 0)
+      : gradeObjectiveQuizQuestion(question, answer?.response);
+    bucket.earned += score;
+    bucket.total += 1;
+    bucket.questions += 1;
+    concepts.set(question.concept, bucket);
+  }
+  return [...concepts.values()].map((item) => ({ ...item, mastery:Math.round(item.earned / item.total * 100) }));
+}
+
+export function calculateQuizXp({ accuracy = 0, dailyXpBefore = 0, softCap = LECTURE_QUIZ_DAILY_SOFT_CAP, overCapMultiplier = LECTURE_QUIZ_OVER_CAP_MULTIPLIER } = {}) {
+  const normalizedAccuracy = Math.max(0, Math.min(1, Number(accuracy) || 0));
+  const rawXp = LECTURE_QUIZ_XP_BASE + Math.round(normalizedAccuracy * LECTURE_QUIZ_XP_ACCURACY_MAX);
+  const room = Math.max(0, Number(softCap) - Math.max(0, Number(dailyXpBefore) || 0));
+  const xpGained = Math.min(rawXp, room) + Math.floor(Math.max(0, rawXp - room) * Math.max(0, Math.min(1, Number(overCapMultiplier))));
+  return { rawXp, xpGained };
+}
+
+export function getDailyQuizXpBefore(quizSets = [], activityLogs = [], today, timeZone = 'Asia/Taipei') {
+  const activityXp = activityLogs.filter((item) => (item.localDate || (item.createdAt ? dateKey(new Date(item.createdAt), timeZone) : '')) === today)
+    .reduce((sum, item) => sum + Math.max(0, Number(item.xpGained) || 0), 0);
+  const quizXp = quizSets.flatMap((set) => set.attempts || [])
+    .filter((attempt) => attempt.finishedAt && dateKey(new Date(attempt.finishedAt), timeZone) === today)
+    .reduce((sum, attempt) => sum + Math.max(0, Number(attempt.xpGained) || 0), 0);
+  return activityXp + quizXp;
+}
+
+export function quizAttemptEarnsXpToday(quizSet, now = new Date(), timeZone = 'Asia/Taipei') {
+  const today = dateKey(now, timeZone);
+  return !(quizSet?.attempts || []).some((attempt) => attempt.finishedAt && dateKey(new Date(attempt.finishedAt), timeZone) === today);
+}
+
+export function trimQuizAttempts(attempts = []) {
+  return [...attempts].sort((a, b) => String(b.finishedAt || b.startedAt || '').localeCompare(String(a.finishedAt || a.startedAt || '')))
+    .slice(0, LECTURE_QUIZ_ATTEMPT_LIMIT);
+}
+
+export function quizSetArchiveStatus(quizSet, analogies = []) {
+  const cards = new Map(analogies.map((card) => [card.id, card]));
+  const missing = (quizSet?.sourceCardIds || []).filter((id) => !cards.has(id) || cards.get(id)?.status === 'archived');
+  return { partial:missing.length > 0, missingCount:missing.length, total:(quizSet?.sourceCardIds || []).length };
+}
+
+export function validateQuizSetRecord(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)
+    || typeof record.id !== 'string' || !record.id.trim() || record.id.length > 80
+    || typeof record.title !== 'string' || !record.title.trim() || record.title.length > 120
+    || typeof record.sourceLecture !== 'string' || record.sourceLecture.length > 120
+    || !['file','cards'].includes(record.sourceType)
+    || typeof record.sourceFileId !== 'string' || record.sourceFileId.length > 80
+    || !Array.isArray(record.sourceCardIds) || record.sourceCardIds.length > 100
+    || record.sourceCardIds.some((id) => typeof id !== 'string' || !id || id.length > 80)
+    || typeof record.createdAt !== 'string' || record.createdAt.length > 40
+    || typeof record.updatedAt !== 'string' || record.updatedAt.length > 40
+    || !record.settings || typeof record.settings !== 'object' || Array.isArray(record.settings)
+    || !Array.isArray(record.questions) || !record.questions.length || record.questions.length > LECTURE_QUIZ_MAX_QUESTIONS
+    || !Array.isArray(record.attempts) || record.attempts.length > LECTURE_QUIZ_ATTEMPT_LIMIT) return false;
+  const allowedSettingKeys = ['questionCount','questionTypes','difficulty','selectedItemIds'];
+  if (Object.keys(record.settings).some((key) => !allowedSettingKeys.includes(key))
+    || ![5,10,15].includes(record.settings.questionCount)
+    || !Array.isArray(record.settings.questionTypes) || !record.settings.questionTypes.length || record.settings.questionTypes.length > 3
+    || record.settings.questionTypes.some((type) => !VALID_TYPES.has(type))
+    || !VALID_DIFFICULTIES.has(record.settings.difficulty)
+    || !Array.isArray(record.settings.selectedItemIds) || record.settings.selectedItemIds.length > 100
+    || record.settings.selectedItemIds.some((id) => typeof id !== 'string' || id.length > 80)) return false;
+  const normalizedQuestions = record.questions.map((question) => validateLectureQuizQuestion(question, [...VALID_TYPES]));
+  if (normalizedQuestions.some((question) => !question)) return false;
+  const ids = new Set(normalizedQuestions.map((item) => item.id));
+  if (ids.size !== normalizedQuestions.length) return false;
+  const validAttempts = record.attempts.every((attempt) => {
+    if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)
+      || typeof attempt.id !== 'string' || !attempt.id || attempt.id.length > 80
+      || typeof attempt.startedAt !== 'string' || attempt.startedAt.length > 40
+      || typeof attempt.finishedAt !== 'string' || attempt.finishedAt.length > 40
+      || !Array.isArray(attempt.answers) || attempt.answers.length > 15
+      || !Number.isFinite(Number(attempt.score)) || Number(attempt.score) < 0 || Number(attempt.score) > 100
+      || !Number.isInteger(attempt.xpGained) || attempt.xpGained < 0 || attempt.xpGained > 20) return false;
+    const questionIds = new Set(normalizedQuestions.map((question)=>question.id));
+    const answerIds = new Set();
+    return attempt.answers.every((answer) => answer && typeof answer.questionId === 'string' && answer.questionId.length <= 40
+      && questionIds.has(answer.questionId) && !answerIds.has(answer.questionId) && answerIds.add(answer.questionId)
+      && typeof answer.response === 'string' && answer.response.length <= 500
+      && [0,0.5,1,null].includes(answer.score)
+      && typeof answer.feedback === 'string' && answer.feedback.length <= 500
+      && typeof answer.selfAssessed === 'boolean');
+  });
+  if (!validAttempts) return false;
+  if (typeof TextEncoder !== 'undefined' && new TextEncoder().encode(JSON.stringify(record)).length > 1_000_000) return false;
+  return true;
+}

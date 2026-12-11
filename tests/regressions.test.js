@@ -136,6 +136,26 @@ test('importing an older backup preserves the account one-time Boss repair marke
   assert.throws(() => prepareUserDataImport(exportUserData(malformedBackup), current), /Boss 修復版本/);
 });
 
+test('quiz sets export and import with questions and attempts, while original lecture content stays local', () => {
+  const repository=new MockRepository(new MemoryStorage(),()=>now);
+  const state=repository.load();
+  const quiz={
+    id:'quiz-local-source',title:'資料結構第一章',sourceLecture:'第一章講義',sourceType:'file',sourceFileId:'lecture-file-1',sourceCardIds:[],
+    createdAt:now.toISOString(),updatedAt:now.toISOString(),
+    settings:{questionCount:5,questionTypes:['single','short'],difficulty:'standard',selectedItemIds:['Queue']},
+    questions:[{id:'q1',type:'single',question:'Queue 的順序？',options:['FIFO','LIFO','隨機','不固定'],answer:0,explanation:'先進先出。',concept:'Queue',evidence:'先進先出',difficulty:'standard'}],
+    attempts:[{id:'attempt-1',startedAt:now.toISOString(),finishedAt:now.toISOString(),answers:[{questionId:'q1',response:'0',score:1,feedback:'正確',selfAssessed:false}],score:100,xpGained:20}],
+  };
+  state.quizSets=[quiz];
+  const backup=exportUserData(state);
+  assert.doesNotMatch(backup,/這是本機講義原文秘密內容/);
+  const restored=prepareUserDataImport(backup,state);
+  assert.deepEqual(restored.quizSets,[quiz]);
+  const malformed=structuredClone(state);
+  malformed.quizSets[0].questions[0].evidence='';
+  assert.throws(()=>prepareUserDataImport(exportUserData(malformed),state),/講義測驗資料格式/);
+});
+
 test('successfully restoring an import snapshot clears the old snapshot', () => {
   const storage = new MemoryStorage();
   const repository = new MockRepository(storage, () => now);

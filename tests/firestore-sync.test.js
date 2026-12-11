@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRESTORE_WRITE_LOCK_MS, buildFirestoreChangeSet, shouldSkipOwnRevision } from '../src/services/firestoreSyncService.js';
-import { sameSyncedState, sortByCreatedAtDescending } from '../src/services/syncState.js';
+import { MockRepository } from '../src/data/mockRepository.js';
+import { FIRESTORE_USER_CLOUD_DATA_COLLECTIONS, FIRESTORE_WRITE_LOCK_MS, buildFirestoreChangeSet, shouldSkipOwnRevision } from '../src/services/firestoreSyncService.js';
+import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, sortByCreatedAtDescending } from '../src/services/syncState.js';
 
 function state() {
   return {
@@ -41,6 +42,58 @@ test('synced state comparison ignores Google profile identity fields', () => {
   assert.equal(sameSyncedState(local, remote), false);
 });
 
+test('a new device profile is not treated as local data and applies an existing cloud account', () => {
+  const local = {
+    ...state(), attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{},
+    profile: {
+      uid:'uid-1', displayName:'Learner', email:'learner@example.com', photoURL:'',
+      createdAt:'2026-12-11T08:00:00.000Z', updatedAt:'2026-12-11T08:00:00.000Z',
+      achievementUnlockIds:['player-level-1'], xpRules:{ activity:10, review:5 }, decayDefaults:{ graceDays:3, decayRate:0.1 },
+    },
+  };
+  const cloud = { ...state(), attributes:[{ id:'area-1' }], profile:{ xpRules:{ review:5, activity:10 }, decayDefaults:{ decayRate:0.1, graceDays:3 } } };
+  assert.equal(hasLocalSyncData(local, { pending:true }), false);
+  assert.equal(shouldApplyRemoteWhenLocalEmpty(local, cloud, { pending:true }), true);
+  assert.equal(shouldApplyRemoteWhenLocalEmpty(local, { profile:{ updatedAt:'2026-12-10T00:00:00.000Z' } }, { pending:true }), true);
+});
+
+test('unsynced migrated learning records still require conflict resolution when cloud has records', () => {
+  const local = { ...state(), analogies:[{ id:'migrated-card', concept:'搬移的示範卡' }] };
+  const cloud = { ...state(), analogies:[{ id:'cloud-card', concept:'雲端卡片' }] };
+  assert.equal(hasLocalSyncData(local, { pending:true }), true);
+  assert.equal(shouldApplyRemoteWhenLocalEmpty(local, cloud, { pending:true }), false);
+});
+
+test('synced-state comparison ignores key ordering in nested profile settings', () => {
+  const local = { profile:{ xpRules:{ activity:10, review:5 }, decayDefaults:{ graceDays:3, decayRate:0.1 } } };
+  const cloud = { profile:{ decayDefaults:{ decayRate:0.1, graceDays:3 }, xpRules:{ review:5, activity:10 } } };
+  assert.equal(sameSyncedState(local, cloud), true);
+});
+
+test('empty-side conflict choice requires confirmation and recommends the side with records', () => {
+  const blankDevice = { attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], dailyProgress:{} };
+  const populatedCloud = { ...blankDevice, analogies:[{ id:'cloud-card' }] };
+  assert.deepEqual(getSyncConflictChoicePolicy(blankDevice, populatedCloud), { recommendedChoice:'cloud', emptyChoice:'device' });
+  assert.deepEqual(getSyncConflictChoicePolicy(populatedCloud, blankDevice), { recommendedChoice:'device', emptyChoice:'cloud' });
+  assert.deepEqual(getSyncConflictChoicePolicy(populatedCloud, { ...populatedCloud }), { recommendedChoice:'', emptyChoice:'' });
+  assert.equal(needsEmptySyncChoiceConfirmation('device', blankDevice, populatedCloud), true);
+  assert.equal(needsEmptySyncChoiceConfirmation('cloud', blankDevice, populatedCloud), false);
+});
+
+test('system profile identity updates do not mark an account namespace as user-edited', () => {
+  const values = new Map();
+  const storage = { getItem:(key)=>values.get(key) ?? null, setItem:(key,value)=>values.set(key,value), removeItem:(key)=>values.delete(key) };
+  const repository = new MockRepository(storage, () => new Date('2026-12-11T08:00:00.000Z'));
+  repository.setNamespace('uid-1');
+  let markedPending = false;
+  repository.setSaveListener((_state,_key,_previous,source) => { if (source !== 'remote') markedPending = true; });
+  const before = repository.load();
+  const updated = saveSystemProfileIdentity(repository, { uid:'uid-1', displayName:'Learner', email:'learner@example.com' }, before);
+  assert.equal(markedPending, false);
+  assert.equal(updated.profile.updatedAt, before.profile.updatedAt);
+  assert.equal(updated.profile.displayName, 'Learner');
+});
+
 test('Firestore change sets identify only changed documents and cap oversized writes', () => {
   const before = state();
   const after = structuredClone(before);
@@ -52,6 +105,15 @@ test('Firestore change sets identify only changed documents and cap oversized wr
     { collection: 'syncTombstones', id: 'activityLogs__log-a' },
   ]);
   assert.equal(buildFirestoreChangeSet(null, { ...state(), activityLogs: Array.from({ length: 205 }, (_, index) => ({ id: `log-${index}` })) }), null);
+});
+
+test('quiz sets participate in account records, Firestore changes, tombstones, and cloud deletion', () => {
+  const before={...state(),quizSets:[]};
+  const after={...before,quizSets:[{id:'quiz-a',title:'Chapter 1'}]};
+  assert.equal(hasAccountRecords(after),true);
+  assert.deepEqual(buildFirestoreChangeSet(before,after),[{collection:'quizSets',id:'quiz-a'}]);
+  assert.deepEqual(buildFirestoreChangeSet(after,{...after,quizSets:[]}),[{collection:'syncTombstones',id:'quizSets__quiz-a'}]);
+  assert.ok(FIRESTORE_USER_CLOUD_DATA_COLLECTIONS.includes('quizSets'));
 });
 
 test('the root watcher can skip its own revision and short-lived write lock is renewed by chunks', () => {

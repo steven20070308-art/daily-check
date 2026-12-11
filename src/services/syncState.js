@@ -1,7 +1,8 @@
 const ENTITY_COLLECTIONS = new Set([
-  'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'syncTombstones',
+  'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'syncTombstones',
 ]);
 const PROFILE_IDENTITY_FIELDS = new Set(['uid', 'displayName', 'email', 'photoURL']);
+const ACCOUNT_RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets'];
 
 function normalizeSyncValue(value, key = '') {
   if (Array.isArray(value)) {
@@ -21,6 +22,57 @@ function normalizeSyncValue(value, key = '') {
 
 export function sameSyncedState(first, second) {
   return JSON.stringify(normalizeSyncValue(first)) === JSON.stringify(normalizeSyncValue(second));
+}
+
+export function hasAccountRecords(state) {
+  return Boolean(state && (ACCOUNT_RECORD_COLLECTIONS.some((key) => (state[key] || []).length > 0)
+    || Object.keys(state.dailyProgress || {}).length > 0));
+}
+
+export function hasSyncedUserData(state) {
+  if (!state) return false;
+  if (hasAccountRecords(state)) return true;
+  const profile = state.profile || {};
+  return Boolean(profile.updatedAt || profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
+    || profile.reminderEnabled === false || profile.reminderTime !== '20:00'
+    || (profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone));
+}
+
+// An unsynced namespace has no reliable baseline revision. Ignore profile defaults
+// created during login and only treat actual learning records as local user data.
+export function hasLocalSyncData(state, syncMeta = {}) {
+  return syncMeta.lastSyncedRevision ? hasSyncedUserData(state) : hasAccountRecords(state);
+}
+
+export function shouldApplyRemoteWhenLocalEmpty(local, remote, syncMeta = {}) {
+  return !hasLocalSyncData(local, syncMeta) && hasSyncedUserData(remote);
+}
+
+export function getSyncConflictChoicePolicy(local, remote) {
+  const localHasRecords = hasAccountRecords(local);
+  const remoteHasRecords = hasAccountRecords(remote);
+  if (!localHasRecords && remoteHasRecords) return { recommendedChoice: 'cloud', emptyChoice: 'device' };
+  if (localHasRecords && !remoteHasRecords) return { recommendedChoice: 'device', emptyChoice: 'cloud' };
+  return { recommendedChoice: '', emptyChoice: '' };
+}
+
+export function needsEmptySyncChoiceConfirmation(choice, local, remote) {
+  return Boolean(choice && choice === getSyncConflictChoicePolicy(local, remote).emptyChoice);
+}
+
+export function saveSystemProfileIdentity(repository, user, state) {
+  const profile = state.profile || {};
+  const identity = {
+    uid: user.uid,
+    displayName: user.displayName || user.email || profile.displayName || 'Google 學習者',
+    email: user.email || profile.email || '',
+    photoURL: user.photoURL || profile.photoURL || '',
+  };
+  if (['uid','displayName','email','photoURL'].every((field) => (profile[field] || '') === (identity[field] || ''))) return state;
+  const updated = structuredClone(state);
+  updated.profile = { ...profile, ...identity };
+  repository.save(updated, { source:'remote' });
+  return repository.load();
 }
 
 export function sortByCreatedAtDescending(items = []) {

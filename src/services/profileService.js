@@ -1,6 +1,7 @@
 import { repository, DEMO_SESSION_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
 import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
@@ -133,6 +134,10 @@ export function prepareUserDataImport(contents, currentState) {
   }
   const identity = currentState?.profile || {};
   const safeData = structuredClone(imported);
+  safeData.quizSets = Array.isArray(imported.quizSets) ? imported.quizSets : [];
+  if (safeData.quizSets.some((quizSet) => !validateQuizSetRecord(quizSet))) {
+    throw new Error('備份中的講義測驗資料格式不正確，未匯入任何資料。');
+  }
   safeData.profile.xpRules = {
     ...DEFAULT_XP_RULES,
     ...safeData.profile.xpRules,
@@ -172,6 +177,11 @@ export function prepareUserDataImport(contents, currentState) {
     throw new Error('備份中的 Boss XP 數值無效，未匯入任何資料。');
   }
   safeData.profile.bossBonusXp = Number(safeData.profile.bossBonusXp) || 0;
+  if (safeData.profile.quizBonusXp !== undefined
+    && (!Number.isFinite(Number(safeData.profile.quizBonusXp)) || Number(safeData.profile.quizBonusXp) < 0)) {
+    throw new Error('備份中的講義測驗 XP 數值無效，未匯入任何資料。');
+  }
+  safeData.profile.quizBonusXp = Number(safeData.profile.quizBonusXp) || 0;
   // Imported backups may intentionally contain demo seed records. Mark the
   // current cleanup migration as complete so MockRepository.load() does not
   // mistake those imported records for disposable starter content.

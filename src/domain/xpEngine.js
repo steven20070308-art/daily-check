@@ -72,6 +72,7 @@ export function calculateXp({
   verificationType = '',
   preferences = {},
   now = new Date(),
+  dailyBonusXp = 0,
 }) {
   const rules = { ...DEFAULT_XP_RULES, ...(preferences.xpRules || {}) };
   const difficulty = { ...DEFAULT_XP_RULES.difficultyBonus, ...(rules.difficultyBonus || {}) };
@@ -125,7 +126,8 @@ export function calculateXp({
   const dailyXpOverCapMultiplier = Math.max(0, Math.min(1, Number(rules.dailyXpOverCapMultiplier ?? DEFAULT_XP_RULES.dailyXpOverCapMultiplier)));
   const dailyXpBefore = logs
     .filter((log) => (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate)
-    .reduce((sum, log) => sum + Math.max(0, Number(log.xpGained) || 0), 0);
+    .reduce((sum, log) => sum + Math.max(0, Number(log.xpGained) || 0), 0)
+    + Math.max(0, Number(dailyBonusXp) || 0);
   const fullRateRoom = Math.max(0, dailyXpSoftCap - dailyXpBefore);
   const totalXp = Math.min(rawTotalXp, fullRateRoom)
     + Math.floor(Math.max(0, rawTotalXp - fullRateRoom) * dailyXpOverCapMultiplier);

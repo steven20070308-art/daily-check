@@ -3,6 +3,7 @@ import { dateKey, shiftDateKey } from '../domain/date.js';
 import { calculateXp, getLevel, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
 import { nextWeeklyDueDate } from './questService.js';
 import { getAvailableSkills } from '../domain/skillUnlocks.js';
+import { getDailyQuizXpBefore } from '../domain/lectureQuiz.js';
 
 export const MAX_DAILY_ACTIVITY_MINUTES = 24 * 60;
 
@@ -86,7 +87,8 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
       ? { exists: true, value: structuredClone(state.dailyProgress[localDate]) }
       : { exists: false, value: null };
     const xpQuest = quest || { baseXp: 0, difficulty: 'easy' };
-    const { totalXp, breakdown, xpRuleSnapshot } = calculateXp({ quest: xpQuest, durationMinutes: durationMin, logs: state.activityLogs, analogy, verificationType, preferences: state.profile, now });
+    const quizXpToday = getDailyQuizXpBefore(state.quizSets || [], [], localDate, state.profile.timezone);
+    const { totalXp, breakdown, xpRuleSnapshot } = calculateXp({ quest: xpQuest, durationMinutes: durationMin, logs: state.activityLogs, analogy, verificationType, preferences: state.profile, now, dailyBonusXp:quizXpToday });
     const completedOverdue = Boolean(values.markComplete && quest?.dueAt && quest.dueAt < localDate);
     const log = {
       id: `log-${globalThis.crypto?.randomUUID?.() || Date.now()}`,

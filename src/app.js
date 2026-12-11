@@ -7,9 +7,9 @@ import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
-import { extractStudyConcepts, generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
+import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
-import { sameSyncedState } from './services/syncState.js';
+import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -22,6 +22,8 @@ import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLec
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
+import { lectureFileStore } from './services/lectureFileStore.js';
+import { calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -78,6 +80,9 @@ let applyingRemoteState = false;
 let pendingDemoTransfer = null;
 let aiUsageDisplay = { uid:'', date:'', count:null };
 let cloudDataDeletionInProgress = false;
+let lectureFiles = [];
+let lectureFilesNamespace = '';
+let lectureStorageEstimate = null;
 
 const SYNC_META_PREFIX = 'analogy-rpg.firestore-sync.v1.';
 const SYNC_BACKUP_PREFIX = 'analogy-rpg.firestore-backup.v1.';
@@ -97,6 +102,7 @@ function syncMetaKey(uid) { return `${SYNC_META_PREFIX}${encodeURIComponent(uid)
 function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComponent(uid)}.${side}`; }
 
 function clearLocalAccountData(uid) {
+  const lectureFileCleanup = clearLectureFilesNamespace(uid);
   discardLectureBatch(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   clearImportSnapshot(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   repository.clear();
@@ -105,6 +111,22 @@ function clearLocalAccountData(uid) {
   clearGoogleSessionMarkers(localStorage, uid);
   for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), syncBackupKey(uid,'recovery'), reminderDismissalKeyFor(uid)]) {
     try { localStorage.removeItem(key); } catch { /* Local storage can be unavailable. */ }
+  }
+  return lectureFileCleanup;
+}
+
+async function clearLectureFilesNamespace(namespace) {
+  try {
+    await lectureFileStore.deleteNamespace(namespace);
+    if (lectureFilesNamespace === namespace) {
+      lectureFiles = [];
+      lectureStorageEstimate = null;
+      if (hasAppSession()) render();
+    }
+    return true;
+  } catch (error) {
+    console.warn('清除本機講義檔案失敗：', error);
+    return false;
   }
 }
 
@@ -141,20 +163,6 @@ function readSyncBackupInfo(uid) {
     const backup = readSyncBackup(uid, side);
     return backup ? [{ side, savedAt: backup.savedAt }] : [];
   });
-}
-
-function hasUserData(state) {
-  if (!state) return false;
-  if (['attributes','skills','analogies','quests','activityLogs','bossBattles'].some((key) => (state[key] || []).length > 0)) return true;
-  if (Object.keys(state.dailyProgress || {}).length) return true;
-  const profile = state.profile || {};
-  return Boolean(profile.updatedAt || profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
-    || profile.reminderEnabled === false || profile.reminderTime !== '20:00' || profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone);
-}
-
-function hasAccountRecords(state) {
-  return Boolean(state && ['attributes','skills','analogies','quests','activityLogs','bossBattles'].some((key) => (state[key] || []).length)
-    || Object.keys(state?.dailyProgress || {}).length);
 }
 
 function maybeShowPendingDemoTransfer() {
@@ -310,12 +318,7 @@ function sameProfileIdentity(first = {}, second = {}) {
 }
 
 function ensureLocalProfileIdentity(user, state) {
-  const identity = profileIdentityFor(user, state.profile || {});
-  if (!sameProfileIdentity(state.profile, identity)) {
-    repository.transact((current) => { current.profile = { ...current.profile, ...identity }; });
-    return repository.load();
-  }
-  return state;
+  return saveSystemProfileIdentity(repository, user, state);
 }
 
 function setSyncConflict(localState, remotePayload) {
@@ -378,7 +381,20 @@ function writeSession(active) {
 
 function currentPage() {
   const page = location.hash.replace(/^#\/?/, '').split('/')[0];
-  return ['today','skills','analogies','tasks','bosses','history','achievements','settings'].includes(page) ? page : 'today';
+  return ['today','skills','analogies','tasks','bosses','history','achievements','quizzes','settings'].includes(page) ? page : 'today';
+}
+
+function ensureLectureFilesLoaded() {
+  const namespace = firebaseUser?.uid || offlineSessionUid || (readDemoSession() ? 'demo' : '');
+  if (!namespace || lectureFilesNamespace === namespace) return;
+  lectureFilesNamespace = namespace;
+  lectureFiles = [];
+  void Promise.all([lectureFileStore.list(namespace),lectureFileStore.estimate()]).then(([items,estimate]) => {
+    if (lectureFilesNamespace !== namespace) return;
+    lectureFiles = items;
+    lectureStorageEstimate=estimate;
+    if (hasAppSession()) render();
+  }).catch((error) => console.warn('讀取本機講義清單失敗：', error));
 }
 
 function describeFocusTarget(element) {
@@ -497,6 +513,7 @@ function render() {
     return;
   }
   if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
+  ensureLectureFilesLoaded();
   settleBossBattles(new Date());
   const data = repository.load();
   if (lectureBatch && lectureBatch.storageKey !== repository.storageKey) {
@@ -506,10 +523,10 @@ function render() {
   }
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [] });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
-  if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language);
+  if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language, lectureFiles);
   translateRenderedApp(app, uiPreferences.language);
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
@@ -531,14 +548,8 @@ async function initializeUserSync(user) {
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
     if (remote?.deleted) {
       // A deletion marker prevents an old device snapshot from being uploaded again.
-      clearLocalAccountData(user.uid);
-      repository.transact((state) => {
-        state.profile.uid = user.uid;
-        state.profile.displayName = user.displayName || user.email || 'Google 學習者';
-        state.profile.email = user.email || '';
-        state.profile.photoURL = user.photoURL || '';
-      });
-      localState = repository.load();
+      await clearLocalAccountData(user.uid);
+      localState = ensureLocalProfileIdentity(user, repository.load());
       const written = await writeUserData(user.uid, localState, { previousState: remote.state, expectedRevision: remote.revision });
       cloudRevision = written.revision;
       cloudBaseState = structuredClone(localState);
@@ -551,8 +562,8 @@ async function initializeUserSync(user) {
       writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
     } else {
       cloudRevision = remote.revision || null;
-      const localHasData = hasUserData(localState);
-      const remoteHasData = hasUserData(remote.state);
+      const localHasData = hasLocalSyncData(localState, localMeta);
+      const remoteHasData = hasSyncedUserData(remote.state);
       const remoteNeedsSeedCleanup = Number(remote.state.userSeedCleanupVersion || 0) < USER_SEED_CLEANUP_VERSION;
       const localCleanupAlreadySynced = localMeta.lastSyncedRevision === cloudRevision
         && Number(localState.userSeedCleanupVersion || 0) >= USER_SEED_CLEANUP_VERSION;
@@ -574,7 +585,7 @@ async function initializeUserSync(user) {
             writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
           }
         }
-      } else if (!localHasData && remoteHasData) {
+      } else if (shouldApplyRemoteWhenLocalEmpty(localState, remote.state, localMeta)) {
         if (!storeSyncBackup(user.uid, 'device', localState)) {
           setSyncConflict(localState, remote);
         } else applyRemotePayload(user, remote);
@@ -612,13 +623,8 @@ async function initializeUserSync(user) {
       if (payload.deleted) {
         cloudSyncActive = false;
         window.clearTimeout(cloudSyncTimer);
-        clearLocalAccountData(user.uid);
-        repository.transact((state) => {
-          state.profile.uid = user.uid;
-          state.profile.displayName = user.displayName || user.email || 'Google 學習者';
-          state.profile.email = user.email || '';
-          state.profile.photoURL = user.photoURL || '';
-        });
+        await clearLocalAccountData(user.uid);
+        ensureLocalProfileIdentity(user, repository.load());
         cloudRevision = payload.revision || null;
         cloudBaseState = structuredClone(payload.state);
         writeSyncMeta(user.uid, { pending:false, lastSyncedRevision:cloudRevision, lastSyncedAt:payload.updatedAt || new Date().toISOString() });
@@ -837,10 +843,23 @@ function exportSyncBackups() {
   toast('已下載這台裝置與雲端的兩份 JSON 備份。');
 }
 
-async function resolveSyncConflict(choice) {
+async function resolveSyncConflict(choice, { confirmedEmptyChoice = false } = {}) {
   if (!firebaseUser || !syncConflict) return;
   const uid = firebaseUser.uid;
   const conflict = syncConflict;
+  const currentLocalState = repository.load();
+  if (needsEmptySyncChoiceConfirmation(choice, currentLocalState, conflict.remotePayload.state) && !confirmedEmptyChoice) {
+    const discardedSide = choice === 'device' ? 'Firestore 雲端' : '這台裝置';
+    const discardedState = choice === 'device' ? conflict.remotePayload.state : currentLocalState;
+    const discardedCount = ['attributes','skills','analogies','quests','activityLogs','bossBattles']
+      .reduce((sum, key) => sum + (discardedState[key] || []).length, 0);
+    const discardedDays = Object.keys(discardedState.dailyProgress || {}).length;
+    const detail = `${discardedCount} 筆資料${discardedDays ? `和 ${discardedDays} 天進度` : ''}`;
+    openConfirmation('確認使用空白資料？', `這會使用空白資料覆蓋${discardedSide}的 ${detail}，之後的內容可能無法復原。確定要繼續嗎？`, {
+      type: 'confirm-empty-sync-choice', choice,
+    });
+    return;
+  }
   if (choice === 'cloud') {
     const localState = repository.load();
     conflict.localState = structuredClone(localState);
@@ -1100,6 +1119,7 @@ async function logOut() {
   const uid = firebaseUser?.uid || offlineSessionUid;
   if (uid) endGoogleSessionOnDevice(localStorage, uid, { offline:true });
   if (firebaseUser) {
+    loginNotice = '講義原文保存在這台裝置；如果是共用電腦，請到設定刪除。';
     cloudSyncActive = false;
     if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
     try {
@@ -1411,6 +1431,19 @@ async function handleClick(event) {
     modalFormDirty = true;
     return;
   }
+  if ((action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) && modal?.type === 'confirm' && modal.operation?.type === 'discard-quiz-attempt') {
+    modal = modal.returnModal;
+    render();
+    modalFormDirty = true;
+    return;
+  }
+  if (action === 'close-modal' && modal?.type === 'quiz-attempt' && modalFormDirty) {
+    const returnModal = modal;
+    openConfirmation('離開這份測驗？','目前未交卷的作答會被捨棄。',{ type:'discard-quiz-attempt' });
+    modal.returnModal = returnModal;
+    render();
+    return;
+  }
   if (action === 'close-modal' && modal?.type === 'analogy' && modal.item?.origin === 'firebase-ai' && modalFormDirty) {
     openAiDraftCloseConfirmation();
     return;
@@ -1432,7 +1465,10 @@ async function handleClick(event) {
     }
     if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading'].includes(modal?.type)) return;
     if (modal?.type === 'ai') aiGenerationController?.abort();
-    if (modal?.type === 'lecture-loading') studyFileController?.abort();
+    if (modal?.type === 'lecture-loading') {
+      studyFileController?.abort();
+      if (modal.stage === 'quiz') aiGenerationController?.abort();
+    }
     if (modal?.type === 'analogy-review') lectureReviewSession = null;
     if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
     modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
@@ -1498,7 +1534,96 @@ async function handleClick(event) {
   if (action === 'move-attribute') { moveAttribute(id,Number(actionButton.dataset.direction)); render(); return; }
   if (action === 'generate-analogy') { openAiGenerationModal(); return; }
   if (action === 'choose-study-file') { app.querySelector('[data-study-file]')?.click(); return; }
-  if (action === 'cancel-lecture') { studyFileController?.abort(); modal = null; render(); return; }
+  if (action === 'quiz-from-file') {
+    if (modal?.type !== 'lecture-concepts') return;
+    openLectureQuizSettings({ type:'file', lectureName:modal.lectureName, sourceFileId:modal.sourceFileId, payload:modal.sourcePayload, concepts:modal.concepts });
+    return;
+  }
+  if (action === 'quiz-lecture-cards') {
+    const lecture=actionButton.dataset.lecture||'';
+    const cards=data.analogies.filter((item)=>item.sourceLecture===lecture);
+    const namespace=firebaseUser?.uid||offlineSessionUid||'demo';
+    const saved=await lectureFileStore.findByLecture(namespace,lecture).catch(()=>null);
+    if (saved) {
+      const payload=saved.mimeType==='application/pdf'
+        ? {fileName:saved.fileName,mimeType:saved.mimeType,base64:encodeFileBase64(await saved.content.arrayBuffer())}
+        : {fileName:saved.fileName,mimeType:saved.mimeType,text:String(saved.content||'')};
+      openLectureQuizSettings({type:'file',lectureName:lecture,sourceFileId:saved.id,payload,concepts:cards.map((item)=>({ ...item, id:item.id })),cards});
+    } else openLectureQuizSettings({ type:'cards', lectureName:lecture, cards });
+    return;
+  }
+  if (action === 'quiz-switch-cards') {
+    const cards=modal?.cards?.length?modal.cards:repository.load().analogies.filter((item)=>item.sourceLecture===modal?.lectureName);
+    if (cards.length) { modal.sourceType='cards';modal.items=cards;modal.cards=cards;modal.sourcePayload=null;modal.selectedItemIds=cards.map((item)=>String(item.id));render(); }
+    return;
+  }
+  if (action === 'quiz-reupload') {
+    modal=null;render();
+    let input=app.querySelector('[data-study-file]');
+    if(!input){location.hash='#/analogies';render();input=app.querySelector('[data-study-file]');}
+    window.setTimeout(()=>input?.click(),0);
+    return;
+  }
+  if (action === 'quiz-saved-file' || action === 'quiz-use-saved-file') {
+    try {
+      const namespace=firebaseUser?.uid||offlineSessionUid||'demo';
+      const saved=await lectureFileStore.get(id,namespace);
+      if (!saved) { toast('找不到這份本機講義原文。題組仍可作答，或重新上傳講義。','error');return; }
+      let payload;
+      if (saved.mimeType==='application/pdf') payload={fileName:saved.fileName,mimeType:saved.mimeType,base64:encodeFileBase64(await saved.content.arrayBuffer())};
+      else payload={fileName:saved.fileName,mimeType:saved.mimeType,text:String(saved.content||'')};
+      try { await lectureFileStore.touch(id,namespace); } catch(error) { console.warn('更新本機講義使用時間失敗：',error); }
+      const concepts=data.analogies.filter((item)=>item.sourceLecture===saved.lectureName);
+      const scope=concepts.length?concepts:[{id:'all-content',concept:'全部講義內容',summary:'依講義原文出題'}];
+      openLectureQuizSettings({type:'file',lectureName:saved.lectureName,sourceFileId:saved.id,payload,concepts:scope});
+    } catch (error) { console.warn('讀取本機講義原文失敗：',error);toast('無法讀取本機講義檔案。','error'); }
+    return;
+  }
+  if (action === 'quiz-restart') {
+    const quizSet=data.quizSets.find((item)=>item.id===id);
+    if (quizSet) beginQuizAttempt(quizSet);
+    return;
+  }
+  if (action === 'quiz-delete') { openConfirmation('刪除這份測驗？','刪除後，題目與所有作答紀錄都會從同步資料中移除。',{type:'delete-quiz-set',id});return; }
+  if (action === 'quiz-add-review') {
+    try { completeAnalogyReview(id,{rating:'forgotten',answer:'來自講義測驗的錯題複習',advanceOnlyWhenDue:true});toast('已加入類比卡複習紀錄；正式複習排程依原規則處理。'); }
+    catch(error) { toast(error.message||'無法加入複習。','error'); }
+    return;
+  }
+  if (action === 'quiz-self-rate') {
+    let result;
+    repository.transact((state)=>{
+      const target=state.quizSets.find((item)=>item.id===modal?.quizSetId);
+      const attempt=target?.attempts?.find((item)=>item.id===modal?.attempt?.id);
+      const answer=attempt?.answers?.find((item)=>item.questionId===id);
+      if (!target||!attempt||!answer) return;
+      const oldXp=Number(attempt.xpGained)||0;
+      answer.score=Number(actionButton.dataset.score);
+      answer.feedback='已依參考答案自我評估。';
+      const score=calculateQuizScore(target.questions,attempt.answers);
+      attempt.score=score.score;
+      const today=dateKey(new Date(),state.profile.timezone);
+      const eligible=!target.attempts.some((item)=>item.id!==attempt.id&&item.finishedAt&&dateKey(new Date(item.finishedAt),state.profile.timezone)===today);
+      const xp=eligible?calculateQuizXp({accuracy:score.total?score.correct/score.total:0,dailyXpBefore:Math.max(0,getDailyQuizXpBefore(state.quizSets,state.activityLogs,today,state.profile.timezone)-oldXp),softCap:150}).xpGained:0;
+      attempt.xpGained=xp;
+      state.profile.quizBonusXp=Math.max(0,(Number(state.profile.quizBonusXp)||0)+xp-oldXp);
+      result={target,attempt,score};
+    });
+    if (!result) return;
+    modal.score=result.score;modal.mastery=summarizeQuizMastery(result.target.questions,result.attempt.answers);modal.attempt=result.attempt;render();return;
+  }
+  if (action === 'delete-lecture-file') {
+    const namespace=firebaseUser?.uid||offlineSessionUid||'demo';
+    try { await lectureFileStore.delete(id,namespace);lectureFiles=await lectureFileStore.list(namespace);lectureStorageEstimate=await lectureFileStore.estimate();render();toast('本機講義檔案已刪除。'); }
+    catch(error){console.warn('刪除講義檔案失敗：',error);toast('無法刪除本機講義檔案。','error');}
+    return;
+  }
+  if (action === 'refresh-lecture-storage') {
+    const estimate=lectureStorageEstimate=await lectureFileStore.estimate();
+    const used=estimate?.usage===undefined?'瀏覽器未提供空間資料':`${(estimate.usage/1024/1024).toFixed(1)} MB / ${(estimate.quota/1024/1024).toFixed(1)} MB`;
+    toast(`瀏覽器儲存空間：${used}`);return;
+  }
+  if (action === 'cancel-lecture') { studyFileController?.abort(); if(modal?.stage==='quiz') aiGenerationController?.abort(); modal = null; render(); return; }
   if (action === 'generate-lecture-drafts') { await handleGenerateLectureDrafts(); return; }
   if (action === 'apply-study-context') {
     const context = modal?.applyAllContext?.trim() || '';
@@ -1809,7 +1934,18 @@ async function handleStudyFile(file) {
       const duplicate = findExistingConceptCard(item.concept, analogies);
       return { ...item, selected:!duplicate, duplicateCardId:duplicate?.id || '' };
     });
-    modal = { type:'lecture-concepts', fileName:file.name, lectureName:file.name.replace(/\.[^.]+$/, '') || file.name, concepts };
+    const lectureName = file.name.replace(/\.[^.]+$/, '') || file.name;
+    const savedFile = await lectureFileStore.save({
+      namespace:firebaseUser?.uid || offlineSessionUid || 'demo', lectureName, fileName:file.name,
+      mimeType, size:file.size, content:mimeType === 'application/pdf' ? file : payload.text,
+    });
+    if (savedFile.saved) {
+      try { lectureFiles = await lectureFileStore.list(firebaseUser?.uid || offlineSessionUid || 'demo'); lectureStorageEstimate=await lectureFileStore.estimate(); }
+      catch (error) { console.warn('更新本機講義清單失敗：',error); }
+    } else {
+      toast(savedFile.reason === 'capacity' ? '講義已擷取；本機空間不足，原文沒有保存。你仍可用這次擷取內容出題。' : '講義已擷取；瀏覽器未能保存原文，你仍可用這次擷取內容出題。', 'error');
+    }
+    modal = { type:'lecture-concepts', fileName:file.name, lectureName, concepts, sourcePayload:payload, sourceFileId:savedFile.saved ? savedFile.file.id : '', sourceType:'file' };
     render();
   } catch (error) {
     if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
@@ -1824,6 +1960,147 @@ async function handleStudyFile(file) {
     if (studyFileController === controller) studyFileController = null;
     activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
   }
+}
+
+function openLectureQuizSettings(source) {
+  const items = source.type === 'cards' ? source.cards : source.concepts;
+  if (!items?.length) { toast('目前沒有可用的講義內容出題。', 'error'); return; }
+  modal = {
+    type:'quiz-settings', sourceType:source.type, lectureName:source.lectureName || '',
+    sourceFileId:source.sourceFileId || '', sourcePayload:source.payload || null,
+    items, cards:source.cards || (source.type === 'cards' ? source.cards : []),
+    questionCount:10, questionTypes:['single','short'], difficulty:'standard',
+    selectedItemIds:items.map((item,index)=>String(item.id || item.concept || index)),
+  };
+  const uid=firebaseUser?.uid;
+  const date=dateKey(new Date(),repository.load().profile.timezone);
+  if (uid) {
+    const count=aiUsageDisplay.uid===uid&&aiUsageDisplay.date===date?aiUsageDisplay.count:null;
+    modal.remainingAiUses=count===null?'載入中':Math.max(0,50-count);
+    const opened=modal;
+    void readAiUsageCount(uid,date).then((remoteCount)=>{ if(modal===opened){opened.remainingAiUses=Math.max(0,50-remoteCount);render();} }).catch(()=>{ if(modal===opened){opened.remainingAiUses='需連線查詢';render();} });
+  } else {
+    try { const usage=JSON.parse(localStorage.getItem('analogy-rpg.ai-usage.v1.demo')||'null'); modal.remainingAiUses=Math.max(0,15-(usage?.date===date?Number(usage.count)||0:0)); } catch { modal.remainingAiUses=15; }
+  }
+  render();
+}
+
+async function generateQuizFromSettings(form) {
+  if (offlineMode) { toast(t('network-required',{},uiPreferences.language), 'error'); return; }
+  const sourceModal = modal;
+  const formData = new FormData(form);
+  const selectedIds = formData.getAll('scopeIds').map(String);
+  const items = (sourceModal.items || []).filter((item,index) => selectedIds.includes(String(item.id || item.concept || index)));
+  if (!items.length) { toast('請至少選擇一個出題範圍。', 'error'); return; }
+  const settings = {
+    questionCount:Number(formData.get('questionCount')) || 10,
+    questionTypes:formData.getAll('questionTypes').map(String),
+    difficulty:String(formData.get('difficulty') || 'standard'),
+    selectedItemIds:selectedIds,
+  };
+  if (!settings.questionTypes.length) { toast('請至少選擇一種題型。', 'error'); return; }
+  const source = sourceModal.sourceType === 'cards'
+    ? { type:'cards', lectureName:sourceModal.lectureName, cards:items }
+    : { type:'file', lectureName:sourceModal.lectureName, payload:sourceModal.sourcePayload, text:sourceModal.sourcePayload?.text || '' };
+  settings.scopeItems = items.map((item)=>String(item.concept||item.title||'')).filter(Boolean);
+  const aiRequest = await consumeAiRequest();
+  if (!aiRequest || aiRequest.blocked) return;
+  const controller = new AbortController();
+  aiGenerationController = controller;
+  activeAiRequestCount += 1;
+  const loadingModal = { type:'lecture-loading', stage:'quiz', fileName:sourceModal.lectureName, requestId:`quiz-${Date.now()}` };
+  modal = loadingModal;
+  render();
+  const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
+  let timedOut=false;
+  const timeoutId = window.setTimeout(() => { timedOut=true;controller.abort(); }, 120000);
+  let finished = false;
+  try {
+    const questions = await generateLectureQuiz(source, settings, { signal:controller.signal, onRetryWait:waitReporter.onRetryWait });
+    if(controller.signal.aborted) throw new DOMException('Quiz generation cancelled.','AbortError');
+    finished = true;
+    await finishAiRequest(aiRequest, 'success');
+    if (modal !== loadingModal) return;
+    const now = new Date().toISOString();
+    const quizSet = {
+      id:`quiz-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`,
+      title:sourceModal.lectureName || '講義測驗', sourceLecture:sourceModal.lectureName || '',
+      sourceType:sourceModal.sourceType, sourceFileId:sourceModal.sourceFileId || '',
+      sourceCardIds:sourceModal.sourceType === 'cards' ? items.map((item)=>item.id).filter(Boolean) : [],
+      createdAt:now, updatedAt:now, settings:{ questionCount:settings.questionCount, questionTypes:settings.questionTypes, difficulty:settings.difficulty, selectedItemIds:settings.selectedItemIds }, questions, attempts:[],
+    };
+    repository.transact((state) => { state.quizSets ||= []; state.quizSets.unshift(quizSet); });
+    beginQuizAttempt(quizSet);
+  } catch (error) {
+    if (!finished) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
+    if (modal === loadingModal) {
+      modal = null;
+      render();
+      toast(timedOut ? '出題逾時，請稍後再試。' : error?.name === 'AbortError' ? '已取消出題。' : userFacingAiError(error), 'error');
+    }
+  } finally {
+    window.clearTimeout(timeoutId);
+    waitReporter.stop();
+    if (aiGenerationController === controller) aiGenerationController = null;
+    activeAiRequestCount = Math.max(0, activeAiRequestCount - 1);
+  }
+}
+
+function beginQuizAttempt(quizSet) {
+  modal = { type:'quiz-attempt', quizSetId:quizSet.id, questionIndex:0, answers:{}, startedAt:new Date().toISOString() };
+  modalFormDirty = false;
+  render();
+}
+
+function saveQuizResponse(form, answers, question) {
+  const values = new FormData(form);
+  const response = String(values.get('response') || '').trim();
+  answers[question.id] = { response, score:null, feedback:'', selfAssessed:false };
+}
+
+async function finishQuizAttempt(quizSet, answers, startedAt) {
+  const byQuestion = { ...answers };
+  const data = repository.load();
+  for (const question of quizSet.questions) {
+    if (question.type !== 'short') continue;
+    const answer = byQuestion[question.id] || { response:'' };
+    const aiRequest = await consumeAiRequest();
+    if (!aiRequest || aiRequest.blocked) {
+      byQuestion[question.id] = { ...answer, score:null, feedback:`需要自評。參考答案：${question.answer}`, selfAssessed:true };
+      continue;
+    }
+    const gradeController=new AbortController();
+    const gradeTimeout=window.setTimeout(()=>gradeController.abort(),120000);
+    try {
+      const graded = await gradeSelfCheckAnswer({ concept:question.concept, question:question.question, referenceAnswer:question.answer, learnerAnswer:answer.response }, { signal:gradeController.signal });
+      await finishAiRequest(aiRequest, 'success');
+      byQuestion[question.id] = {
+        ...answer, score:graded.score >= 80 ? 1 : graded.score >= 50 ? 0.5 : 0,
+        feedback:[graded.feedback, ...(graded.missingPoints || []).map((item)=>`缺漏：${item}`)].filter(Boolean).join(' ').slice(0,500), selfAssessed:false,
+      };
+    } catch (error) {
+      await finishAiRequest(aiRequest, error?.name === 'AbortError' ? 'timeout' : 'failed');
+      byQuestion[question.id] = { ...answer, score:null, feedback:`暫時無法批改，請自評。參考答案：${question.answer}`, selfAssessed:true };
+    } finally { window.clearTimeout(gradeTimeout); }
+  }
+  const answerList = quizSet.questions.map((question) => ({ questionId:question.id, ...(byQuestion[question.id] || { response:'', score:0, feedback:'', selfAssessed:false }) }));
+  const score = calculateQuizScore(quizSet.questions, answerList);
+  const now = new Date();
+  const current = repository.load();
+  const currentSet = current.quizSets.find((item)=>item.id===quizSet.id) || quizSet;
+  const earnsXp = quizAttemptEarnsXpToday(currentSet, now, current.profile.timezone);
+  const xp = earnsXp ? calculateQuizXp({ accuracy:score.total ? score.correct / score.total : 0, dailyXpBefore:getDailyQuizXpBefore(current.quizSets,current.activityLogs,dateKey(now,current.profile.timezone),current.profile.timezone), softCap:150 }) : { xpGained:0 };
+  const attempt = { id:`attempt-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`, startedAt, finishedAt:now.toISOString(), answers:answerList, score:score.score, xpGained:xp.xpGained };
+  repository.transact((state) => {
+    const target = state.quizSets.find((item)=>item.id===quizSet.id);
+    if (!target) return;
+    target.attempts = trimQuizAttempts([attempt, ...(target.attempts || [])]);
+    if (xp.xpGained) state.profile.quizBonusXp = Math.max(0,Number(state.profile.quizBonusXp)||0) + xp.xpGained;
+  });
+  const savedSet = repository.load().quizSets.find((item)=>item.id===quizSet.id) || quizSet;
+  modal = { type:'quiz-result', quizSetId:quizSet.id, attempt, score, mastery:summarizeQuizMastery(quizSet.questions,answerList) };
+  modalFormDirty = false;
+  render();
 }
 
 async function handleGenerateLectureDrafts() {
@@ -2051,13 +2328,13 @@ async function deleteGoogleCloudData() {
   window.clearTimeout(cloudSyncTimer);
   try {
     await deleteUserCloudData(uid);
-    clearLocalAccountData(uid);
+    const lectureFilesCleared = await clearLocalAccountData(uid);
     cloudRevision = null;
     cloudBaseState = null;
     syncConflict = null;
     modal = null;
     loginError = '';
-    loginNotice = t('delete-cloud-success',{},uiPreferences.language);
+    loginNotice = `${t('delete-cloud-success',{},uiPreferences.language)}${lectureFilesCleared?'':' 本機講義檔案未能清除，請到設定重試後再離開這台裝置。'}`;
     try { await signOutGoogle(); } catch (error) { loginError = error.message || '資料已刪除，但登出 Google 帳號失敗。'; }
     render();
     if (loginError) toast(loginError,'error');
@@ -2075,6 +2352,10 @@ async function deleteGoogleCloudData() {
 async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
+  if (operation.type === 'confirm-empty-sync-choice') {
+    await resolveSyncConflict(operation.choice, { confirmedEmptyChoice:true });
+    return;
+  }
   if (operation.type === 'delete-cloud-data') { await deleteGoogleCloudData(); return; }
   if (operation.type === 'restore-sync-backup') {
     if (!firebaseUser) { modal = null; render(); return; }
@@ -2140,6 +2421,12 @@ async function runConfirmation() {
     studyFileController?.abort();
     aiGenerationController?.abort();
     if (clearData) {
+      if (!await clearLectureFilesNamespace('demo')) {
+        modal = null;
+        render();
+        toast('無法清除本機講義檔案，示範資料未結束清除。請重試。', 'error');
+        return;
+      }
       discardLectureBatch(repository.storageKey);
       resetDemoData();
       clearDemoAiUsageAfterDataReset(localStorage, true);
@@ -2167,6 +2454,9 @@ async function runConfirmation() {
       return;
     }
   }
+  if (operation.type === 'delete-quiz-set') {
+    repository.transact((state)=>{ state.quizSets=(state.quizSets||[]).filter((item)=>item.id!==operation.id); });
+  }
   if (operation.type === 'undo-activity') {
     try {
       undoActivity(operation.id);
@@ -2177,8 +2467,19 @@ async function runConfirmation() {
       return;
     }
   }
-  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); resetDemoData(); clearDemoAiUsageAfterDataReset(localStorage, true); }
-  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); deleteDemoAccount(); clearDemoAiUsageAfterDataReset(localStorage, true); writeSession(false); }
+  if (operation.type === 'reset-data' || operation.type === 'delete-demo') {
+    if (!await clearLectureFilesNamespace('demo')) {
+      modal = null;
+      render();
+      toast('無法清除本機講義檔案，示範資料未重設。請重試。', 'error');
+      return;
+    }
+    discardLectureBatch(repository.storageKey);
+    clearImportSnapshot(repository.storageKey);
+    if (operation.type === 'reset-data') resetDemoData();
+    else { deleteDemoAccount(); writeSession(false); }
+    clearDemoAiUsageAfterDataReset(localStorage, true);
+  }
   if (operation.type === 'restore-import-snapshot') {
     try {
       restoreImportSnapshot(repository.storageKey);
@@ -2208,7 +2509,7 @@ async function runConfirmation() {
   const undoAchievementMessage = operation.type === 'undo-activity' && beforeOperation ? achievementToast(beforeOperation, repository.load()) : '';
   toast(operation.type === 'close-ai-draft'
     ? t('ai-draft-saved-toast',{},uiPreferences.language)
-    : `${operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入；匯入前資料已保存，可從設定還原。' : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
+    : `${operation.type === 'discard-quiz-attempt' ? '已離開測驗，未交卷的作答已捨棄。' : operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入；匯入前資料已保存，可從設定還原。' : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
 }
 
 async function handleSubmit(event) {
@@ -2220,9 +2521,21 @@ async function handleSubmit(event) {
     toast(t('network-required',{},uiPreferences.language), 'error');
     return;
   }
+  if (formType === 'quiz-settings') { await generateQuizFromSettings(form); return; }
   const formData = new FormData(form);
   const values = Object.fromEntries(formData.entries());
   try {
+    if (formType === 'quiz-attempt') {
+      const quizSet=repository.load().quizSets.find((item)=>item.id===modal?.quizSetId);
+      const question=quizSet?.questions?.[modal.questionIndex];
+      if (!quizSet||!question) { modal=null;render();toast('找不到這份測驗。','error');return; }
+      saveQuizResponse(form,modal.answers ||= {},question);
+      const navigation=event.submitter?.value||'finish';
+      if (navigation==='previous') { modal.questionIndex=Math.max(0,modal.questionIndex-1);render();return; }
+      if (navigation==='next') { modal.questionIndex=Math.min(quizSet.questions.length-1,modal.questionIndex+1);render();return; }
+      await finishQuizAttempt(quizSet,modal.answers,modal.startedAt);
+      return;
+    }
     if (formType === 'analogy-review') {
       const rating = event.submitter?.value;
       if (!rating) return;

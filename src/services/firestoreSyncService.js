@@ -1,5 +1,5 @@
 const FIREBASE_SDK_VERSION = '13.4.0';
-const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles'];
+const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets'];
 const USER_COLLECTIONS = [...RECORD_COLLECTIONS, 'dailyProgress', 'syncTombstones'];
 const USER_CLOUD_DATA_COLLECTIONS = [...USER_COLLECTIONS, 'aiUsage'];
 const WRITE_CHUNK_SIZE = 10;
@@ -83,7 +83,7 @@ function applyTombstones(state) {
 function emptyUserState(profile = null, meta = {}) {
   return {
     profile: plainRecord(profile, true) || {},
-    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [], bossBattles: [],
+    attributes: [], skills: [], analogies: [], quests: [], activityLogs: [], bossBattles: [], quizSets:[],
     dailyProgress: {}, syncTombstones: [], schemaVersion: Number(meta.appSchemaVersion) || 1,
     ...(meta.dataUpdatedAt || meta.updatedAt ? { updatedAt: meta.dataUpdatedAt || meta.updatedAt } : {}),
     ...(meta.userSeedCleanupVersion ? { userSeedCleanupVersion: meta.userSeedCleanupVersion } : {}),
@@ -250,7 +250,7 @@ export function buildFirestoreChangeSet(previousState, state, limit = CHANGE_SET
 
 function validChangeSet(changes) {
   return Array.isArray(changes) && changes.length <= CHANGE_SET_LIMIT && changes.every((item) =>
-    item && ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'dailyProgress', 'syncTombstones', 'profile'].includes(item.collection)
+    item && ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'dailyProgress', 'syncTombstones', 'profile'].includes(item.collection)
       && typeof item.id === 'string' && item.id.length > 0 && !item.id.includes('/'));
 }
 
@@ -625,3 +625,4 @@ export async function watchUserData(uid, onData, onError, initialPayload = null)
 }
 
 export const FIRESTORE_RECORD_COLLECTIONS = RECORD_COLLECTIONS;
+export const FIRESTORE_USER_CLOUD_DATA_COLLECTIONS = USER_CLOUD_DATA_COLLECTIONS;

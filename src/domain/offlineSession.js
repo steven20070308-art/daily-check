@@ -104,7 +104,7 @@ export function isOfflineAuthFailure(error, online = globalThis.navigator?.onLin
 export function isOfflineNetworkAction(action) {
   return new Set([
     'generate-analogy', 'recommend-contexts', 'choose-study-file', 'grade-review-answer',
-    'generate-lecture-drafts', 'retry-lecture-concept', 'resume-lecture-batch',
+    'generate-lecture-drafts', 'generate-lecture-quiz', 'grade-quiz-answer', 'retry-lecture-concept', 'resume-lecture-batch',
     'retry-cloud-sync', 'delete-cloud-data',
   ]).has(action);
 }
