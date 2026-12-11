@@ -1,6 +1,7 @@
 import { createAnalogyDraft, validateAnalogyInput } from '../domain/analogyDraft.js';
 import { parseStructuredJson } from '../domain/structuredJson.js';
 import { validateGeneratedLectureQuiz } from '../domain/lectureQuiz.js';
+import { enableLocalAppCheckDebugToken } from '../domain/appCheck.js';
 
 const FIREBASE_SDK_VERSION = '13.4.0';
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -12,6 +13,9 @@ let documentModelPromise;
 let quizModelPromise;
 
 async function initializeAiContext(signal) {
+  // The SDK prints an auto-generated token locally. Register it in Firebase
+  // Console before using AI from localhost; never enable this on deployed hosts.
+  enableLocalAppCheckDebugToken(globalThis);
   const configUrl = new URL('../../firebase-config.json', import.meta.url);
   const configResponse = await fetch(configUrl, { cache: 'no-store', signal });
   if (!configResponse.ok) throw new Error('無法載入 Firebase 設定，請稍後再試。');
