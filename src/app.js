@@ -21,7 +21,8 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
-import { clearAiUsage, clearDemoAiUsageAfterDataReset, commitAiUsage, consumeAiUsage, refundAiUsage, releaseAiUsageReservation, reserveSharedAiUsage, settleSharedAiUsage } from './domain/aiUsageLimit.js';
+import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
+import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
@@ -100,6 +101,7 @@ function clearLocalAccountData(uid) {
   clearImportSnapshot(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
   repository.clear();
   clearAiUsage(localStorage, uid);
+  if (aiUsageDisplay.uid === uid) aiUsageDisplay = { uid:'', date:'', count:null };
   clearGoogleSessionMarkers(localStorage, uid);
   for (const key of [syncMetaKey(uid), syncBackupKey(uid,'device'), syncBackupKey(uid,'cloud'), syncBackupKey(uid,'recovery'), reminderDismissalKeyFor(uid)]) {
     try { localStorage.removeItem(key); } catch { /* Local storage can be unavailable. */ }
@@ -204,72 +206,56 @@ function openAiGenerationModal() {
 }
 
 async function consumeAiRequest() {
-  if (cloudDataDeletionInProgress) {
-    toast(t('network-required',{},uiPreferences.language), 'error');
-    return null;
-  }
-  if (offlineMode || (offlineSessionUid && !firebaseUser)) {
-    toast(t('network-required',{},uiPreferences.language), 'error');
-    return { blocked:'network' };
-  }
   const data = repository.load();
   const date = dateKey(new Date(), data.profile.timezone);
-  if (!firebaseUser) {
-    const result = consumeAiUsage(localStorage, 'demo', date, 15);
-    if (!result.allowed) {
-      toast(`今天的 AI 額度已用完（${result.limit} 次）；明天會自動重置。`, 'error');
-      return null;
-    }
-    return { ...result, backend:'local' };
-  }
-  const uid = firebaseUser.uid;
-  let result;
   try {
-    const firestoreCount = await readAiUsageCount(uid, date);
-    setAiUsageDisplay(uid, date, firestoreCount);
-    result = reserveSharedAiUsage(localStorage, uid, date, firestoreCount, 50);
+    return await consumeAiQuotaRequest({
+      storage:localStorage,
+      firebaseUser,
+      getFirebaseUser:() => firebaseUser,
+      date,
+      readAiUsageCount,
+      dailyLimit:50,
+      demoLimit:15,
+      offline:offlineMode || (offlineSessionUid && !firebaseUser),
+      cloudDataDeletionInProgress,
+      onUsageCount:({ uid, date:usageDate, count }) => setAiUsageDisplay(uid, usageDate, count),
+      onReservation:({ uid, date:usageDate, count }) => {
+        if (modal?.type !== 'ai') return;
+        modal.aiUsageDate = usageDate;
+        const current = aiUsageDisplay.uid === uid && aiUsageDisplay.date === usageDate ? aiUsageDisplay.count : count;
+        modal.aiUsageCount = current;
+        updateAiUsageNote();
+      },
+      onLimitReached:({ limit }) => toast(`今天的 AI 額度已用完（${limit} 次）；明天會自動重置。`, 'error'),
+      onNetworkRequired:() => toast(t('network-required',{},uiPreferences.language), 'error'),
+    });
   } catch (error) {
-    console.warn('讀取 Firestore AI 額度失敗：', error);
+    console.warn('保留 AI 使用額度失敗：', error);
     toast(t('network-required',{},uiPreferences.language), 'error');
     return { blocked:'network' };
   }
-  if (!result.allowed) {
-    toast(`今天的 AI 額度已用完（${result.limit} 次）；明天會自動重置。`, 'error');
-    return null;
-  }
-  if (firebaseUser?.uid !== uid) {
-    releaseAiUsageReservation(localStorage, result.reservation);
-    return { blocked:'network' };
-  }
-  if (result.reservation) result.reservation.namespace = uid;
-  if (modal?.type === 'ai') {
-    modal.aiUsageDate = date;
-    modal.aiUsageCount = firestoreCount;
-    updateAiUsageNote();
-  }
-  return { ...result, backend:'firestore', uid, date, firestoreCount };
 }
 
 async function finishAiRequest(request, outcome) {
   if (!request?.reservation) return false;
-  if (request.backend === 'firestore') {
-    try {
-      await settleSharedAiUsage(
-        request.reservation,
-        outcome,
-        (uid, date) => incrementAiUsageCount(uid, date),
-        (reservation) => releaseAiUsageReservation(localStorage, reservation),
-      );
-      if (outcome === 'success') setAiUsageDisplay(request.uid, request.date, Math.max(request.firestoreCount + 1, (aiUsageDisplay.uid === request.uid && aiUsageDisplay.date === request.date ? aiUsageDisplay.count : 0) + 1));
-      return true;
-    } catch (error) {
-      console.warn('保存 Firestore AI 使用次數失敗：', error);
-      toast(t('network-required',{},uiPreferences.language), 'error');
-      return false;
-    }
+  try {
+    return await finishAiQuotaRequest(request, outcome, {
+      storage:localStorage,
+      incrementAiUsageCount,
+      onSuccess:(settledRequest) => {
+        const { uid, date:usageDate, firestoreCount } = settledRequest;
+        const current = aiUsageDisplay.uid === uid && aiUsageDisplay.date === usageDate ? aiUsageDisplay.count : firestoreCount;
+        setAiUsageDisplay(uid, usageDate, Math.max(firestoreCount + 1, current + 1));
+      },
+      onWriteFailure:() => toast(t('network-required',{},uiPreferences.language), 'error'),
+    });
+  } catch (error) {
+    releaseAiQuotaReservation(request, { storage:localStorage, outcome });
+    console.warn('結算 AI 使用額度失敗：', error);
+    toast(t('network-required',{},uiPreferences.language), 'error');
+    return false;
   }
-  if (outcome === 'success') return commitAiUsage(localStorage, request.reservation);
-  return refundAiUsage(localStorage, request.reservation);
 }
 
 function userFacingAiError(error) {
@@ -1940,79 +1926,97 @@ async function runLectureBatch(batch, jobs) {
   refreshLectureBatchState(batch);
   modal = batch;
   render();
-  let cursor = 0;
   const attempted = new Set();
-  async function worker() {
-    while (cursor < activeJobs.length && !controller.signal.aborted) {
-      const item = activeJobs[cursor++];
-      attempted.add(item.key);
-      const aiRequest = await consumeAiRequest();
-      if (!aiRequest || aiRequest.blocked) {
-        const message = aiRequest?.blocked === 'network' ? t('network-required',{},uiPreferences.language) : '今日 AI 額度已用完；明天可重試這張草稿。';
+  try {
+    await runAiQuotaBatch(activeJobs, {
+      concurrency:2,
+      shouldContinue:() => !controller.signal.aborted,
+      consume:async (item) => {
+        attempted.add(item.key);
+        return consumeAiRequest();
+      },
+      onBlocked:(item, request) => {
+        const message = request?.blocked === 'network'
+          ? t('network-required',{},uiPreferences.language)
+          : request?.blocked === 'cancelled'
+            ? t('lecture-card-cancelled',{},uiPreferences.language)
+            : '今日 AI 額度已用完；明天可重試這張草稿。';
         upsertLectureFailure(batch, item, message);
         refreshLectureBatchState(batch);
         updateLectureBatchPresentation(batch);
-        continue;
-      }
-      item.status = 'generating';
-      item.message = '';
-      refreshLectureBatchState(batch);
-      updateLectureBatchPresentation(batch);
-      const itemStartedAt = Date.now();
-      const jobController = new AbortController();
-      let timedOut = false;
-      const abortJob = () => jobController.abort();
-      controller.signal.addEventListener('abort', abortJob, { once:true });
-      const timeoutId = window.setTimeout(() => { timedOut = true; jobController.abort(); }, 120000);
-      let requestSucceeded = false;
-      try {
-        const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
-        const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, {
-          signal:jobController.signal,
-          onRetryWait:() => {
-            item.message = t('ai-retrying-seconds',{seconds:Math.floor((Date.now() - itemStartedAt) / 1000)},uiPreferences.language);
-            refreshLectureBatchState(batch);
-            if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) updateLectureBatchPresentation(batch);
-          },
-        });
-        requestSucceeded = true;
-        await finishAiRequest(aiRequest, 'success');
-        if (controller.signal.aborted) {
-          if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
-          continue;
-        }
-        if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
-        if (repository.storageKey !== batch.storageKey) {
-          upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
-          continue;
-        }
-        draft.skillIds = [...(item.skillIds || [])];
-        draft.sourceLecture = batch.lectureName;
-        const id = saveAnalogy(draft);
-        item.id = id;
-        item.status = 'saved';
+      },
+      onError:async (item, error, request, stage) => {
+        if (request?.reservation) await finishAiRequest(request, 'failed');
+        console.warn(`講義批次額度流程失敗（${stage}）：`, error);
+        if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) return;
+        upsertLectureFailure(batch, item, stage === 'consume'
+          ? t('network-required',{},uiPreferences.language)
+          : userFacingAiError(error));
+        refreshLectureBatchState(batch);
+        updateLectureBatchPresentation(batch);
+      },
+      cancelRequest:(request) => finishAiRequest(request, 'cancelled'),
+      onComplete:() => {
+        if (batch.requestId === requestId) batch.running = false;
+      },
+      run:async (item, aiRequest) => {
+        item.status = 'generating';
         item.message = '';
-      } catch (error) {
-        if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : controller.signal.aborted || error?.name === 'AbortError' ? 'cancelled' : 'failed');
-        if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
-        const message = timedOut
-          ? t('lecture-card-timeout',{},uiPreferences.language)
-          : controller.signal.aborted || error?.name === 'AbortError'
-            ? t('lecture-card-cancelled',{},uiPreferences.language)
-            : userFacingAiError(error);
-        upsertLectureFailure(batch, item, message);
-      } finally {
-        window.clearTimeout(timeoutId);
-        controller.signal.removeEventListener('abort', abortJob);
-        if (batch.requestId === requestId && !batch.pausing) {
-          refreshLectureBatchState(batch);
-          if (lectureBatch === batch) updateLectureBatchPresentation(batch);
+        refreshLectureBatchState(batch);
+        updateLectureBatchPresentation(batch);
+        const itemStartedAt = Date.now();
+        const jobController = new AbortController();
+        let timedOut = false;
+        const abortJob = () => jobController.abort();
+        controller.signal.addEventListener('abort', abortJob, { once:true });
+        const timeoutId = window.setTimeout(() => { timedOut = true; jobController.abort(); }, 120000);
+        let requestSucceeded = false;
+        try {
+          const referenceNotes = [item.summary, item.evidence].filter(Boolean).join('\n\n').slice(0,1800);
+          const draft = await generateAiAnalogy({ concept:item.concept, sourceContext:item.familiarContext, referenceNotes }, {
+            signal:jobController.signal,
+            onRetryWait:() => {
+              item.message = t('ai-retrying-seconds',{seconds:Math.floor((Date.now() - itemStartedAt) / 1000)},uiPreferences.language);
+              refreshLectureBatchState(batch);
+              if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) updateLectureBatchPresentation(batch);
+            },
+          });
+          requestSucceeded = true;
+          await finishAiRequest(aiRequest, 'success');
+          if (controller.signal.aborted) {
+            if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
+            return;
+          }
+          if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) return;
+          if (repository.storageKey !== batch.storageKey) {
+            upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
+            return;
+          }
+          draft.skillIds = [...(item.skillIds || [])];
+          draft.sourceLecture = batch.lectureName;
+          const id = saveAnalogy(draft);
+          item.id = id;
+          item.status = 'saved';
+          item.message = '';
+        } catch (error) {
+          if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : controller.signal.aborted || error?.name === 'AbortError' ? 'cancelled' : 'failed');
+          if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) return;
+          const message = timedOut
+            ? t('lecture-card-timeout',{},uiPreferences.language)
+            : controller.signal.aborted || error?.name === 'AbortError'
+              ? t('lecture-card-cancelled',{},uiPreferences.language)
+              : userFacingAiError(error);
+          upsertLectureFailure(batch, item, message);
+        } finally {
+          window.clearTimeout(timeoutId);
+          controller.signal.removeEventListener('abort', abortJob);
+          if (batch.requestId === requestId && !batch.pausing) {
+            refreshLectureBatchState(batch);
+            if (lectureBatch === batch) updateLectureBatchPresentation(batch);
+          }
         }
-      }
-    }
-  }
-  try {
-    await Promise.all(Array.from({ length:Math.min(2,activeJobs.length) }, () => worker()));
+      },
+    });
     if (controller.signal.aborted && batch.requestId === requestId && !batch.pausing) {
       activeJobs.filter((item) => !attempted.has(item.key)).forEach((item) => upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language)));
     }

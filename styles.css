@@ -875,10 +875,10 @@ html[data-theme="dark"] .player-achievement-next > .icon { color: #d5b86e; }
 .today-xp-meter-heading span { color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 .today-xp-meter-track { height: 8px; overflow: hidden; border-radius: 99px; background: var(--line); }
 .today-xp-meter-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #77a99b, #d8b76f); transition: width .25s ease; }
-.achievement-link-card { display: grid; gap: 9px; }
-.achievement-link-card h2, .achievement-link-card p { margin: 0; }
-.achievement-link-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
-.achievement-link-card .button { justify-self: start; }
+.onboarding-link-card, .guide-link-card, .achievement-link-card { display: grid; align-content: start; justify-items: start; gap: 12px; padding: 18px; }
+.onboarding-link-card h2, .guide-link-card h2, .achievement-link-card h2 { margin: 0; color: var(--navy); font-size: 18px; line-height: 1.3; }
+.onboarding-link-card p, .guide-link-card p, .achievement-link-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.onboarding-link-card .button, .guide-link-card .button, .achievement-link-card .button { justify-self: start; margin-top: 2px; }
 html[data-theme="dark"] .today-xp-meter-track { background: #344443; }
 html[data-theme="dark"] .today-xp-meter-track span { background: linear-gradient(90deg, #79b2a3, #d5b66f); }
 html[data-theme="dark"] .player-title-lockup { color: #ead49a; }
