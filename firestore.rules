@@ -15,6 +15,8 @@ rules_version = '2';
 //   maps keyed only by cardIds (max 500), weakCardIds has at most 500 entries,
 //   attackLog has at most 120 entries, and rewardXp is an integer 0-10000.
 // - users/{uid}/dailyProgress/{date} stores one day's counters per document.
+// - users/{uid}/aiUsage/{date} stores a daily AI usage reminder counter with
+//   exactly count (integer) and updatedAt (server timestamp) fields.
 // - users/{uid}/syncTombstones/{id} stores deletion markers so stale devices
 //   cannot restore records removed by a later change.
 
@@ -188,6 +190,29 @@ service cloud.firestore {
         && validTimestamp(request.resource.data.updatedAt);
     }
 
+    function validAiUsage(date) {
+      let data = request.resource.data;
+      return date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.keys().hasAll(['count', 'updatedAt'])
+        && data.keys().hasOnly(['count', 'updatedAt'])
+        && data.count is int
+        && data.count >= 1
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function validAiUsageCreate(date) {
+      return validAiUsage(date) && request.resource.data.count == 1;
+    }
+
+    function validAiUsageUpdate(date) {
+      return validAiUsage(date)
+        && resource.data.keys().hasAll(['count', 'updatedAt'])
+        && resource.data.keys().hasOnly(['count', 'updatedAt'])
+        && resource.data.count is int
+        && request.resource.data.count == resource.data.count + 1;
+    }
+
     match /users/{uid}/appData/{documentId} {
       allow read: if isOwner(uid) && documentId == 'current';
       allow create, update: if isOwner(uid)
@@ -200,6 +225,13 @@ service cloud.firestore {
       allow read: if isOwner(uid) && documentId == 'current';
       allow create, update: if isOwner(uid) && validProfile(uid, documentId);
       allow delete: if isOwner(uid) && documentId == 'current';
+    }
+
+    match /users/{uid}/aiUsage/{date} {
+      allow read: if isOwner(uid) && date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow create: if isOwner(uid) && validAiUsageCreate(date);
+      allow update: if isOwner(uid) && validAiUsageUpdate(date);
+      allow delete: if isOwner(uid) && date.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
     match /users/{uid}/{collectionName}/{recordId} {

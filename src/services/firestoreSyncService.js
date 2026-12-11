@@ -1,6 +1,7 @@
 const FIREBASE_SDK_VERSION = '13.4.0';
 const RECORD_COLLECTIONS = ['attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles'];
 const USER_COLLECTIONS = [...RECORD_COLLECTIONS, 'dailyProgress', 'syncTombstones'];
+const USER_CLOUD_DATA_COLLECTIONS = [...USER_COLLECTIONS, 'aiUsage'];
 const WRITE_CHUNK_SIZE = 10;
 export const FIRESTORE_WRITE_LOCK_MS = 60 * 1000;
 const CHANGE_SET_LIMIT = 200;
@@ -142,7 +143,7 @@ export async function deleteUserCloudData(uid) {
 
   try {
     let deletedCount = 0;
-    for (const collectionName of USER_COLLECTIONS) {
+    for (const collectionName of USER_CLOUD_DATA_COLLECTIONS) {
       const collectionRef = sdk.collection(db, 'users', uid, collectionName);
       let cursor = null;
       while (true) {
@@ -173,6 +174,24 @@ export async function deleteUserCloudData(uid) {
     else if (lockId) await releaseRootWriteLock(db, sdk, uid, lockId);
     throw error;
   }
+}
+
+export async function readAiUsageCount(uid, date) {
+  if (!uid || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('AI 使用日期或帳號無效。');
+  const { db, firestoreSdk: sdk } = await getFirestoreClient();
+  const reference = sdk.doc(db, 'users', uid, 'aiUsage', date);
+  const snapshot = await sdk.getDocFromServer(reference);
+  if (!snapshot.exists()) return 0;
+  const count = snapshot.data()?.count;
+  if (!Number.isInteger(count) || count < 0) throw new Error('Firestore AI 使用次數資料格式無效。');
+  return count;
+}
+
+export async function incrementAiUsageCount(uid, date) {
+  if (!uid || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('AI 使用日期或帳號無效。');
+  const { db, firestoreSdk: sdk } = await getFirestoreClient();
+  const reference = sdk.doc(db, 'users', uid, 'aiUsage', date);
+  await sdk.setDoc(reference, { count:sdk.increment(1), updatedAt:sdk.serverTimestamp() }, { merge:true });
 }
 
 async function readSplitState(db, sdk, uid, meta) {

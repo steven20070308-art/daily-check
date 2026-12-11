@@ -69,6 +69,25 @@ test('signed-out view and all seven application routes render complete shells', 
   assert.match(settingsApp, /完整使用說明/);
 });
 
+test('AI generation shows the demo reminder or the signed-in shared account count', () => {
+  const demoModal = renderModal({ type:'ai', isGoogleUser:false }, data, 'zh-TW');
+  const accountModal = renderModal({ type:'ai', isGoogleUser:true, aiUsageCount:23 }, data, 'zh-TW');
+
+  assert.match(demoModal,/示範模式每天最多 15 次/);
+  assert.match(demoModal,/data-ai-usage-note/);
+  assert.match(accountModal,/此帳號今天已使用 23／50 次，所有裝置共用/);
+  assert.match(accountModal,/程式端仍可繞過/);
+});
+
+test('demo reset confirmation and login notice explain the AI reminder reset', () => {
+  const confirmation = renderModal({ type:'confirm', title:'結束示範？', operation:{ type:'end-demo' } }, data, 'zh-TW');
+  const login = renderLogin({ language:'zh-TW' });
+
+  assert.match(confirmation,/今日 AI 使用次數/);
+  assert.match(login,/示範模式每天最多 15 次 AI 使用提醒/);
+  assert.match(login,/清除示範資料時會一併重設/);
+});
+
 test('offline session banner is shown while local account data remains available', () => {
   const html = renderApp({ page:'today', data, now, isGoogleUser:true, offlineSessionState:'offline' });
   assert.match(html, /class="offline-session-banner"/);

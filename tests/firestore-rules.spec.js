@@ -1,7 +1,7 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 
 const projectId = 'demo-yujian-rules';
@@ -43,6 +43,14 @@ function boss(overrides = {}) {
 
 function bossRef(db, id = 'boss-economics') {
   return doc(db, 'users/alice/bossBattles', id);
+}
+
+function aiUsageRef(db, date = '2026-12-07') {
+  return doc(db, 'users/alice/aiUsage', date);
+}
+
+function aiUsageWrite(count = 1) {
+  return { count, updatedAt:serverTimestamp() };
 }
 
 test('an owner can create a Boss and save an attack update', async () => {
@@ -120,4 +128,39 @@ test('the one-time Boss repair marker is accepted on the owner profile', async (
     id: 'current', ownerUid: 'alice', uid: 'alice', timezone: 'Asia/Taipei', reminderTime: '20:00',
     xpRules: {}, decayDefaults: {}, updatedAt: timestamp, bossBattleRepairVersion: 1,
   }));
+});
+
+test('an owner can create daily AI usage at one and increment it by exactly one', async () => {
+  const db = environment.authenticatedContext('alice').firestore();
+  const reference = aiUsageRef(db);
+  await assertSucceeds(setDoc(reference, aiUsageWrite()));
+  await assertSucceeds(updateDoc(reference, { count:increment(1), updatedAt:serverTimestamp() }));
+  const saved = await assertSucceeds(getDoc(reference));
+  assert.equal(saved.data().count, 2);
+});
+
+test('daily AI usage cannot be reduced, incremented by more than one, or extended with fields', async () => {
+  const db = environment.authenticatedContext('alice').firestore();
+  const reference = aiUsageRef(db);
+  await assertSucceeds(setDoc(reference, aiUsageWrite()));
+  await assertSucceeds(updateDoc(reference, { count:increment(1), updatedAt:serverTimestamp() }));
+
+  await assertFails(updateDoc(reference, { count:increment(-1), updatedAt:serverTimestamp() }));
+  await assertFails(updateDoc(reference, { count:increment(2), updatedAt:serverTimestamp() }));
+  await assertFails(updateDoc(reference, { count:increment(1), updatedAt:serverTimestamp(), note:'extra' }));
+  await assertFails(setDoc(aiUsageRef(db, 'not-a-date'), aiUsageWrite()));
+  await assertFails(setDoc(aiUsageRef(db, '2026-12-08'), { ...aiUsageWrite(), extra:true }));
+});
+
+test('daily AI usage is private and deletable only by its owner', async () => {
+  const ownerDb = environment.authenticatedContext('alice').firestore();
+  const reference = aiUsageRef(ownerDb);
+  await assertSucceeds(setDoc(reference, aiUsageWrite()));
+
+  const otherUserDb = environment.authenticatedContext('bob').firestore();
+  const otherUserReference = aiUsageRef(otherUserDb);
+  await assertFails(getDoc(otherUserReference));
+  await assertFails(setDoc(otherUserReference, aiUsageWrite()));
+  await assertFails(deleteDoc(otherUserReference));
+  await assertSucceeds(deleteDoc(reference));
 });

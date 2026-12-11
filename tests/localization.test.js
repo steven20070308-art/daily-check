@@ -37,6 +37,18 @@ test('daily XP soft-cap labels are translated in every supported language', () =
   }
 });
 
+test('AI daily usage reminders are translated and interpolate the shared account count', () => {
+  for (const language of ['zh-TW','en','de','ja','ko','fr','id','es','pt-BR']) {
+    const demo = t('ai-demo-usage-note',{},language);
+    const account = t('ai-account-usage-note',{count:17},language);
+    assert.doesNotMatch(demo,/undefined/);
+    assert.doesNotMatch(account,/undefined|\{count\}/);
+    assert.match(account,/17/);
+    assert.doesNotMatch(t('demo-clear-ai-usage-note',{},language),/undefined/);
+    assert.doesNotMatch(t('demo-login-ai-note',{},language),/undefined/);
+  }
+});
+
 test('lecture batch end and cleanup notices are translated in every supported language', () => {
   for (const [language] of LANGUAGE_OPTIONS) {
     assert.doesNotMatch(t('lecture-batch-end',{},language), /undefined/);

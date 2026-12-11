@@ -8,7 +8,7 @@ import { buildStats } from './services/statsService.js';
 import { completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { extractStudyConcepts, generateAiAnalogy, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
-import { deleteUserCloudData, isLocalStateNewer, noteWatchedUserData, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
+import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { sameSyncedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
@@ -21,7 +21,7 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
-import { clearAiUsage, consumeAiUsage, refundAiUsage } from './domain/aiUsageLimit.js';
+import { clearAiUsage, clearDemoAiUsageAfterDataReset, commitAiUsage, consumeAiUsage, refundAiUsage, releaseAiUsageReservation, reserveSharedAiUsage, settleSharedAiUsage } from './domain/aiUsageLimit.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
@@ -75,6 +75,8 @@ let syncConflict = null;
 let cloudWriteInFlight = false;
 let applyingRemoteState = false;
 let pendingDemoTransfer = null;
+let aiUsageDisplay = { uid:'', date:'', count:null };
+let cloudDataDeletionInProgress = false;
 
 const SYNC_META_PREFIX = 'analogy-rpg.firestore-sync.v1.';
 const SYNC_BACKUP_PREFIX = 'analogy-rpg.firestore-backup.v1.';
@@ -165,17 +167,110 @@ function maybeShowPendingDemoTransfer() {
   return true;
 }
 
-function consumeAiRequest() {
+function aiUsageNoteText(count, isGoogleUser) {
+  return isGoogleUser
+    ? t('ai-account-usage-note',{ count:count ?? '…' },uiPreferences.language)
+    : t('ai-demo-usage-note',{},uiPreferences.language);
+}
+
+function updateAiUsageNote() {
+  const note = app.querySelector('[data-ai-usage-note]');
+  if (note) note.textContent = aiUsageNoteText(modal?.aiUsageCount, Boolean(firebaseUser));
+}
+
+function setAiUsageDisplay(uid, date, count) {
+  const previous = aiUsageDisplay.uid === uid && aiUsageDisplay.date === date ? aiUsageDisplay.count : null;
+  const nextCount = previous === null ? count : Math.max(previous, count);
+  aiUsageDisplay = { uid, date, count:nextCount };
+  if (firebaseUser?.uid === uid && modal?.type === 'ai' && modal.aiUsageDate === date) {
+    modal.aiUsageCount = nextCount;
+    updateAiUsageNote();
+  }
+}
+
+function openAiGenerationModal() {
+  const uid = firebaseUser?.uid || '';
   const data = repository.load();
-  const result = consumeAiUsage(localStorage, firebaseUser?.uid || 'demo', dateKey(new Date(), data.profile.timezone), firebaseUser ? 50 : 15);
+  const date = dateKey(new Date(), data.profile.timezone);
+  const cached = uid && aiUsageDisplay.uid === uid && aiUsageDisplay.date === date ? aiUsageDisplay.count : null;
+  modal = { type:'ai', aiUsageCount:cached, aiUsageDate:date, isGoogleUser:Boolean(uid) };
+  const openedModal = modal;
+  render();
+  if (!uid) return;
+  void readAiUsageCount(uid, date).then((count) => {
+    if (modal !== openedModal || firebaseUser?.uid !== uid) return;
+    setAiUsageDisplay(uid, date, count);
+  }).catch((error) => console.warn('讀取今日 AI 使用次數失敗：', error));
+}
+
+async function consumeAiRequest() {
+  if (cloudDataDeletionInProgress) {
+    toast(t('network-required',{},uiPreferences.language), 'error');
+    return null;
+  }
+  if (offlineMode || (offlineSessionUid && !firebaseUser)) {
+    toast(t('network-required',{},uiPreferences.language), 'error');
+    return { blocked:'network' };
+  }
+  const data = repository.load();
+  const date = dateKey(new Date(), data.profile.timezone);
+  if (!firebaseUser) {
+    const result = consumeAiUsage(localStorage, 'demo', date, 15);
+    if (!result.allowed) {
+      toast(`今天的 AI 額度已用完（${result.limit} 次）；明天會自動重置。`, 'error');
+      return null;
+    }
+    return { ...result, backend:'local' };
+  }
+  const uid = firebaseUser.uid;
+  let result;
+  try {
+    const firestoreCount = await readAiUsageCount(uid, date);
+    setAiUsageDisplay(uid, date, firestoreCount);
+    result = reserveSharedAiUsage(localStorage, uid, date, firestoreCount, 50);
+  } catch (error) {
+    console.warn('讀取 Firestore AI 額度失敗：', error);
+    toast(t('network-required',{},uiPreferences.language), 'error');
+    return { blocked:'network' };
+  }
   if (!result.allowed) {
     toast(`今天的 AI 額度已用完（${result.limit} 次）；明天會自動重置。`, 'error');
     return null;
   }
-  return result;
+  if (firebaseUser?.uid !== uid) {
+    releaseAiUsageReservation(localStorage, result.reservation);
+    return { blocked:'network' };
+  }
+  if (result.reservation) result.reservation.namespace = uid;
+  if (modal?.type === 'ai') {
+    modal.aiUsageDate = date;
+    modal.aiUsageCount = firestoreCount;
+    updateAiUsageNote();
+  }
+  return { ...result, backend:'firestore', uid, date, firestoreCount };
 }
 
-function refundAiRequest(reservation) { return refundAiUsage(localStorage, reservation?.reservation); }
+async function finishAiRequest(request, outcome) {
+  if (!request?.reservation) return false;
+  if (request.backend === 'firestore') {
+    try {
+      await settleSharedAiUsage(
+        request.reservation,
+        outcome,
+        (uid, date) => incrementAiUsageCount(uid, date),
+        (reservation) => releaseAiUsageReservation(localStorage, reservation),
+      );
+      if (outcome === 'success') setAiUsageDisplay(request.uid, request.date, Math.max(request.firestoreCount + 1, (aiUsageDisplay.uid === request.uid && aiUsageDisplay.date === request.date ? aiUsageDisplay.count : 0) + 1));
+      return true;
+    } catch (error) {
+      console.warn('保存 Firestore AI 使用次數失敗：', error);
+      toast(t('network-required',{},uiPreferences.language), 'error');
+      return false;
+    }
+  }
+  if (outcome === 'success') return commitAiUsage(localStorage, request.reservation);
+  return refundAiUsage(localStorage, request.reservation);
+}
 
 function userFacingAiError(error) {
   console.warn('Gemini request failed:', error);
@@ -1377,7 +1472,7 @@ async function handleClick(event) {
     render(); return;
   }
   if (action === 'onboarding-create-task') { modal = { type: 'quest', item: null }; render(); return; }
-  if (action === 'onboarding-create-analogy') { modal = { type: 'ai' }; render(); return; }
+  if (action === 'onboarding-create-analogy') { openAiGenerationModal(); return; }
   if (action === 'onboarding-first-practice') {
     const firstQuest = data.quests.find((quest) => quest.status !== 'archived' && getAvailableSkills(data).some((skill) => skill.id === quest.skillId));
     if (firstQuest) openActivity({ questId: firstQuest.id });
@@ -1415,7 +1510,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'move-attribute') { moveAttribute(id,Number(actionButton.dataset.direction)); render(); return; }
-  if (action === 'generate-analogy') { modal = { type: 'ai' }; render(); return; }
+  if (action === 'generate-analogy') { openAiGenerationModal(); return; }
   if (action === 'choose-study-file') { app.querySelector('[data-study-file]')?.click(); return; }
   if (action === 'cancel-lecture') { studyFileController?.abort(); modal = null; render(); return; }
   if (action === 'generate-lecture-drafts') { await handleGenerateLectureDrafts(); return; }
@@ -1529,8 +1624,8 @@ async function handleClick(event) {
   if (action === 'grade-review-answer') {
     const answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
     if (!answer) { toast('先寫下你的回答，再請 AI 批改。', 'error'); return; }
-    const aiRequest = consumeAiRequest();
-    if (!aiRequest) return;
+    const aiRequest = await consumeAiRequest();
+    if (!aiRequest || aiRequest.blocked) return;
     activeAiRequestCount += 1;
     let requestSucceeded = false;
     const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
@@ -1552,9 +1647,10 @@ async function handleClick(event) {
         learnerAnswer:answer,
       }, { onRetryWait:waitReporter.onRetryWait });
       requestSucceeded = true;
+      await finishAiRequest(aiRequest, 'success');
       render();
     } catch (error) {
-      if (!requestSucceeded) refundAiRequest(aiRequest);
+      if (!requestSucceeded) await finishAiRequest(aiRequest, error?.name === 'AbortError' ? 'cancelled' : 'failed');
       actionButton.disabled = false;
       actionButton.textContent = '✦ AI 批改我的回答';
       const message = userFacingAiError(error);
@@ -1573,8 +1669,8 @@ async function handleClick(event) {
     modal.concept = values.concept || '';
     modal.interests = values.interests || '';
     modal.sourceContext = values.sourceContext || '';
-    const aiRequest = consumeAiRequest();
-    if (!aiRequest) return;
+    const aiRequest = await consumeAiRequest();
+    if (!aiRequest || aiRequest.blocked) return;
     activeAiRequestCount += 1;
     let requestSucceeded = false;
     const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
@@ -1585,9 +1681,10 @@ async function handleClick(event) {
     try {
       modal.suggestions = await recommendFamiliarContexts({ concept:modal.concept, interests:modal.interests }, { onRetryWait:waitReporter.onRetryWait });
       requestSucceeded = true;
+      await finishAiRequest(aiRequest, 'success');
       render();
     } catch (error) {
-      if (!requestSucceeded) refundAiRequest(aiRequest);
+      if (!requestSucceeded) await finishAiRequest(aiRequest, error?.name === 'AbortError' ? 'cancelled' : 'failed');
       actionButton.disabled = false;
       actionButton.textContent = '推薦三種熟悉情境';
       const message = userFacingAiError(error);
@@ -1700,8 +1797,8 @@ async function handleStudyFile(file) {
     toast(t('lecture-error-text-size',{},uiPreferences.language), 'error');
     return;
   }
-  const aiRequest = consumeAiRequest();
-  if (!aiRequest) return;
+  const aiRequest = await consumeAiRequest();
+  if (!aiRequest || aiRequest.blocked) return;
   const requestId = ++studyRequestId;
   const controller = new AbortController();
   studyFileController = controller;
@@ -1717,8 +1814,9 @@ async function handleStudyFile(file) {
       ? { fileName:file.name, mimeType, base64:encodeFileBase64(await file.arrayBuffer()) }
       : { fileName:file.name, mimeType, text:await file.text() };
     const extracted = await extractStudyConcepts(payload, { signal:controller.signal, onRetryWait:waitReporter.onRetryWait });
-    if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
     requestSucceeded = true;
+    await finishAiRequest(aiRequest, 'success');
+    if (controller.signal.aborted) return;
     if (modal?.requestId !== requestId) return;
     const analogies = repository.load().analogies;
     const concepts = extracted.map((item) => {
@@ -1728,7 +1826,7 @@ async function handleStudyFile(file) {
     modal = { type:'lecture-concepts', fileName:file.name, lectureName:file.name.replace(/\.[^.]+$/, '') || file.name, concepts };
     render();
   } catch (error) {
-    if (!requestSucceeded) refundAiRequest(aiRequest);
+    if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
     if (modal?.requestId !== requestId) return;
     modal = null;
     render();
@@ -1848,9 +1946,10 @@ async function runLectureBatch(batch, jobs) {
     while (cursor < activeJobs.length && !controller.signal.aborted) {
       const item = activeJobs[cursor++];
       attempted.add(item.key);
-      const aiRequest = consumeAiRequest();
-      if (!aiRequest) {
-        upsertLectureFailure(batch, item, '今日 AI 額度已用完；明天可重試這張草稿。');
+      const aiRequest = await consumeAiRequest();
+      if (!aiRequest || aiRequest.blocked) {
+        const message = aiRequest?.blocked === 'network' ? t('network-required',{},uiPreferences.language) : '今日 AI 額度已用完；明天可重試這張草稿。';
+        upsertLectureFailure(batch, item, message);
         refreshLectureBatchState(batch);
         updateLectureBatchPresentation(batch);
         continue;
@@ -1876,12 +1975,12 @@ async function runLectureBatch(batch, jobs) {
             if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) updateLectureBatchPresentation(batch);
           },
         });
+        requestSucceeded = true;
+        await finishAiRequest(aiRequest, 'success');
         if (controller.signal.aborted) {
-          refundAiRequest(aiRequest);
           if (lectureBatch === batch && batch.requestId === requestId && !batch.pausing) upsertLectureFailure(batch, item, t('lecture-card-cancelled',{},uiPreferences.language));
           continue;
         }
-        requestSucceeded = true;
         if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
         if (repository.storageKey !== batch.storageKey) {
           upsertLectureFailure(batch, item, t('lecture-card-account-changed',{},uiPreferences.language));
@@ -1894,7 +1993,7 @@ async function runLectureBatch(batch, jobs) {
         item.status = 'saved';
         item.message = '';
       } catch (error) {
-        if (!requestSucceeded) refundAiRequest(aiRequest);
+        if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : controller.signal.aborted || error?.name === 'AbortError' ? 'cancelled' : 'failed');
         if (lectureBatch !== batch || batch.requestId !== requestId || batch.pausing) continue;
         const message = timedOut
           ? t('lecture-card-timeout',{},uiPreferences.language)
@@ -1934,12 +2033,17 @@ async function runLectureBatch(batch, jobs) {
 async function deleteGoogleCloudData() {
   if (!firebaseUser) return;
   const uid = firebaseUser.uid;
+  cloudDataDeletionInProgress = true;
   cloudSyncActive = false;
   window.clearTimeout(cloudSyncTimer);
   if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+  studyFileController?.abort();
+  aiGenerationController?.abort();
+  lectureBatchController?.abort();
   modal = { type:'confirm', title:t('delete-cloud-working-title',{},uiPreferences.language), message:t('delete-cloud-working-message',{},uiPreferences.language), operation:null };
   render();
   while (cloudWriteInFlight) await new Promise((resolve) => window.setTimeout(resolve, 100));
+  while (activeAiRequestCount > 0 || lectureBatch?.running) await new Promise((resolve) => window.setTimeout(resolve, 100));
   window.clearTimeout(cloudSyncTimer);
   try {
     await deleteUserCloudData(uid);
@@ -1959,6 +2063,8 @@ async function deleteGoogleCloudData() {
     modal = null;
     render();
     toast(`${t('delete-cloud-failed',{},uiPreferences.language)} ${cloudSyncMessage}`,'error');
+  } finally {
+    cloudDataDeletionInProgress = false;
   }
 }
 
@@ -2032,6 +2138,7 @@ async function runConfirmation() {
     if (clearData) {
       discardLectureBatch(repository.storageKey);
       resetDemoData();
+      clearDemoAiUsageAfterDataReset(localStorage, true);
     } else {
       pauseLectureBatch(repository.storageKey);
     }
@@ -2066,8 +2173,8 @@ async function runConfirmation() {
       return;
     }
   }
-  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); resetDemoData(); }
-  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); deleteDemoAccount(); writeSession(false); }
+  if (operation.type === 'reset-data') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); resetDemoData(); clearDemoAiUsageAfterDataReset(localStorage, true); }
+  if (operation.type === 'delete-demo') { discardLectureBatch(repository.storageKey); clearImportSnapshot(repository.storageKey); deleteDemoAccount(); clearDemoAiUsageAfterDataReset(localStorage, true); writeSession(false); }
   if (operation.type === 'restore-import-snapshot') {
     try {
       restoreImportSnapshot(repository.storageKey);
@@ -2245,8 +2352,8 @@ async function handleSubmit(event) {
       const cancelButton = form.querySelector('[data-action="ai-cancel"]');
       const requestModal = modal;
       const controller = new AbortController();
-      const aiRequest = consumeAiRequest();
-      if (!aiRequest) return;
+      const aiRequest = await consumeAiRequest();
+      if (!aiRequest || aiRequest.blocked) return;
       let timedOut = false;
       let requestSucceeded = false;
       aiGenerationController = controller;
@@ -2259,8 +2366,9 @@ async function handleSubmit(event) {
       if (status) status.textContent = '正在確認知識點的核心機制，並比對情境元素的實際功能…';
       try {
         const draft = await generateAiAnalogy({ concept: values.concept || '', sourceContext: values.sourceContext || '' }, { signal: controller.signal, onRetryWait:waitReporter.onRetryWait });
-        if (controller.signal.aborted) { refundAiRequest(aiRequest); return; }
         requestSucceeded = true;
+        await finishAiRequest(aiRequest, 'success');
+        if (controller.signal.aborted) return;
         if (modal !== requestModal) return;
         saveAnalogy(draft);
         const savedDraft = repository.load().analogies.find((item) => item.id === draft.id) || draft;
@@ -2269,7 +2377,7 @@ async function handleSubmit(event) {
         modalFormDirty = true;
         toast('Gemini 草稿已自動保存，請檢查內容後再整理。');
       } catch (error) {
-        if (!requestSucceeded) refundAiRequest(aiRequest);
+        if (!requestSucceeded) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
         if (modal !== requestModal) return;
         form.removeAttribute('aria-busy');
         if (submitButton) { submitButton.disabled = false; submitButton.textContent = readyLabel; }
