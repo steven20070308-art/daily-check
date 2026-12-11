@@ -21,6 +21,7 @@ import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
+import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { lectureFileStore } from './services/lectureFileStore.js';
 import { calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
@@ -1999,6 +2000,11 @@ async function generateQuizFromSettings(form) {
     selectedItemIds:selectedIds,
   };
   if (!settings.questionTypes.length) { toast('請至少選擇一種題型。', 'error'); return; }
+  sourceModal.questionCount=settings.questionCount;
+  sourceModal.questionTypes=settings.questionTypes;
+  sourceModal.difficulty=settings.difficulty;
+  sourceModal.selectedItemIds=selectedIds;
+  sourceModal.quizError='';
   const source = sourceModal.sourceType === 'cards'
     ? { type:'cards', lectureName:sourceModal.lectureName, cards:items }
     : { type:'file', lectureName:sourceModal.lectureName, payload:sourceModal.sourcePayload, text:sourceModal.sourcePayload?.text || '' };
@@ -2034,9 +2040,10 @@ async function generateQuizFromSettings(form) {
   } catch (error) {
     if (!finished) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
     if (modal === loadingModal) {
-      modal = null;
+      sourceModal.quizError=timedOut?'出題逾時，請稍後再試。':error?.name==='AbortError'?'已取消出題。':userFacingAiError(error);
+      modal = sourceModal;
       render();
-      toast(timedOut ? '出題逾時，請稍後再試。' : error?.name === 'AbortError' ? '已取消出題。' : userFacingAiError(error), 'error');
+      toast(sourceModal.quizError, 'error');
     }
   } finally {
     window.clearTimeout(timeoutId);
@@ -2851,7 +2858,7 @@ function syncActivityVerificationFields(form) {
   if (skillWrap) skillWrap.hidden = !needsSkill;
   if (skillSelect) {
     const analogy = data.analogies.find((item) => item.id === analogyId);
-    const skills = getAvailableSkills(data).filter((skill) => !analogy || analogy.skillIds?.includes(skill.id));
+    const skills = getAnalogyVerificationSkills(getAvailableSkills(data), analogy);
     const previous = skillSelect.value;
     skillSelect.replaceChildren(new Option('請選擇關聯技能', ''));
     skills.forEach((skill) => skillSelect.add(new Option(skill.name, skill.id)));

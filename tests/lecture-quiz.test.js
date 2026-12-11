@@ -35,6 +35,25 @@ test('Gemini quiz adapter parses strict JSON and applies the output validator', 
   assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/不可引入外部知識/);
 });
 
+test('Gemini quiz adapter retries once with a compact prompt after truncated JSON', async () => {
+  const payload={questions:[
+    question({id:'q1'}),
+    question({id:'q2',question:'Queue 如何依序取出元素？'}),
+    question({id:'q3',question:'Queue 的移除規則為何？'}),
+  ]};
+  const requests=[];
+  const model={generateContent:async(request)=>{
+    requests.push(String(request));
+    const text=requests.length===1?'{"questions":[{"id":"q1"':JSON.stringify(payload);
+    return {response:{text:()=>text}};
+  }};
+  const result=await generateLectureQuizWithModel(model,{type:'cards',lectureName:'Queue',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5,questionTypes:['single']});
+  assert.equal(requests.length,2);
+  assert.match(requests[1],/回覆曾被截斷/);
+  assert.equal(result.length,3);
+  assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/解析最多 180 字/);
+});
+
 test('objective grading, total score and concept mastery are calculated locally', () => {
   const questions = [question(), question({ id:'q2', question:'第二題', concept:'Queue' }), question({ id:'q3', type:'short', question:'說明 Queue', answer:'先進先出', options:[], concept:'Queue' })];
   assert.equal(gradeObjectiveQuizQuestion(questions[0], '0'), 1);

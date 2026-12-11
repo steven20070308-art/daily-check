@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults, SYNC_CONFLICT_FIELD_NAMES } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
+import { getAvailableSkills } from '../src/domain/skillUnlocks.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -299,6 +300,36 @@ test('analogy editor lets existing cards join a lecture chapter group', () => {
   const html=renderModal({type:'analogy',item:{id:'old-card',concept:'Queue',sourceLecture:'Chapter 1.pdf',status:'verified'}},data,'en');
   assert.match(html,/Lecture \/ chapter \(optional\)/);
   assert.match(html,/name="sourceLecture"[^>]*value="Chapter 1\.pdf"/);
+});
+
+test('lecture filters keep full lecture names and expose the quiz entry point', () => {
+  const lecture='資料結構 第一章 Queue 與 Stack';
+  const card={...data.analogies.find((item)=>item.status==='verified'),id:'lecture-filter-card',concept:'Queue filtered card',sourceLecture:lecture,nextReviewAt:'2026-12-14'};
+  const html=renderApp({page:'analogies',data:{...data,analogies:[card]},filters:{analogyLecture:lecture},now});
+  assert.match(html,new RegExp(`<option value="${lecture}" selected>${lecture}</option>`));
+  assert.match(html,/Queue filtered card/);
+  assert.match(html,/data-action="quiz-lecture-cards"/);
+  assert.match(html,/下次複習日：2026-12-14/);
+});
+
+test('analogy detail displays its next review date and unlinked cards offer available skills for verification', () => {
+  const card={...data.analogies.find((item)=>item.status==='verified'),id:'unlinked-card',concept:'Unlinked card',skillIds:[],nextReviewAt:'2026-12-14'};
+  const detail=renderModal({type:'analogy-view',item:card},data);
+  assert.match(detail,/下次複習日：2026-12-14/);
+
+  const activity=renderModal({type:'activity',analogyId:card.id}, {...data,analogies:[...data.analogies,card]});
+  const availableSkill=getAvailableSkills(data)[0];
+  assert.ok(availableSkill);
+  assert.match(activity,new RegExp(`<option value="${availableSkill.id}"`));
+  assert.match(activity,/這張卡尚未關聯技能/);
+});
+
+test('quiz settings keep chosen options and show a recoverable generation error', () => {
+  const settings=renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'第一章',items:[{concept:'Queue'}],selectedItemIds:['Queue'],questionCount:5,questionTypes:['true-false'],difficulty:'challenge',quizError:'Gemini 忙碌，請稍後再試。'},data);
+  assert.match(settings,/name="questionCount"><option value="5" selected/);
+  assert.match(settings,/value="challenge" selected/);
+  assert.match(settings,/name="questionTypes" value="true-false" checked/);
+  assert.match(settings,/role="alert">Gemini 忙碌，請稍後再試/);
 });
 
 test('skill creation can preselect its parent attribute and archive actions expose current state', () => {
