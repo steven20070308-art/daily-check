@@ -44,8 +44,17 @@ export function clearImportSnapshot(storageKey, storage = globalThis.localStorag
   try { storage?.removeItem(importSnapshotKey(storageKey)); } catch { /* Snapshot cleanup is best effort. */ }
 }
 
-export function updateProfile(values) {
-  return repository.transact((state) => {
+export function updateProfile(values, dataRepository = repository) {
+  if (Object.hasOwn(values, 'weeklyReviewGoal') && typeof values.weeklyReviewGoal !== 'string') {
+    throw new Error('下週目標必須是文字。');
+  }
+  const weeklyReviewGoal = Object.hasOwn(values, 'weeklyReviewGoal')
+    ? values.weeklyReviewGoal.trim()
+    : undefined;
+  if (weeklyReviewGoal !== undefined && weeklyReviewGoal.length > 200) {
+    throw new Error('下週目標最多 200 個字。');
+  }
+  return dataRepository.transact((state) => {
     if (values.timezone && !isValidTimeZone(values.timezone)) throw new Error('請選擇有效的時區。');
     if (values.reminderTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.reminderTime)) throw new Error('提醒時間格式不正確。');
     if (Object.hasOwn(values, 'equippedAchievementId')) {
@@ -61,6 +70,7 @@ export function updateProfile(values) {
       reminderEnabled: values.reminderEnabled ?? state.profile.reminderEnabled,
       ...(Object.hasOwn(values, 'equippedAchievementId') ? { equippedAchievementId: values.equippedAchievementId || '' } : {}),
       ...(Object.hasOwn(values, 'onboardingDismissedAt') ? { onboardingDismissedAt: values.onboardingDismissedAt || '' } : {}),
+      ...(weeklyReviewGoal !== undefined ? { weeklyReviewGoal } : {}),
       xpRules: {
         ...state.profile.xpRules,
         ...(values.xpRules || {}),
@@ -92,6 +102,10 @@ export function prepareUserDataImport(contents, currentState) {
     || collections.some((key) => !Array.isArray(imported[key]))
     || (imported.dailyProgress !== undefined && (!imported.dailyProgress || typeof imported.dailyProgress !== 'object' || Array.isArray(imported.dailyProgress)))) {
     throw new Error('備份資料結構不完整，未匯入任何資料。');
+  }
+  if (imported.profile.weeklyReviewGoal !== undefined
+    && (typeof imported.profile.weeklyReviewGoal !== 'string' || imported.profile.weeklyReviewGoal.length > 200)) {
+    throw new Error('備份中的下週目標格式不正確（最多 200 個字），未匯入任何資料。');
   }
   if (imported.analogies.some((card) => typeof card?.concept !== 'string' || !card.concept.trim())
     || imported.quests.some((quest) => typeof quest?.title !== 'string' || !quest.title.trim())) {
@@ -145,6 +159,7 @@ export function prepareUserDataImport(contents, currentState) {
   };
   safeData.profile = {
     ...safeData.profile,
+    weeklyReviewGoal: String(safeData.profile.weeklyReviewGoal || '').trim(),
     uid: identity.uid || '',
     displayName: identity.displayName || '',
     email: identity.email || '',

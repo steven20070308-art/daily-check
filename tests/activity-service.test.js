@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { createActivity, undoActivity } from '../src/services/activityService.js';
+import { getSkillArchiveImpact } from '../src/services/skillService.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -11,6 +12,22 @@ class MemoryStorage {
 }
 
 const fixedNow = () => new Date('2026-12-04T05:00:00.000Z');
+
+test('archived task skills stay selected and can still earn XP when the task is practiced', () => {
+  const repo = new MockRepository(new MemoryStorage(), fixedNow);
+  repo.transact((state) => {
+    state.skills.find((skill) => skill.id === 'skill-data-structures').archived = true;
+    state.bossBattles=[{id:'archive-impact-boss',name:'Impact test',lectures:[],cardIds:['analogy-queue'],deadline:'2026-12-20',status:'active',hits:{},weakCardIds:[]}];
+  });
+  const data = repo.load();
+  const impact = getSkillArchiveImpact(data, 'skill-data-structures');
+  assert.ok(impact.tasks > 0);
+  assert.ok(impact.analogies > 0);
+  assert.ok(impact.bossBattles > 0);
+  const log = createActivity({ questId:'quest-queue-card', durationMin:20, markComplete:true }, fixedNow(), repo);
+  assert.equal(log.skillId, 'skill-data-structures');
+  assert.equal(repo.load().quests.find((quest) => quest.id === 'quest-queue-card').status, 'completed');
+});
 
 test('activity creation snapshots XP, updates skill, and awards analogy XP once', () => {
   const repo = new MockRepository(new MemoryStorage(), fixedNow);

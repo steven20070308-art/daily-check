@@ -1,5 +1,7 @@
 import { repository } from '../data/mockRepository.js';
 import { getLevel } from '../domain/xpEngine.js';
+import { dateKey } from '../domain/date.js';
+import { getBossState } from './bossBattleService.js';
 
 function id(prefix) {
   return `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
@@ -91,4 +93,16 @@ export function setSkillArchived(skillId, archived = true) {
     skill.archived = archived;
     skill.updatedAt = new Date().toISOString();
   }).state;
+}
+
+export function getSkillArchiveImpact(state, skillId, today = dateKey(new Date(),state.profile?.timezone)) {
+  const cardIds = new Set((state.analogies || [])
+    .filter((card) => card.status !== 'archived' && (card.skillIds || []).includes(skillId))
+    .map((card) => card.id));
+  return {
+    tasks: (state.quests || []).filter((quest) => quest.skillId === skillId && !['completed', 'archived'].includes(quest.status)).length,
+    analogies: cardIds.size,
+    bossBattles: (state.bossBattles || []).filter((boss) => getBossState(boss,state.analogies,today).status === 'active'
+      && (boss.cardIds || []).some((cardId) => cardIds.has(cardId))).length,
+  };
 }

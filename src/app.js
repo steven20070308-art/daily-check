@@ -12,7 +12,7 @@ import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatc
 import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
-import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
+import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { quizText, t, translateRenderedApp, translateText } from './domain/localization.js';
@@ -22,6 +22,7 @@ import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLec
 import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
+import { reviewAnswerForGrading } from './domain/reviewAnswer.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -30,7 +31,7 @@ import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimport
 import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, getQuizXpCapSettings, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
-import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
+import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
 const app = document.querySelector('#app');
@@ -1327,6 +1328,7 @@ function findItem(collection, id) {
 
 function openActivity({ questId = '', analogyId = '', markComplete = false, returnTo = null } = {}) {
   const data = repository.load();
+  const quest = data.quests.find((item) => item.id === questId);
   const analogy = data.analogies.find((item) => item.id === analogyId);
   const entryAction=analogyVerificationEntryAction(analogy);
   if (analogyId && entryAction === 'unavailable') {
@@ -1342,7 +1344,7 @@ function openActivity({ questId = '', analogyId = '', markComplete = false, retu
     toast(t('quiz-card-not-verifiable',{},uiPreferences.language), 'error');
     return false;
   }
-  const skillId = analogy?.skillIds?.find((id) => getAvailableSkills(data).some((skill) => skill.id === id)) || '';
+  const skillId = quest?.skillId || analogy?.skillIds?.find((id) => getAvailableSkills(data).some((skill) => skill.id === id)) || '';
   modal = { type: 'activity', questId, analogyId, skillId, markComplete, ...(returnTo?{returnTo}: {}) };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
@@ -1529,7 +1531,7 @@ async function handleClick(event) {
     render();
     return;
   }
-  if (action === 'close-modal' && modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || modal.returnTo?.type === 'quiz-result') && modalFormDirty) {
+  if (action === 'close-modal' && modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || ['quiz-result','boss'].includes(modal.returnTo?.type)) && modalFormDirty) {
     openAiDraftCloseConfirmation();
     return;
   }
@@ -1537,7 +1539,7 @@ async function handleClick(event) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
     if (action === 'backdrop-close' && modalFormDirty && app.querySelector('#modal-root form[data-form]')) {
-      if (modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || modal.returnTo?.type === 'quiz-result')) {
+      if (modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || ['quiz-result','boss'].includes(modal.returnTo?.type))) {
         openAiDraftCloseConfirmation();
         return;
       }
@@ -1600,6 +1602,7 @@ async function handleClick(event) {
   if (action === 'new-quest') { modal = { type: 'quest', item: null, attributeId: actionButton.dataset.attributeId || '' }; render(); return; }
   if (action === 'create-required-skill') { modal = { type:'skill', item:null, returnToQuest:true }; render(); return; }
   if (action === 'edit-quest') { modal = { type: 'quest', item: data.quests.find((item) => item.id === id) }; render(); return; }
+  if (action === 'reactivate-task-skill') { setSkillArchived(id,false); render(); toast(uiPreferences.language==='en'?'Skill reactivated.':'技能已重新啟用。'); return; }
   if (action === 'start-quest') { openActivity({ questId: id }); return; }
   if (action === 'complete-quest') { openActivity({ questId: id, markComplete: true }); return; }
   if (action === 'log-quest') { openActivity({ questId: id }); return; }
@@ -1611,7 +1614,24 @@ async function handleClick(event) {
   if (action === 'toggle-skill') {
     const archived = actionButton.dataset.archived === 'true';
     if (archived) { setSkillArchived(id,false); render(); toast('技能已恢復。'); }
-    else openConfirmation('封存這項技能？','封存後不會出現在新任務與推薦中，累積 XP 和歷史紀錄會保留。',{type:'archive-skill',id});
+    else {
+      const current=repository.load();
+      const today=dateKey(new Date(),current.profile.timezone);
+      const impact=getSkillArchiveImpact(current,id,today);
+      const taskCount=impact.tasks;
+      const analogyCount=impact.analogies;
+      const bossCount=impact.bossBattles;
+      const language=uiPreferences.language;
+      const countLines=[
+        taskCount?`${language==='en'?`Ongoing tasks: ${taskCount}`:`進行中的任務 ${taskCount} 個`}`:'',
+        analogyCount?`${language==='en'?`Analogy cards: ${analogyCount}`:`類比卡 ${analogyCount} 張`}`:'',
+        bossCount?`${language==='en'?`Active boss battles: ${bossCount}`:`進行中的 Boss ${bossCount} 場`}`:'',
+      ].filter(Boolean);
+      const message=language==='en'
+        ? `Archived skills are hidden from new tasks and recommendations. Existing tasks can still be practiced and keep earning XP for this skill; history and XP are retained.${countLines.length?`\nStill linked:\n${countLines.join('\n')}`:''}`
+        : `封存後不會出現在新任務與推薦中。既有任務仍可記錄練習，XP 仍計入此技能；累積 XP 和歷史紀錄會保留。${countLines.length?`\n仍在使用此技能：\n${countLines.join('、')}`:''}`;
+      openConfirmation(language==='en'?'Archive this skill?':'封存這項技能？',message,{type:'archive-skill',id});
+    }
     return;
   }
   if (action === 'new-attribute') {
@@ -1803,7 +1823,10 @@ async function handleClick(event) {
   }
   if (action === 'view-lecture-drafts') { modal = null; filters.analogyStatus = 'draft'; render(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
-  if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
+  if (action === 'edit-analogy') {
+    const returnTo=actionButton.dataset.returnBossId?{type:'boss',bossId:actionButton.dataset.returnBossId}:quizResultReturnTarget(modal);
+    modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id), ...(returnTo?{returnTo}:{}) }; render(); return;
+  }
   if (action === 'quiz-edit-draft') {
     const item=data.analogies.find((analogy)=>analogy.id===id&&analogy.status==='draft');
     if(!item) { toast(t('quiz-card-not-verifiable',{},uiPreferences.language),'error'); return; }
@@ -1813,8 +1836,16 @@ async function handleClick(event) {
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'confirm-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'verify-analogy') {
-    const returnTo=quizResultReturnTarget(modal);
+    const returnTo=actionButton.dataset.returnBossId?{type:'boss',bossId:actionButton.dataset.returnBossId}:quizResultReturnTarget(modal);
     openActivity({ analogyId:id, returnTo }); return;
+  }
+  if (action === 'expand-boss-shields') {
+    const boss=(data.bossBattles||[]).find((item)=>item.id===id);
+    const shield=boss?.cardIds?.map((cardId)=>data.analogies.find((card)=>card.id===cardId&&card.status!=='verified'&&card.status!=='archived')).find(Boolean);
+    const details=document.getElementById(`boss-card-details-${id}`);
+    if(details) details.open=true;
+    if(shield) document.getElementById(`boss-shield-${shield.id}`)?.scrollIntoView({behavior:'smooth',block:'center'});
+    return;
   }
   if (action === 'start-analogy-review') {
     lectureReviewSession = null;
@@ -1857,7 +1888,7 @@ async function handleClick(event) {
     lectureReviewSession = {
       type:'boss', bossId:boss.id, bossName:boss.name, ids:cards.map((item)=>item.id),
       index:0, total:cards.length, completed:0, remembered:0, fuzzy:0, forgotten:0,
-      damage:0, damagedCards:[],
+      damage:0, damagedCards:[], reviewResults:[],
     };
     modal = { type:'analogy-review', item:cards[0], revealed:false, bossBattleName:boss.name, sessionProgress:{current:1,total:cards.length} };
     render(); return;
@@ -1900,7 +1931,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'grade-review-answer') {
-    const answer = String(new FormData(actionButton.closest('form')).get('answer') || '').trim();
+    const answer = reviewAnswerForGrading(modal,new FormData(actionButton.closest('form')).get('answer') || '');
     if (!answer) { toast('先寫下你的回答，再請 AI 批改。', 'error'); return; }
     const aiRequest = await consumeAiRequest();
     if (!aiRequest || aiRequest.blocked) return;
@@ -2921,6 +2952,7 @@ async function handleSubmit(event) {
           session.damage += damage;
           const card = afterData.analogies.find((item)=>item.id===values.id);
           const afterCardHits = new Set(afterBoss?.hits?.[values.id] || []).size;
+          session.reviewResults.push({ cardId:values.id, concept:card?.concept||'', rating, damage, afterHits:afterCardHits });
           if (damage) {
             bossHitFeedback = beforeCardHits < 2 && afterCardHits >= 2 ? 'break' : 'hit';
             bossHitConcept = card?.concept || '';
@@ -2943,12 +2975,14 @@ async function handleSubmit(event) {
         if (session.type === 'boss') {
           const afterData = repository.load();
           const boss = afterData.bossBattles.find((item)=>item.id===session.bossId);
+          const attackResults=summarizeBossAttackResults(session.reviewResults);
           modal = {
             type:'boss-attack-summary', bossId:session.bossId, bossName:session.bossName, total:session.completed,
             remembered:session.remembered, fuzzy:session.fuzzy, forgotten:session.forgotten,
             damage:session.damage, damagedCards:[...new Set(session.damagedCards.filter(Boolean))],
             lastHitFeedback:session.lastHitFeedback, lastHitConcept:session.lastHitConcept,
             status:boss?.status || 'active', rewardXp:boss?.rewardXp || 0,
+            ...attackResults,
             weakCards:(boss?.weakCardIds||[]).map((cardId)=>afterData.analogies.find((item)=>item.id===cardId)?.concept).filter(Boolean),
           };
         } else {
@@ -2968,7 +3002,7 @@ async function handleSubmit(event) {
       values.lectures = formData.getAll('lectures');
       values.skillIds = formData.getAll('skillIds');
       values.tags = formData.getAll('tags');
-      const boss = createBossBattle(values,repository.load());
+      const boss = createBossBattle(values,repository.load(),new Date(),repository,uiPreferences.language);
       modal = null;
       location.hash = '#/bosses';
       render();
@@ -3207,10 +3241,12 @@ function syncActivityVerificationFields(form) {
     const analogy = data.analogies.find((item) => item.id === analogyId);
     const skills = getAnalogyVerificationSkills(getAvailableSkills(data), analogy);
     const previous = skillSelect.value;
-    skillSelect.replaceChildren(new Option('請選擇關聯技能', ''));
-    skills.forEach((skill) => skillSelect.add(new Option(skill.name, skill.id)));
-    skillSelect.value = skills.some((skill) => skill.id === previous) ? previous : (skills[0]?.id || '');
-    setFieldRequired(skillSelect, needsSkill);
+    if ((analogyId || directAnalogy) && !questId) {
+      skillSelect.replaceChildren(new Option('請選擇關聯技能', ''));
+      skills.forEach((skill) => skillSelect.add(new Option(skill.name, skill.id)));
+      skillSelect.value = skills.some((skill) => skill.id === previous) ? previous : '';
+      setFieldRequired(skillSelect, needsSkill);
+    }
   }
   const verificationType = form.elements.verificationType;
   const evidence = form.elements.verificationEvidence;

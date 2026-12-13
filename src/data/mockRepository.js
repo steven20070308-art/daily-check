@@ -374,6 +374,11 @@ function createSeedData(now = new Date()) {
     const xpBreakdown = { baseXp: 10, durationBonus: 2, difficultyBonus: 0, streakBonus, analogyBonus };
     return { id: `seed-log-${index + 1}`, questId: quest.id, skillId: quest.skillId, analogyId: index === 1 ? 'analogy-queue' : '', durationMin: 20, result: '完成一段練習並整理重點。', reflection: '', verificationType: index === 1 ? 'explanation' : '', verificationEvidence: index === 1 ? '口頭說明先進先出規則。' : '', xpGained: Object.values(xpBreakdown).reduce((sum,value)=>sum+value,0), xpBreakdown, xpRuleSnapshot: structuredClone(DEFAULT_XP_RULES), localDate: dateKey(new Date(timestamp), timezone), createdAt: timestamp };
   });
+  for (const skill of skills) {
+    const latestLogAt = activityLogs.filter((log) => log.skillId === skill.id)
+      .reduce((latest, log) => !latest || Date.parse(log.createdAt) > Date.parse(latest) ? log.createdAt : latest, '');
+    if (latestLogAt && Date.parse(latestLogAt) > Date.parse(skill.lastActiveAt || '')) skill.lastActiveAt = latestLogAt;
+  }
   return {
     profile: { ...createProfile(now, { uid: 'demo-user', displayName: '測試者', email: 'demo@example.test' }), demoBossShowcaseVersion: DEMO_BOSS_SHOWCASE_VERSION },
     attributes,

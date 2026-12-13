@@ -52,7 +52,9 @@ export function saveQuest(values) {
   return repository.transact((state) => {
     const now = new Date().toISOString();
     const existing = state.quests.find((quest) => quest.id === values.id);
-    if (!getAvailableSkills(state).some((skill) => skill.id === values.skillId)) throw new Error('請選擇已解鎖的技能。');
+    const keepArchivedSkill = Boolean(existing && existing.skillId === values.skillId
+      && state.skills.some((skill) => skill.id === values.skillId && skill.archived));
+    if (!keepArchivedSkill && !getAvailableSkills(state).some((skill) => skill.id === values.skillId)) throw new Error('請選擇已解鎖的技能。');
     const payload = { ...values, estimatedDurationMin: Number(values.estimatedDurationMin), baseXp: Number(values.baseXp), priority: Number(values.priority), updatedAt: now };
     if (existing) Object.assign(existing, payload);
     else state.quests.unshift({ ...payload, id: `quest-${globalThis.crypto?.randomUUID?.() || Date.now()}`, status: 'todo', createdAt: now });

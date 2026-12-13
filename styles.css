@@ -450,6 +450,7 @@ html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: 
 .required-mark { margin-left: 3px; color: var(--red); }
 .full-width { grid-column: 1/-1; }
 .check-field { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border: 1px solid #e6ece9; border-radius: 11px; background: #fafcfb; cursor: pointer; }
+.check-field.is-disabled { opacity: .48; cursor: not-allowed; }
 .check-field input { margin: 2px 0 0; }
 .check-field strong, .check-field small { display: block; }
 .check-field strong { color: var(--ink); font-size: 10px; }

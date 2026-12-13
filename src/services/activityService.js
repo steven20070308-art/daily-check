@@ -71,7 +71,8 @@ export function createActivity(values, now = new Date(), dataRepository = reposi
     const availableSkills = getAvailableSkills(state);
     const skillId = quest?.skillId || values.skillId || analogy?.skillIds?.find((id) => availableSkills.some((skill) => skill.id === id));
     const skill = state.skills.find((item) => item.id === skillId);
-    if (!skill || !getAvailableSkills(state).some((item) => item.id === skill.id)) throw new Error('請先選擇已解鎖技能，或將類比卡連結至可用技能。');
+    const taskBoundArchivedSkill = Boolean(quest && quest.status !== 'archived' && quest.skillId === skill?.id && skill?.archived);
+    if (!skill || (!taskBoundArchivedSkill && !getAvailableSkills(state).some((item) => item.id === skill.id))) throw new Error('請先選擇已解鎖技能，或將類比卡連結至可用技能。');
     if (!quest && analogy && !analogy.skillIds?.includes(skill.id)) throw new Error('直接驗證時，請選擇這張類比卡已關聯的技能。');
     const localDate = dateKey(now, state.profile.timezone);
     const minutesToday = state.activityLogs

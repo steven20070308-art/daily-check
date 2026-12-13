@@ -10,6 +10,7 @@ import { t } from '../src/domain/localization.js';
 import { buildXpRuleDescriptions } from '../src/ui/xpRuleDescriptions.js';
 import { calculateQuizXp } from '../src/domain/lectureQuiz.js';
 import { calculateBossBattleRewardXp } from '../src/services/bossBattleService.js';
+import { reviewAnswerForGrading } from '../src/domain/reviewAnswer.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -325,6 +326,8 @@ test('Boss cards render locked armor, last-day warnings, date editing, and aband
   const html=renderApp({page:'bosses',data:bossData,now});
   assert.match(html,/剩餘護甲 6 \/ 6/);
   assert.match(html,/鎖住的護甲/);
+  assert.match(html,/data-action="edit-analogy" data-id="boss-draft-card" data-return-boss-id="boss-ui-check"/);
+  assert.match(html,/剩 2 \/ 2 護甲/);
   assert.match(html,/需要更多複習日/);
   assert.match(html,/2 張草稿未驗證，已來不及在考前擊破/);
   assert.match(html,/data-action="edit-boss-deadline"/);
@@ -332,6 +335,73 @@ test('Boss cards render locked armor, last-day warnings, date editing, and aband
   const dateModal=renderModal({type:'boss-deadline',id:boss.id,bossName:boss.name,deadline:boss.deadline,minDate:'2026-12-05'},bossData);
   assert.match(dateModal,/data-form="boss-deadline"/);
   assert.match(dateModal,/min="2026-12-05"/);
+});
+
+test('Boss armor labels show remaining HP, weak-point armor, and broken state with English text', () => {
+  const verified=data.analogies.find((item)=>item.status==='verified');
+  const boss={id:'armor-label-test',name:'Armor test',lectures:[],cardIds:[verified.id],deadline:'2026-12-20',status:'active',hits:{},weakCardIds:[verified.id],attackLog:[]};
+  const oneHit={...data,bossBattles:[boss],analogies:data.analogies.map((card)=>card.id===verified.id?{...card}:card)};
+  const first=renderApp({page:'bosses',data:oneHit,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(first,/2 \/ 2 armor left/);
+  assert.match(first,/aria-label="2 \/ 2 armor left"/);
+  assert.match(first,/Weak point/);
+  boss.hits[verified.id]=['2026-12-03'];
+  const damaged=renderApp({page:'bosses',data:oneHit,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(damaged,/1 \/ 2 armor left/);
+  boss.hits[verified.id]=['2026-12-02','2026-12-03'];
+  const broken=renderApp({page:'bosses',data:oneHit,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(broken,/✓ Broken/);
+});
+
+test('shield deadline warning appears only when the minimum review window starts today', () => {
+  const verified=data.analogies.find((item)=>item.status==='verified');
+  const draft={...verified,id:'due-shield',concept:'Deadline shield',status:'draft'};
+  const make=(deadline)=>({ ...data,analogies:[...data.analogies,draft],bossBattles:[{id:'due-test',name:'Due boss',lectures:[],cardIds:[draft.id],deadline,status:'active',hits:{},weakCardIds:[],attackLog:[]}] });
+  const tomorrow=renderApp({page:'bosses',data:make('2026-12-05'),now});
+  assert.match(tomorrow,/1 張卡今天必須先驗證並答對/);
+  assert.match(tomorrow,/data-action="edit-analogy" data-id="due-shield"/);
+  assert.match(tomorrow,/data-action="expand-boss-shields"/);
+  const fiveDays=renderApp({page:'bosses',data:make('2026-12-09'),now});
+  assert.doesNotMatch(fiveDays,/今天必須先驗證並答對/);
+});
+
+test('Boss attack result separates fully broken, weakened, and reinforcement cards', () => {
+  const boss=data.bossBattles[0];
+  const html=renderModal({type:'boss-attack-summary',status:'active',bossId:boss.id,bossName:'Chapter boss',damage:3,total:3,remembered:2,fuzzy:1,forgotten:0,fullyBrokenCards:['Queue'],weakenedCards:['Stack','Tree'],needsReinforcement:['Tree']},data,'en');
+  assert.match(html,/−3 armor/);
+  assert.match(html,/Reviewed this round 3 cards/);
+  assert.match(html,/Fully broken:/);
+  assert.match(html,/Queue/);
+  assert.match(html,/Weakened:/);
+  assert.match(html,/Stack、Tree/);
+  assert.match(html,/Needs reinforcement:/);
+  assert.match(html,/Tree/);
+  assert.doesNotMatch(html,/armor broken on/);
+});
+
+test('Boss creation disables source choices with zero available cards', () => {
+  const modal=renderModal({type:'boss-create',minDate:'2026-12-05'},data,'en');
+  assert.match(modal,/name="skillIds" value="skill-speaking"[^>]*disabled/);
+  assert.match(modal,/is-disabled/);
+});
+
+test('revealing a review answer makes the response readonly and grading keeps the pre-reveal response', () => {
+  const card=data.analogies.find((item)=>item.status==='verified');
+  const revealed=renderModal({type:'analogy-review',item:card,answer:'My original answer',revealed:true},data,'en');
+  assert.match(revealed,/name="answer"[^>]*readonly/);
+  assert.match(revealed,/The reference answer is shown; your response is locked/);
+  assert.equal(reviewAnswerForGrading({revealed:true,answer:'My original answer'},'pasted reference answer'),'My original answer');
+  assert.equal(reviewAnswerForGrading({revealed:false,answer:''},'  My answer  '),'My answer');
+  const nextCard=renderModal({type:'analogy-review',item:card,answer:'',revealed:false},data);
+  assert.doesNotMatch(nextCard,/name="answer"[^>]*readonly/);
+});
+
+test('demo skill activity dates are never older than their latest seeded practice record', () => {
+  const demo=new MockRepository(new MemoryStorage(),()=>now).load();
+  for(const skill of demo.skills){
+    const latest=demo.activityLogs.filter((log)=>log.skillId===skill.id).map((log)=>Date.parse(log.createdAt)).reduce((max,value)=>Math.max(max,value),0);
+    if(latest) assert.ok(Date.parse(skill.lastActiveAt)>=latest,`${skill.name} lastActiveAt should cover its latest activity log`);
+  }
 });
 
 test('demo Boss page immediately shows the sample fight and accurate shield explanation', () => {
@@ -931,6 +1001,33 @@ test('task and activity history screens filter by skill, and history filters by 
   assert.doesNotMatch(history, /seed-log-4/);
   assert.match(history, /name="historyFrom"/);
   assert.match(history, /name="historyQuest"/);
+});
+
+test('task-bound archived skills stay selected, task actions are visible, and archived history filters remain available', () => {
+  const archived=structuredClone(data);
+  archived.skills.find((skill)=>skill.id==='skill-data-structures').archived=true;
+  archived.quests.find((quest)=>quest.id==='quest-queue-card').status='todo';
+  const taskPage=renderApp({page:'tasks',data:archived,now});
+  assert.match(taskPage,/技能已封存/);
+  assert.match(taskPage,/data-action="edit-quest" data-id="quest-queue-card"/);
+  assert.match(taskPage,/改選技能/);
+  assert.match(taskPage,/data-action="reactivate-task-skill" data-id="skill-data-structures"/);
+  const activity=renderModal({type:'activity',questId:'quest-queue-card',skillId:'skill-data-structures'},archived);
+  assert.match(activity,/name="questId"[^>]*>[\s\S]*?<option value="quest-queue-card" selected>/);
+  assert.match(activity,/option value="skill-data-structures" selected>資料結構（已封存）/);
+
+  const historyData=structuredClone(archived);
+  historyData.quests.find((quest)=>quest.id==='quest-queue-card').status='archived';
+  const history=renderApp({page:'history',data:historyData,now,filters:{historySkill:'skill-data-structures',historyQuest:'quest-queue-card'}});
+  assert.match(history,/資料結構（已封存）/);
+  assert.match(history,/整理演算法類比卡（已封存）/);
+  assert.match(history,/seed-log-2/);
+  assert.doesNotMatch(history,/seed-log-1/);
+  const stale=renderApp({page:'history',data:historyData,now,filters:{historySkill:'missing-skill'}});
+  assert.match(stale,/找不到這個篩選條件/);
+  assert.match(stale,/data-action="clear-history-filters"/);
+  const english=renderApp({page:'history',data:historyData,now,filters:{historySkill:'skill-data-structures'},uiPreferences:{theme:'light',language:'en'}});
+  assert.match(english,/\(archived\)/);
 });
 
 test('global search finds seeded task, skill and analogy content', () => {

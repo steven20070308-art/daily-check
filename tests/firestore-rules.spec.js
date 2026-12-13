@@ -142,6 +142,16 @@ test('the one-time Boss repair marker is accepted on the owner profile', async (
   }));
 });
 
+test('weekly review goals sync to the owner profile with a 200-character limit', async () => {
+  const db=environment.authenticatedContext('alice').firestore();
+  const profile=doc(db,'users/alice/profile/current');
+  const base={id:'current',ownerUid:'alice',uid:'alice',timezone:'Asia/Taipei',reminderTime:'20:00',xpRules:{},decayDefaults:{},updatedAt:timestamp};
+  await assertSucceeds(setDoc(profile,{...base,weeklyReviewGoal:'Review two cards'}));
+  await assertSucceeds(updateDoc(profile,{weeklyReviewGoal:'x'.repeat(200),updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{weeklyReviewGoal:'x'.repeat(201),updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{weeklyReviewGoal:12,updatedAt:timestamp}));
+});
+
 test('an owner can create daily AI usage at one and increment it by exactly one', async () => {
   const db = environment.authenticatedContext('alice').firestore();
   const reference = aiUsageRef(db);

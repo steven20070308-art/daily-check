@@ -16,6 +16,15 @@ export function calculateBossBattleRewardXp(verifiedCardCount, {
   return Number(baseXp) + Math.max(0, Number(verifiedCardCount) || 0) * Number(xpPerVerifiedCard);
 }
 
+export function summarizeBossAttackResults(reviewResults = []) {
+  const uniqueNames = (items) => [...new Set(items.map((item) => item.concept).filter(Boolean))];
+  return {
+    fullyBrokenCards: uniqueNames(reviewResults.filter((item) => Number(item.afterHits) >= BOSS_CARD_REQUIRED_REVIEW_DAYS)),
+    weakenedCards: uniqueNames(reviewResults.filter((item) => Number(item.damage) > 0 && Number(item.afterHits) < BOSS_CARD_REQUIRED_REVIEW_DAYS)),
+    needsReinforcement: uniqueNames(reviewResults.filter((item) => ['forgotten', 'fuzzy'].includes(item.rating))),
+  };
+}
+
 function activeCards(boss, analogies) {
   const ids = new Set(boss.cardIds || []);
   return (analogies || []).filter((card) => ids.has(card.id) && card.status !== 'archived');
@@ -66,6 +75,7 @@ export function getBossState(boss, analogies, today) {
     ? verified.filter((card) => BOSS_CARD_REQUIRED_REVIEW_DAYS - rememberedDates(boss, card.id).length > availableAttackDays)
     : [];
   const unfinishableShields = status === 'active' && availableAttackDays < BOSS_CARD_REQUIRED_REVIEW_DAYS ? shields : [];
+  const shieldsDueToday = status === 'active' && availableAttackDays === BOSS_CARD_REQUIRED_REVIEW_DAYS ? shields : [];
   const dailyTarget = eligibleAtStartOfDay.length && availableAttackDays
     ? Math.min(eligibleAtStartOfDay.length, Math.ceil(hpAtStartOfDay / availableAttackDays))
     : 0;
@@ -77,6 +87,7 @@ export function getBossState(boss, analogies, today) {
     weakCards,
     unfinishableCards,
     unfinishableShields,
+    shieldsDueToday,
     unresolvedArchivedCards,
     unresolvedMissingCardIds,
     unresolvedUnavailableCardCount,
@@ -92,7 +103,7 @@ export function getBossState(boss, analogies, today) {
   };
 }
 
-export function createBossBattle({ name, lectures, skillIds: requestedSkillIds = [], tags: requestedTags = [], deadline, cardIds: requestedCardIds = null }, data, now = new Date(), dataRepository = repository) {
+export function createBossBattle({ name, lectures, skillIds: requestedSkillIds = [], tags: requestedTags = [], deadline, cardIds: requestedCardIds = null }, data, now = new Date(), dataRepository = repository, language = 'zh-TW') {
   const today = dateKey(now, data.profile.timezone);
   const selectedLectures = [...new Set((lectures || []).map((value) => String(value).trim()).filter(Boolean))];
   const selectedSkills = new Set((requestedSkillIds || []).map(String).filter(Boolean));
@@ -108,7 +119,28 @@ export function createBossBattle({ name, lectures, skillIds: requestedSkillIds =
     || (card.skillIds || []).some((id) => selectedSkills.has(id))
     || (card.tags || []).some((tag) => selectedTags.has(tag)))
     && card.status !== 'archived').map((card) => card.id))];
-  if (!cardIds.length) throw new Error('選取的講義目前沒有可用的類比卡。');
+  if (!cardIds.length) {
+    const conditions = [];
+    if (selectedLectures.length) conditions.push(language === 'en'
+      ? `lecture${selectedLectures.length === 1 ? '' : 's'} ${selectedLectures.map((name) => `“${name}”`).join(', ')}`
+      : `講義${selectedLectures.length === 1 ? `「${selectedLectures[0]}」` : `「${selectedLectures.join('」、「')}」`}`);
+    if (selectedSkills.size) {
+      const names = [...selectedSkills].map((id) => data.skills.find((skill) => skill.id === id)?.name || id);
+      conditions.push(language === 'en' ? `skills ${names.map((name) => `“${name}”`).join(', ')}` : `技能${names.length === 1 ? `「${names[0]}」` : `「${names.join('」、「')}」`}`);
+    }
+    if (selectedTags.size) {
+      const names=[...selectedTags];
+      conditions.push(language === 'en'
+        ? `tags ${names.map((name) => `“${name}”`).join(', ')}`
+        : `標籤${names.length === 1 ? `「${names[0]}」` : `「${names.join('」、「')}」`}`);
+    }
+    const source = conditions.length > 1
+      ? language === 'en' ? 'lectures, skills, or tags' : '講義、技能或標籤'
+      : conditions[0] || (language === 'en' ? 'selected items' : '選取項目');
+    throw new Error(language === 'en'
+      ? `No available analogy cards match the selected ${source}.`
+      : `選取的${source}目前沒有可用的類比卡。`);
+  }
   if (cardIds.length > 500) throw new Error('每場 Boss 戰最多包含 500 張類比卡。');
   const { result } = dataRepository.transact((state) => {
     state.bossBattles ||= [];

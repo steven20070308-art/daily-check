@@ -99,6 +99,9 @@ service cloud.firestore {
         && request.resource.data.uid is string
         && request.resource.data.timezone is string
         && request.resource.data.reminderTime is string
+        && (!('weeklyReviewGoal' in request.resource.data)
+          || (request.resource.data.weeklyReviewGoal is string
+            && request.resource.data.weeklyReviewGoal.size() <= 200))
         && request.resource.data.xpRules is map
         && request.resource.data.decayDefaults is map
         && (!('bossBattleRepairVersion' in request.resource.data)

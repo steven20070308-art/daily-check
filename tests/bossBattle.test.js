@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { abandonBossBattle, BOSS_DEFEAT_BASE_XP, BOSS_XP_PER_VERIFIED_CARD, calculateBossBattleRewardXp, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
+import { abandonBossBattle, BOSS_DEFEAT_BASE_XP, BOSS_XP_PER_VERIFIED_CARD, calculateBossBattleRewardXp, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
 import { completeAnalogyReview } from '../src/services/reviewService.js';
 import { archiveAnalogy } from '../src/services/analogyService.js';
 
@@ -19,6 +19,31 @@ test('Boss defeat XP reward is calculated from its named base and per-verified-c
   assert.equal(BOSS_XP_PER_VERIFIED_CARD, 5);
   assert.equal(calculateBossBattleRewardXp(6), 80);
   assert.equal(calculateBossBattleRewardXp(6, { baseXp:70, xpPerVerifiedCard:8 }), 118);
+});
+
+test('boss shields due today reflect the exact minimum days required before the deadline', () => {
+  const tomorrow=createBattleRepository({deadline:'2026-12-05',includeDraft:true});
+  const due=getBossState(tomorrow.boss,tomorrow.repository.load().analogies,'2026-12-04');
+  assert.equal(due.shieldsDueToday.length,1);
+  const later=createBattleRepository({deadline:'2026-12-09',includeDraft:true});
+  assert.equal(getBossState(later.boss,later.repository.load().analogies,'2026-12-04').shieldsDueToday.length,0);
+});
+
+test('empty boss selections identify the selected source in Chinese and English', () => {
+  const repository=new MockRepository(new MemoryStorage(),()=>today);
+  const data=repository.load();
+  const request={name:'Empty battle',lectures:[],skillIds:['skill-speaking'],tags:[],deadline:'2026-12-20'};
+  assert.throws(()=>createBossBattle(request,data,today,repository),/選取的技能「口語表達」目前沒有可用的類比卡/);
+  assert.throws(()=>createBossBattle(request,data,today,repository,'en'),/selected skills “口語表達”/);
+});
+
+test('boss attack summary classifies complete breaks, partial damage, and missed reviews', () => {
+  const result=summarizeBossAttackResults([
+    {concept:'Queue',rating:'remembered',damage:1,afterHits:2},
+    {concept:'Stack',rating:'remembered',damage:1,afterHits:1},
+    {concept:'Tree',rating:'fuzzy',damage:0,afterHits:0},
+  ]);
+  assert.deepEqual(result,{fullyBrokenCards:['Queue'],weakenedCards:['Stack'],needsReinforcement:['Tree']});
 });
 
 function createBattleRepository({ deadline = '2026-12-20', includeDraft = false } = {}) {
