@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
+import { abandonBossBattle, BOSS_DEFEAT_BASE_XP, BOSS_XP_PER_VERIFIED_CARD, calculateBossBattleRewardXp, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from '../src/services/bossBattleService.js';
 import { completeAnalogyReview } from '../src/services/reviewService.js';
 import { archiveAnalogy } from '../src/services/analogyService.js';
 
@@ -13,6 +13,13 @@ class MemoryStorage {
 }
 
 const today = new Date('2026-12-04T12:15:00.000Z');
+
+test('Boss defeat XP reward is calculated from its named base and per-verified-card constants', () => {
+  assert.equal(BOSS_DEFEAT_BASE_XP, 50);
+  assert.equal(BOSS_XP_PER_VERIFIED_CARD, 5);
+  assert.equal(calculateBossBattleRewardXp(6), 80);
+  assert.equal(calculateBossBattleRewardXp(6, { baseXp:70, xpPerVerifiedCard:8 }), 118);
+});
 
 function createBattleRepository({ deadline = '2026-12-20', includeDraft = false } = {}) {
   const repository = new MockRepository(new MemoryStorage(), () => today);

@@ -415,7 +415,7 @@ function writeSession(active) {
 }
 
 function currentPage() {
-  const page = location.hash.replace(/^#\/?/, '').split('/')[0];
+  const page = location.hash.replace(/^#\/?/, '').split(/[/?#]/)[0];
   return ['today','skills','analogies','tasks','bosses','history','achievements','quizzes','settings'].includes(page) ? page : 'today';
 }
 
@@ -558,7 +558,8 @@ function render() {
   }
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate });
+  const settingsSection = new URLSearchParams(location.hash.split('?')[1] || '').get('section') || '';
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection });
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language, lectureFiles);
@@ -566,6 +567,9 @@ function render() {
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
   else updateActivityXpPreview(data);
+  if (currentPage() === 'settings' && settingsSection === 'xp-rules') {
+    requestAnimationFrame(() => app.querySelector('#xp-rules')?.scrollIntoView?.({ block: 'start' }));
+  }
   updateModalFocus(previousDialogFocus);
   mountAppUpdateBanner();
 }

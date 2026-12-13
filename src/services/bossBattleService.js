@@ -2,7 +2,19 @@ import { dateKey, dayDifference } from '../domain/date.js';
 import { repository } from '../data/mockRepository.js';
 
 export const MAX_ACTIVE_BOSS_BATTLES = 3;
+export const BOSS_CARD_HP = 2;
+export const BOSS_CARD_REQUIRED_REVIEW_DAYS = 2;
+export const BOSS_DEFEAT_BASE_XP = 50;
+export const BOSS_XP_PER_VERIFIED_CARD = 5;
+export const BOSS_XP_EXAMPLE_VERIFIED_CARD_COUNT = 6;
 const MAX_ATTACK_HISTORY = 120;
+
+export function calculateBossBattleRewardXp(verifiedCardCount, {
+  baseXp = BOSS_DEFEAT_BASE_XP,
+  xpPerVerifiedCard = BOSS_XP_PER_VERIFIED_CARD,
+} = {}) {
+  return Number(baseXp) + Math.max(0, Number(verifiedCardCount) || 0) * Number(xpPerVerifiedCard);
+}
 
 function activeCards(boss, analogies) {
   const ids = new Set(boss.cardIds || []);
@@ -10,7 +22,7 @@ function activeCards(boss, analogies) {
 }
 
 function rememberedDates(boss, cardId) {
-  return [...new Set((boss.hits?.[cardId] || []).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))].slice(0, 2);
+  return [...new Set((boss.hits?.[cardId] || []).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))].slice(0, BOSS_CARD_REQUIRED_REVIEW_DAYS);
 }
 
 function isValidDateKey(value) {
@@ -25,15 +37,15 @@ export function getBossState(boss, analogies, today) {
   const allRosterCards = (analogies || []).filter((card) => cardIds.has(card.id));
   const existingCardIds = new Set(allRosterCards.map((card) => card.id));
   const unresolvedArchivedCards = allRosterCards.filter((card) => card.status === 'archived'
-    && rememberedDates(boss, card.id).length < 2);
+    && rememberedDates(boss, card.id).length < BOSS_CARD_REQUIRED_REVIEW_DAYS);
   const unresolvedMissingCardIds = [...cardIds].filter((id) => !existingCardIds.has(id)
-    && rememberedDates(boss, id).length < 2);
+    && rememberedDates(boss, id).length < BOSS_CARD_REQUIRED_REVIEW_DAYS);
   const unresolvedUnavailableCardCount = unresolvedArchivedCards.length + unresolvedMissingCardIds.length;
   const verified = cards.filter((card) => card.status === 'verified');
   const shields = cards.filter((card) => card.status !== 'verified');
-  const armorLeft = (card) => card.status === 'verified' ? Math.max(0, 2 - rememberedDates(boss, card.id).length) : 2;
+  const armorLeft = (card) => card.status === 'verified' ? Math.max(0, BOSS_CARD_HP - rememberedDates(boss, card.id).length) : BOSS_CARD_HP;
   const hp = cards.reduce((sum, card) => sum + armorLeft(card), 0);
-  const maxHp = cards.length * 2;
+  const maxHp = cards.length * BOSS_CARD_HP;
   const weakCards = verified.filter((card) => (boss.weakCardIds || []).includes(card.id));
   const daysLeft = Math.max(0, dayDifference(today, boss.deadline));
   const hasDefeated = boss.status === 'defeated' || (!unresolvedUnavailableCardCount && shields.length === 0 && hp === 0 && cards.length > 0);
@@ -42,18 +54,18 @@ export function getBossState(boss, analogies, today) {
       : boss.status === 'retreated' || (boss.status === 'active' && today > boss.deadline) ? 'retreated'
         : 'active';
   const readyCards = status === 'active'
-    ? verified.filter((card) => rememberedDates(boss, card.id).length < 2 && !rememberedDates(boss, card.id).includes(today))
+    ? verified.filter((card) => rememberedDates(boss, card.id).length < BOSS_CARD_REQUIRED_REVIEW_DAYS && !rememberedDates(boss, card.id).includes(today))
     : [];
   const availableAttackDays = status === 'active' ? Math.max(1, dayDifference(today, boss.deadline) + 1) : 0;
   const eligibleAtStartOfDay = status === 'active'
-    ? verified.filter((card) => rememberedDates(boss, card.id).filter((date) => date !== today).length < 2)
+    ? verified.filter((card) => rememberedDates(boss, card.id).filter((date) => date !== today).length < BOSS_CARD_REQUIRED_REVIEW_DAYS)
     : [];
   const damageToday = verified.filter((card) => rememberedDates(boss, card.id).includes(today)).length;
   const hpAtStartOfDay = Math.min(maxHp, hp + damageToday);
   const unfinishableCards = status === 'active'
-    ? verified.filter((card) => 2 - rememberedDates(boss, card.id).length > availableAttackDays)
+    ? verified.filter((card) => BOSS_CARD_REQUIRED_REVIEW_DAYS - rememberedDates(boss, card.id).length > availableAttackDays)
     : [];
-  const unfinishableShields = status === 'active' && availableAttackDays < 2 ? shields : [];
+  const unfinishableShields = status === 'active' && availableAttackDays < BOSS_CARD_REQUIRED_REVIEW_DAYS ? shields : [];
   const dailyTarget = eligibleAtStartOfDay.length && availableAttackDays
     ? Math.min(eligibleAtStartOfDay.length, Math.ceil(hpAtStartOfDay / availableAttackDays))
     : 0;
@@ -186,7 +198,7 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
     let damage = 0;
     if (rating === 'remembered') {
       const dates = rememberedDates(boss, analogyId);
-      if (!dates.includes(today) && dates.length < 2) {
+      if (!dates.includes(today) && dates.length < BOSS_CARD_REQUIRED_REVIEW_DAYS) {
         dates.push(today);
         boss.hits[analogyId] = dates;
         damage = 1;
@@ -207,7 +219,7 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
     if (after.status === 'defeated' && boss.status !== 'defeated') {
       boss.status = 'defeated';
       boss.defeatedAt = now.toISOString();
-      boss.rewardXp = 50 + after.verified.length * 5;
+      boss.rewardXp = calculateBossBattleRewardXp(after.verified.length);
       state.profile.bossBonusXp = (Number(state.profile.bossBonusXp) || 0) + boss.rewardXp;
       rewardXp = boss.rewardXp;
       after = getBossState(boss, state.analogies, today);
@@ -251,7 +263,7 @@ export function settleBossBattles(now = new Date(), dataRepository = repository)
         boss.status = 'defeated';
         boss.defeatedAt ||= now.toISOString();
         if (!(Number(boss.rewardXp) > 0)) {
-          boss.rewardXp = 50 + getBossState(boss, state.analogies, today).verified.length * 5;
+          boss.rewardXp = calculateBossBattleRewardXp(getBossState(boss, state.analogies, today).verified.length);
           state.profile.bossBonusXp = (Number(state.profile.bossBonusXp) || 0) + boss.rewardXp;
         }
       } else if (status === 'retreated') {

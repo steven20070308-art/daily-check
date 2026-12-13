@@ -7,6 +7,9 @@ import { getAvailableSkills } from '../src/domain/skillUnlocks.js';
 import { setFieldRequired, syncActivityQuestRequired } from '../src/ui/activityForm.js';
 import { getMissingRequiredFields, validateRequiredFieldsForSubmit } from '../src/ui/requiredFieldValidation.js';
 import { t } from '../src/domain/localization.js';
+import { buildXpRuleDescriptions } from '../src/ui/xpRuleDescriptions.js';
+import { calculateQuizXp } from '../src/domain/lectureQuiz.js';
+import { calculateBossBattleRewardXp } from '../src/services/bossBattleService.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -712,6 +715,48 @@ test('settings expose the base XP time block and explain repeat-task reductions'
   assert.match(html, /29 XP/);
   assert.match(html, /<details class="advanced-settings">/);
   assert.match(html, /Africa\/Abidjan/);
+});
+
+test('settings list practice, lecture quiz, and Boss XP rules in order and link to the expanded XP section', () => {
+  const html = renderApp({ page:'settings', data, now, settingsSection:'xp-rules' });
+  const practice = html.indexOf('練習 XP');
+  const quiz = html.indexOf('講義測驗 XP');
+  const boss = html.indexOf('Boss 戰獎勵');
+  assert.ok(practice >= 0 && practice < quiz && quiz < boss);
+  assert.match(html, /<details class="advanced-settings" open>/);
+  assert.match(html, /<h2 id="xp-rules">XP 規則<\/h2>/);
+  assert.match(html, /href="#\/settings\?section=xp-rules"/);
+
+  const descriptions = buildXpRuleDescriptions();
+  assert.match(descriptions.quizExamples, /4\/5（80%）= 10 \+ 8 = 18 XP；全錯 = 5 XP/);
+  assert.match(descriptions.bossReward, /6 張已驗證卡 = 80 XP/);
+  assert.equal(calculateQuizXp({ accuracy:0.8 }).xpGained, 18);
+  assert.equal(calculateQuizXp({ accuracy:0 }).xpGained, 5);
+  assert.equal(calculateBossBattleRewardXp(6), 80);
+});
+
+test('XP rule descriptions interpolate injected constants and calculated examples', () => {
+  const descriptions = buildXpRuleDescriptions({
+    quizConstants:{ threshold:0.55, base:22, lowBase:9, accuracyMax:15, softCap:240, overCapMultiplier:0.25 },
+    bossConstants:{ cardHp:3, reviewDays:4, base:70, perVerifiedCard:8, exampleCards:6 },
+    calculateQuiz:({ accuracy }) => ({ xpGained:accuracy ? 49 : 9 }),
+    calculateBossReward:(cards,{ baseXp, xpPerVerifiedCard }) => baseXp + cards * xpPerVerifiedCard,
+  });
+  assert.match(descriptions.quizFormula, /55%.*22 XP.*9 XP.*15/);
+  assert.match(descriptions.quizExamples, /22 \+ 12 = 49 XP；全錯 = 9 XP/);
+  assert.match(descriptions.quizSoftCap, /240 XP.*25%/);
+  assert.match(descriptions.bossHealth, /3 點護甲.*4 個不同日期/);
+  assert.match(descriptions.bossReward, /基本 70 XP \+ 每張已驗證卡 8 XP.*6 張已驗證卡 = 118 XP/);
+});
+
+test('English XP rule subsection copy is fully English, with other locales falling back to English', () => {
+  for (const language of ['en','ja']) {
+    const descriptions = buildXpRuleDescriptions({ language });
+    const copy = Object.values(descriptions).join(' ');
+    assert.doesNotMatch(copy, /[\u3400-\u9fff]/);
+  }
+  const englishShell=renderApp({page:'today',data,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(englishShell,/<a href="#\/settings\?section=xp-rules">View all XP and activity rules<\/a>/);
 });
 
 test('analogy generator clearly asks for a knowledge point and familiar context elements', () => {
