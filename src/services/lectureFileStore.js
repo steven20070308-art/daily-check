@@ -89,7 +89,7 @@ export function createIndexedDbLectureAdapter(indexedDB = globalThis.indexedDB) 
 
 export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter(), estimate = () => globalThis.navigator?.storage?.estimate?.() || Promise.resolve(null), now = () => new Date(), idFactory = () => `lecture-file-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`, cryptoProvider = globalThis.crypto } = {}) {
   return {
-    async save({ namespace, lectureName, fileName, mimeType, size, content, hashContent = content }) {
+    async save({ namespace, lectureName, fileName, mimeType, size, content, hashContent = content }, { allowReuseAcrossLectures = true } = {}) {
       if (!namespace || !fileName || !Number.isFinite(Number(size)) || Number(size) < 0 || content === undefined) return { saved:false, reason:'invalid' };
       try {
         const files = await adapter.getAll();
@@ -103,7 +103,7 @@ export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter
             item.contentHash = itemHash;
             await adapter.put(item);
           }
-          if (itemHash === contentHash) {
+          if (itemHash === contentHash && (allowReuseAcrossLectures || item.lectureName === String(lectureName || fileName).slice(0, 120))) {
             existing = item;
             break;
           }
@@ -186,11 +186,7 @@ export const lectureFileStore = createLectureFileStore();
 
 export async function reimportLectureFileWithStore(store, record) {
   if (!store || typeof store.save !== 'function' || !record?.namespace || !record?.lectureName) return { saved:false, reason:'invalid' };
-  const result=await store.save(record);
+  const result=await store.save(record,{allowReuseAcrossLectures:false});
   if(!result.saved) return result;
-  let file=result.file;
-  if(file?.lectureName!==record.lectureName && typeof store.rename==='function') {
-    file=await store.rename(file.id,record.namespace,record.lectureName)||file;
-  }
-  return {...result,file};
+  return result;
 }

@@ -52,19 +52,49 @@ test('upload deduplication hashes the original file bytes, not a normalized text
   assert.equal((await store.list('alice')).length,1);
 });
 
-test('re-import binds existing identical content to the target lecture name without making a second file', async () => {
+test('re-import preserves another lecture with identical content and its concept cache', async () => {
   const adapter=fakeAdapter();
-  const store=createLectureFileStore({adapter,idFactory:()=>`file-${adapter.files.size+1}`});
+  let id=0;
+  const store=createLectureFileStore({adapter,idFactory:()=>`file-${++id}`});
   const original=new Blob(['shared lecture text']);
-  const first=await store.save({namespace:'alice',lectureName:'Other chapter',fileName:'other.md',mimeType:'text/markdown',size:original.size,content:await original.text(),hashContent:original});
-  const targetCard={id:'card-1',sourceLecture:'Target chapter'};
-  const rebound=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Target chapter',fileName:'target.pdf',mimeType:'application/pdf',size:original.size,content:original,hashContent:original});
+  const first=await store.save({namespace:'alice',lectureName:'Lecture A',fileName:'a.md',mimeType:'text/markdown',size:original.size,content:await original.text(),hashContent:original});
+  await store.setConceptCache(first.file.id,'alice',[{concept:'Queue'}]);
+  const rebound=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Lecture B',fileName:'b.md',mimeType:'text/markdown',size:original.size,content:original,hashContent:original});
   assert.equal(rebound.saved,true);
-  assert.equal(rebound.reused,true);
-  assert.equal(rebound.file.id,first.file.id);
-  assert.equal(rebound.file.lectureName,'Target chapter');
-  assert.equal((await store.list('alice')).length,1);
-  assert.equal(targetCard.sourceLecture,'Target chapter');
+  assert.equal(rebound.reused,false);
+  assert.notEqual(rebound.file.id,first.file.id);
+  assert.deepEqual((await store.list('alice')).map((file)=>file.lectureName).sort(),['Lecture A','Lecture B']);
+  assert.deepEqual((await store.get(first.file.id,'alice')).conceptCache.concepts,[{concept:'Queue'}]);
+});
+
+test('re-import reuses identical content already saved for the target lecture', async () => {
+  const adapter=fakeAdapter();
+  let id=0;
+  const store=createLectureFileStore({adapter,idFactory:()=>`file-${++id}`});
+  const original=new Blob(['shared lecture text']);
+  await store.save({namespace:'alice',lectureName:'Lecture A',fileName:'a.md',mimeType:'text/markdown',size:original.size,content:original,hashContent:original});
+  const target=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Lecture B',fileName:'b.md',mimeType:'text/markdown',size:original.size,content:original,hashContent:original});
+  const reimported=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Lecture B',fileName:'b-copy.md',mimeType:'text/markdown',size:original.size,content:original,hashContent:original});
+  assert.equal(reimported.saved,true);
+  assert.equal(reimported.reused,true);
+  assert.equal(reimported.file.id,target.file.id);
+  assert.deepEqual((await store.list('alice')).map((file)=>file.lectureName).sort(),['Lecture A','Lecture B']);
+});
+
+test('a full local lecture store rejects another target without changing the original record', async () => {
+  const adapter=fakeAdapter();
+  let id=0;
+  const store=createLectureFileStore({adapter,idFactory:()=>`file-${++id}`});
+  const content=new Blob(['same']);
+  const original=await store.save({namespace:'alice',lectureName:'Lecture A',fileName:'a.md',mimeType:'text/markdown',size:LECTURE_FILE_MAX_BYTES,content,hashContent:content});
+  await store.setConceptCache(original.file.id,'alice',[{concept:'Queue'}]);
+  const result=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Lecture B',fileName:'b.md',mimeType:'text/markdown',size:1,content,hashContent:content});
+  assert.equal(result.saved,false);
+  assert.equal(result.reason,'capacity');
+  const files=await store.list('alice');
+  assert.equal(files.length,1);
+  assert.equal(files[0].lectureName,'Lecture A');
+  assert.deepEqual(files[0].conceptCache.concepts,[{concept:'Queue'}]);
 });
 
 test('lecture files are isolated by namespace and can be individually or namespace deleted', async () => {

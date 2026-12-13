@@ -53,6 +53,28 @@ export function findCardForQuizConcept(analogies = [], concept, sourceLecture = 
   return matches.find((item) => item.sourceLecture === sourceLecture) || matches[0] || null;
 }
 
+export function hasQuizReviewForCardToday(quizSets = [], cardId, today, timezone = 'Asia/Taipei', analogies = []) {
+  if (!cardId || !today) return false;
+  for (const quizSet of quizSets || []) {
+    const questions = new Map((quizSet.questions || []).map((question) => [question.id, question]));
+    for (const attempt of quizSet.attempts || []) {
+      for (const answer of attempt.answers || []) {
+        if (!answer.reviewAddedAt) continue;
+        const reviewedAt = new Date(answer.reviewAddedAt);
+        if (Number.isNaN(reviewedAt.getTime()) || dateKey(reviewedAt, timezone) !== today) continue;
+        const reviewedCardId = answer.reviewCardId || findCardForQuizConcept(analogies, questions.get(answer.questionId)?.concept, quizSet.sourceLecture)?.id;
+        if (reviewedCardId === cardId) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function defaultQuizQuestionCount(sourceCount) {
+  const count = Math.max(0, Math.floor(Number(sourceCount) || 0));
+  return count <= 5 ? 5 : 10;
+}
+
 export function allocateQuestionTypes(questionCount, types = []) {
   const count = Math.max(0, Math.floor(Number(questionCount) || 0));
   const selected = QUESTION_TYPE_ORDER.filter((type) => types.includes(type));
@@ -129,11 +151,12 @@ export function formatQuizAnswerResponse(question, response) {
   return String(response);
 }
 
-export function markQuizAnswerReviewAdded(quizSet, attemptId, questionId, timestamp = new Date().toISOString()) {
+export function markQuizAnswerReviewAdded(quizSet, attemptId, questionId, timestamp = new Date().toISOString(), reviewCardId = '') {
   const attempt=(quizSet?.attempts||[]).find((item)=>item.id===attemptId);
   const answer=attempt?.answers?.find((item)=>item.questionId===questionId);
-  if(!answer||answer.reviewAddedAt) return false;
+  if(!answer||answer.reviewAddedAt===timestamp) return false;
   answer.reviewAddedAt=timestamp;
+  if(typeof reviewCardId==='string'&&reviewCardId) answer.reviewCardId=reviewCardId.slice(0,80);
   return true;
 }
 
@@ -178,6 +201,19 @@ export function calculateQuizScore(questions = [], answers = []) {
   });
   const raw = outcomes.reduce((sum, item) => sum + item.score, 0);
   return { score:questions.length ? Math.round(raw / questions.length * 100) : 0, correct:raw, total:questions.length, outcomes };
+}
+
+export function makeQuizResultState(quizSets = [], quizSetId, attemptId) {
+  const quizSet=(quizSets||[]).find((item)=>item.id===quizSetId);
+  const attempt=quizSet?.attempts?.find((item)=>item.id===attemptId&&item.finishedAt);
+  if(!quizSet||!attempt) return null;
+  return {
+    type:'quiz-result',
+    quizSetId:quizSet.id,
+    attempt,
+    score:calculateQuizScore(quizSet.questions,attempt.answers||[]),
+    mastery:summarizeQuizMastery(quizSet.questions,attempt.answers||[]),
+  };
 }
 
 export function summarizeQuizMastery(questions = [], answers = []) {
@@ -272,7 +308,8 @@ export function validateQuizSetRecord(record) {
       && [0,0.5,1,null].includes(answer.score)
       && typeof answer.feedback === 'string' && answer.feedback.length <= 500
       && typeof answer.selfAssessed === 'boolean'
-      && (answer.reviewAddedAt === undefined || (typeof answer.reviewAddedAt === 'string' && answer.reviewAddedAt.length <= 40 && !Number.isNaN(Date.parse(answer.reviewAddedAt)))));
+      && (answer.reviewAddedAt === undefined || (typeof answer.reviewAddedAt === 'string' && answer.reviewAddedAt.length <= 40 && !Number.isNaN(Date.parse(answer.reviewAddedAt))))
+      && (answer.reviewCardId === undefined || (typeof answer.reviewCardId === 'string' && answer.reviewCardId.length <= 80)));
   });
   if (!validAttempts) return false;
   if (typeof TextEncoder !== 'undefined' && new TextEncoder().encode(JSON.stringify(record)).length > 1_000_000) return false;

@@ -129,6 +129,7 @@ test('lecture quiz list, configuration, and one-question attempt have actionable
   const view=renderApp({page:'quizzes',data:{...data,quizSets:[quiz],analogies:[]}});
   assert.match(view,/這台裝置的講義原文已刪除或尚未匯入/);
   assert.match(view,/quiz-restart/);
+  assert.doesNotMatch(view,/data-action="quiz-view-result"/);
   const settings=renderModal({type:'quiz-settings',sourceType:'file',lectureName:'第一章',items:[{concept:'Queue'}],selectedItemIds:['Queue'],remainingAiUses:10},data);
   assert.match(settings,/name="questionTypes"/);
   assert.match(settings,/出題會使用 1 次 AI/);
@@ -150,6 +151,23 @@ test('lecture quiz list, configuration, and one-question attempt have actionable
   assert.match(loading,/正在產生第 1\/1 批，已等待 0 秒/);
   const bossSetup=renderModal({type:'boss-create',minDate:'2026-12-04'},data);
   assert.match(bossSetup,/data-action="quiz-lecture-cards"/);
+});
+
+test('completed quiz cards offer a result review action and repeat warnings appear for small sources', () => {
+  const quiz={id:'quiz-result-entry',title:'Chapter',sourceLecture:'Chapter',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'now',updatedAt:'now',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Queue']},questions:[{id:'q1',type:'single',question:'Question?',options:['A','B','C','D'],answer:0,explanation:'Why.',concept:'Queue',evidence:'Evidence.',difficulty:'standard'}],attempts:[{id:'attempt',startedAt:'2026-12-12T00:00:00.000Z',finishedAt:'2026-12-12T01:00:00.000Z',answers:[{questionId:'q1',response:'0',score:1,feedback:'',selfAssessed:false}],score:100,xpGained:10}]};
+  const page=renderQuizPage({...data,quizSets:[quiz]},now,[],'en');
+  assert.match(page,/data-action="quiz-view-result" data-id="quiz-result-entry">View last result/);
+  const warning=renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'Chapter',items:Array.from({length:4},(_,index)=>({id:`card-${index}`,concept:`Concept ${index}`})),cards:[],selectedItemIds:['card-0','card-1','card-2','card-3'],availableSourceCount:4,questionCount:15},data,'en');
+  assert.match(warning,/There is limited source material, so some questions may repeat\./);
+  const enough=renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'Chapter',items:Array.from({length:8},(_,index)=>({id:`card-${index}`,concept:`Concept ${index}`})),cards:[],selectedItemIds:['card-0','card-1','card-2','card-3','card-4','card-5','card-6','card-7'],availableSourceCount:8,questionCount:15},data,'en');
+  assert.doesNotMatch(enough,/limited source material/);
+});
+
+test('verification activity keeps its optional task field free of required markers', () => {
+  const html=renderModal({type:'activity',analogyId:data.analogies[0]?.id||'verified-card'},data);
+  const optionalTask=html.match(/<label class="field"><span>關聯任務（選填）[\s\S]*?<\/label>/)?.[0]||'';
+  assert.ok(optionalTask);
+  assert.doesNotMatch(optionalTask,/required|required-mark/);
 });
 
 test('lecture quiz English page and dialogs use English interface strings with English sample data', () => {
@@ -186,7 +204,11 @@ test('lecture quiz page copy follows the signed-in, demo, and offline session st
 
 test('quiz result review suggestions target only the matching concept and respect card status', () => {
   const quiz={id:'quiz-review-ui',title:'Chapter',sourceLecture:'Chapter',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'2026-12-12T00:00:00.000Z',updatedAt:'2026-12-12T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Graph']},questions:[{id:'q-graph',type:'single',question:'Graph?',options:['A','B','C','D'],answer:0,explanation:'Because A.',concept:'Graph（GRAPH）',evidence:'Graph evidence.',difficulty:'standard'}],attempts:[]};
-  const render=(cards,reviewAddedAt)=>renderModal({type:'quiz-result',quizSetId:quiz.id,attempt:{id:'attempt',answers:[{questionId:'q-graph',response:'1',...(reviewAddedAt?{reviewAddedAt}:{})}]},score:{score:0,correct:0,total:1},mastery:[]},{...data,analogies:cards,quizSets:[quiz]});
+  const render=(cards,reviewAddedAt,language='zh-TW')=>{
+    const answers=[{questionId:'q-graph',response:'1',score:0,feedback:'',selfAssessed:false,...(reviewAddedAt?{reviewAddedAt,reviewCardId:'graph-verified'}:{})}];
+    const quizWithAttempt={...quiz,attempts:[{id:'attempt',startedAt:new Date().toISOString(),finishedAt:new Date().toISOString(),answers,score:0,xpGained:0}]};
+    return renderModal({type:'quiz-result',quizSetId:quiz.id,attempt:{id:'attempt',answers},score:{score:0,correct:0,total:1},mastery:[]},{...data,analogies:cards,quizSets:[quizWithAttempt]},language);
+  };
   const unrelated=render([{...data.analogies[0],id:'unrelated',concept:'Array',sourceLecture:'Chapter',status:'verified'}]);
   assert.match(unrelated,/data-action="quiz-create-card"/);
   assert.doesNotMatch(unrelated,/data-action="quiz-add-review"/);
@@ -195,8 +217,10 @@ test('quiz result review suggestions target only the matching concept and respec
   assert.doesNotMatch(draft,/data-action="quiz-add-review"/);
   const verified=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}]);
   assert.match(verified,/data-action="quiz-add-review" data-id="graph-verified" data-question-id="q-graph"/);
-  const added=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}],'2026-12-12T01:00:00.000Z');
-  assert.match(added,/disabled>已加入複習/);
+  const added=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}],new Date().toISOString());
+  assert.match(added,/disabled>今天已加入複習/);
+  const addedEnglish=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}],new Date().toISOString(),'en');
+  assert.match(addedEnglish,/disabled>Added to review today/);
 });
 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {

@@ -25,7 +25,7 @@ import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { lectureFileStore, reimportLectureFileWithStore } from './services/lectureFileStore.js';
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
-import { calculateQuizScore, calculateQuizXp, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
+import { calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -1299,11 +1299,11 @@ function findItem(collection, id) {
   return repository.load()[collection].find((item) => item.id === id);
 }
 
-function openActivity({ questId = '', analogyId = '', markComplete = false } = {}) {
+function openActivity({ questId = '', analogyId = '', markComplete = false, returnTo = null } = {}) {
   const data = repository.load();
   const analogy = data.analogies.find((item) => item.id === analogyId);
   const skillId = analogy?.skillIds?.find((id) => getAvailableSkills(data).some((skill) => skill.id === id)) || '';
-  modal = { type: 'activity', questId, analogyId, skillId, markComplete };
+  modal = { type: 'activity', questId, analogyId, skillId, markComplete, ...(returnTo?{returnTo}: {}) };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
 }
@@ -1491,6 +1491,11 @@ async function handleClick(event) {
       toast(t('unsaved-escape-blocked',{},uiPreferences.language), 'error');
       return;
     }
+    if (modal?.type === 'activity' && modal.returnTo?.type === 'quiz-result') {
+      const returnTo=modal.returnTo;
+      openQuizResult(returnTo.quizSetId,returnTo.attemptId);
+      return;
+    }
     if (modal?.type === 'demo-migration') {
       if (firebaseUser) writeSyncMeta(firebaseUser.uid, { demoTransferPromptDismissed:true });
       pendingDemoTransfer = null;
@@ -1612,7 +1617,7 @@ async function handleClick(event) {
   }
   if (action === 'quiz-from-file') {
     if (modal?.type !== 'lecture-concepts') return;
-    openLectureQuizSettings({ type:'file', lectureName:modal.lectureName, sourceFileId:modal.sourceFileId, payload:modal.sourcePayload, concepts:modal.concepts });
+    openLectureQuizSettings({ type:'file', lectureName:modal.lectureName, sourceFileId:modal.sourceFileId, payload:modal.sourcePayload, concepts:modal.concepts, defaultQuestionCount:defaultQuizQuestionCount(modal.concepts?.length||0), availableSourceCount:modal.concepts?.length||10 });
     return;
   }
   if (action === 'quiz-lecture-cards') {
@@ -1625,7 +1630,7 @@ async function handleClick(event) {
   if (action === 'quiz-switch-cards') {
     const cards=(modal?.cards?.length?modal.cards:repository.load().analogies.filter((item)=>item.sourceLecture===modal?.lectureName)).filter((item)=>item.status!=='archived');
     const usable=cards.filter((item)=>['organized','verified'].includes(item.status));
-    if (usable.length) { modal.sourceType='cards';modal.items=usable;modal.cards=cards;modal.includeDrafts=false;modal.sourcePayload=null;modal.selectedItemIds=usable.map((item)=>String(item.id || item.concept));render(); }
+    if (usable.length) { modal.sourceType='cards';modal.items=usable;modal.cards=cards;modal.includeDrafts=false;modal.sourcePayload=null;modal.availableSourceCount=usable.length;modal.selectedItemIds=usable.map((item)=>String(item.id || item.concept));render(); }
     else toast(quizText('quiz-no-ready-cards',{},uiPreferences.language),'error');
     return;
   }
@@ -1648,17 +1653,25 @@ async function handleClick(event) {
     if (quizSet) beginQuizAttempt(quizSet);
     return;
   }
+  if (action === 'quiz-view-result') {
+    const quizSet=data.quizSets.find((item)=>item.id===id);
+    const attempt=[...(quizSet?.attempts||[])].filter((item)=>item.finishedAt).sort((a,b)=>String(b.finishedAt).localeCompare(String(a.finishedAt)))[0];
+    if (quizSet&&attempt) openQuizResult(quizSet.id,attempt.id);
+    return;
+  }
   if (action === 'quiz-delete') { openConfirmation('刪除這份測驗？','刪除後，題目與所有作答紀錄都會從同步資料中移除。',{type:'delete-quiz-set',id});return; }
   if (action === 'quiz-add-review') {
     try {
-      const alreadyAdded=modal?.attempt?.answers?.some((item)=>item.questionId===actionButton.dataset.questionId&&item.reviewAddedAt);
-      if(alreadyAdded) return;
+      const latest=repository.load();
+      const latestQuizSets=latest.quizSets||[];
+      const today=dateKey(new Date(),latest.profile.timezone);
+      if(hasQuizReviewForCardToday(latestQuizSets,id,today,latest.profile.timezone,latest.analogies)) { render();return; }
       completeAnalogyReview(id,{rating:'forgotten',answer:'來自講義測驗的錯題複習',advanceOnlyWhenDue:true});
       const reviewAddedAt=new Date().toISOString();
       repository.transact((state)=>{
         const target=state.quizSets.find((item)=>item.id===modal?.quizSetId);
         const attempt=target?.attempts?.find((item)=>item.id===modal?.attempt?.id);
-        if(attempt) markQuizAnswerReviewAdded(target,attempt.id,actionButton.dataset.questionId,reviewAddedAt);
+        if(attempt) markQuizAnswerReviewAdded(target,attempt.id,actionButton.dataset.questionId,reviewAddedAt,id);
       });
       const saved=repository.load().quizSets.find((item)=>item.id===modal?.quizSetId)?.attempts?.find((item)=>item.id===modal?.attempt?.id);
       if(saved) modal.attempt=saved;
@@ -1735,7 +1748,10 @@ async function handleClick(event) {
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'confirm-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
-  if (action === 'verify-analogy') { openActivity({ analogyId:id }); return; }
+  if (action === 'verify-analogy') {
+    const returnTo=modal?.type==='quiz-result'?{type:'quiz-result',quizSetId:modal.quizSetId,attemptId:modal.attempt?.id}:null;
+    openActivity({ analogyId:id, returnTo }); return;
+  }
   if (action === 'start-analogy-review') {
     lectureReviewSession = null;
     modal = { type: 'analogy-review', item: data.analogies.find((item) => item.id === id), revealed: false };
@@ -2011,7 +2027,7 @@ async function openLectureQuizFromFile(file) {
   const cached = getCachedLectureConcepts(file);
   const concepts = cached?.length ? cached : cards.length ? cards : [{ id:'all-content', concept:'全部講義內容', summary:'依講義原文出題' }];
   try { if (file.id) await lectureFileStore.touch(file.id,currentLectureNamespace()); } catch (error) { console.warn('更新本機講義使用時間失敗：',error); }
-  openLectureQuizSettings({ type:'file', lectureName:file.lectureName, sourceFileId:file.id || '', payload, concepts, cards });
+  openLectureQuizSettings({ type:'file', lectureName:file.lectureName, sourceFileId:file.id || '', payload, concepts, cards, defaultQuestionCount:cached?.length?defaultQuizQuestionCount(cached.length):10, availableSourceCount:cached?.length||cards.length||10 });
 }
 
 async function payloadFromLectureFile(file) {
@@ -2185,9 +2201,10 @@ function openLectureQuizSettings(source) {
     type:'quiz-settings', sourceType:source.type, lectureName:source.lectureName || '',
     sourceFileId:source.sourceFileId || '', sourcePayload:source.payload || null,
     items, cards:allCards,
-    questionCount:10, questionTypes:['single','short'], difficulty:'standard',
+    questionCount:source.defaultQuestionCount??defaultQuizQuestionCount(items.length), questionTypes:['single','short'], difficulty:'standard',
     includeDrafts:false,
     selectedItemIds:items.map((item,index)=>String(item.id || item.concept || index)),
+    availableSourceCount:source.availableSourceCount??items.length,
   };
   const uid=firebaseUser?.uid;
   const date=dateKey(new Date(),repository.load().profile.timezone);
@@ -2276,6 +2293,16 @@ function beginQuizAttempt(quizSet) {
   modal = { type:'quiz-attempt', quizSetId:quizSet.id, questionIndex:0, answers:{}, startedAt:new Date().toISOString() };
   modalFormDirty = false;
   render();
+}
+
+function openQuizResult(quizSetId, attemptId) {
+  const data=repository.load();
+  const result=makeQuizResultState(data.quizSets,quizSetId,attemptId);
+  if(!result) { modal=null;render();return false; }
+  modal=result;
+  modalFormDirty=false;
+  render();
+  return true;
 }
 
 function saveQuizResponse(form, answers, question) {
@@ -2987,6 +3014,7 @@ async function handleSubmit(event) {
       modal = null; render(); toast(`${confirm?'類比卡已確認並保存。':'草稿已保存。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'activity') {
+      const returnTo=modal?.returnTo||null;
       if (values.verificationType === 'other') values.verificationType = String(values.verificationTypeOther || '').trim();
       delete values.verificationTypeOther;
       const before = repository.load();
@@ -2998,7 +3026,8 @@ async function handleSubmit(event) {
       const nextLevel = buildStats(after).playerLevel;
       const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));
       const newlyUnlockedSkills = getAvailableSkills(after).filter((skill) => !previousAvailableSkillIds.has(skill.id));
-      modal = null; render();
+      if(returnTo?.type==='quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
+      else { modal = null; render(); }
       const skillMessage = skillUpgrades.length
         ? ` · 技能升級：${skillUpgrades.map((skill) => `${skill.name} Lv. ${getSkillLevel(skill, after.profile.xpRules.levelStepXp)}`).join('、')}`
         : '';
@@ -3161,6 +3190,8 @@ async function handleChange(event) {
       modal.items=(modal.cards||[]).filter((item)=>['organized','verified'].includes(item.status)||(modal.includeDrafts&&item.status==='draft'));
     }
     modal.selectedItemIds=[...oldSelected];
+    const allContentScope=modal.sourceType==='file'&&(modal.items||[]).some((item)=>String(item.id||item.concept)==='all-content');
+    modal.availableSourceCount=allContentScope?Math.max(1,Number(modal.availableSourceCount)||10):(modal.items||[]).filter((item,index)=>oldSelected.has(String(item.id||item.concept||index))).length;
     render();return;
   }
   if (modal?.type === 'lecture-concepts' && target.matches('[data-study-skill]')) {

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
-  allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
+  calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
+  allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
 } from '../src/domain/lectureQuiz.js';
 import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
 
@@ -38,16 +38,38 @@ test('quiz concept lookup normalizes parentheses and case and prefers the same l
 test('attempt validation permits only a valid reviewAddedAt marker for the answer', () => {
   const set={id:'quiz',title:'Chapter',sourceLecture:'Chapter',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'2026-12-12T00:00:00.000Z',updatedAt:'2026-12-12T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Queue']},questions:[question()],attempts:[{id:'attempt',startedAt:'2026-12-12T00:00:00.000Z',finishedAt:'2026-12-12T00:00:00.000Z',answers:[{questionId:'q1',response:'1',score:0,feedback:'',selfAssessed:false,reviewAddedAt:'2026-12-12T01:00:00.000Z'}],score:0,xpGained:10}]};
   assert.equal(validateQuizSetRecord(set),true);
+  set.attempts[0].answers[0].reviewCardId='card-1';
+  assert.equal(validateQuizSetRecord(set),true);
+  set.attempts[0].answers[0].reviewCardId='c'.repeat(81);
+  assert.equal(validateQuizSetRecord(set),false);
+  delete set.attempts[0].answers[0].reviewCardId;
   set.attempts[0].answers[0].reviewAddedAt='not-a-date';
   assert.equal(validateQuizSetRecord(set),false);
 });
 
 test('marking an answer as added to review is persistent and idempotent', () => {
   const quizSet={attempts:[{id:'attempt-1',answers:[{questionId:'q1',response:'0'}]}]};
-  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T01:00:00.000Z'),true);
+  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T01:00:00.000Z','card-1'),true);
   assert.equal(quizSet.attempts[0].answers[0].reviewAddedAt,'2026-12-12T01:00:00.000Z');
-  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T02:00:00.000Z'),false);
+  assert.equal(quizSet.attempts[0].answers[0].reviewCardId,'card-1');
+  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T01:00:00.000Z','card-1'),false);
   assert.equal(quizSet.attempts[0].answers[0].reviewAddedAt,'2026-12-12T01:00:00.000Z');
+});
+
+test('one card can be added to quiz review only once per local day across quiz sets and attempts', () => {
+  const card={id:'card-queue',concept:'Queue',sourceLecture:'Chapter',status:'verified'};
+  const first={sourceLecture:'Chapter',questions:[question()],attempts:[{answers:[{questionId:'q1',response:'1',reviewAddedAt:'2026-12-13T01:00:00.000Z',reviewCardId:card.id}]}]};
+  const second={sourceLecture:'Chapter',questions:[question({id:'q2'})],attempts:[{answers:[{questionId:'q2',response:'1',reviewAddedAt:'2026-12-13T02:00:00.000Z'}]}]};
+  assert.equal(hasQuizReviewForCardToday([first],card.id,'2026-12-13','Asia/Taipei',[card]),true);
+  assert.equal(hasQuizReviewForCardToday([first,second],card.id,'2026-12-13','Asia/Taipei',[card]),true);
+  assert.equal(hasQuizReviewForCardToday([first,second],card.id,'2026-12-14','Asia/Taipei',[card]),false);
+});
+
+test('default quiz question count uses five for at most five sources and ten otherwise', () => {
+  assert.equal(defaultQuizQuestionCount(4),5);
+  assert.equal(defaultQuizQuestionCount(5),5);
+  assert.equal(defaultQuizQuestionCount(6),10);
+  assert.equal(defaultQuizQuestionCount(12),10);
 });
 
 test('question type allocation is even, prioritizes single then true-false then short, and remains balanced across batches', () => {
@@ -233,6 +255,18 @@ test('objective grading, total score and concept mastery are calculated locally'
     outcomes:[{ questionId:'q1', concept:'Queue', score:1, correct:true }, { questionId:'q2', concept:'Queue', score:0, correct:false }, { questionId:'q3', concept:'Queue', score:0.5, correct:false }],
   });
   assert.deepEqual(summarizeQuizMastery(questions, answers).map(({ concept, mastery }) => ({ concept, mastery })), [{ concept:'Queue', mastery:50 }]);
+});
+
+test('reopening a finished quiz restores the saved answers and result state', () => {
+  const savedAnswer={questionId:'q1',response:'1',score:0,feedback:'Missed this item.',selfAssessed:false,reviewAddedAt:'2026-12-13T01:00:00.000Z',reviewCardId:'card-queue'};
+  const quizSet={id:'saved-quiz',questions:[question()],attempts:[{id:'saved-attempt',finishedAt:'2026-12-13T02:00:00.000Z',answers:[savedAnswer],score:0,xpGained:0}]};
+  const restored=makeQuizResultState([quizSet],'saved-quiz','saved-attempt');
+  assert.equal(restored.type,'quiz-result');
+  assert.equal(restored.score.score,0);
+  assert.equal(restored.attempt.answers[0].feedback,'Missed this item.');
+  assert.equal(restored.attempt.answers[0].reviewCardId,'card-queue');
+  assert.deepEqual(restored.mastery.map(({concept,mastery})=>({concept,mastery})),[{concept:'Queue',mastery:0}]);
+  assert.equal(makeQuizResultState([quizSet],'saved-quiz','not-finished'),null);
 });
 
 test('quiz XP is awarded only once per set per local day and counts against the daily soft cap', () => {
