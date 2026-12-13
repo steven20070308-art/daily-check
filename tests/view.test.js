@@ -612,6 +612,28 @@ test('empty account today page gives a short setup path and restores the regular
   assert.doesNotMatch(englishSetup,/建立一個領域|從建立第一個領域開始/);
 });
 
+test('archived skills keep due reviews and active Boss visible while the recommendation becomes setup guidance', () => {
+  const archivedSkills={...structuredClone(data),skills:data.skills.map((skill)=>({...skill,archived:true}))};
+  const html=renderApp({page:'today',data:archivedSkills,now});
+  assert.match(html,/考前頭目/);
+  assert.match(html,/今日類比複習 · 共 6 張到期/);
+  assert.match(html,/class="panel start-using-card"/);
+  assert.match(html,/你的技能都已封存，可以到技能樹重新啟用，或新增一項技能。/);
+  assert.match(html,/<a href="#\/skills">前往技能樹<\/a>/);
+  assert.match(html,/class="panel recent-panel"/);
+  assert.doesNotMatch(html,/class="alternative-grid"/);
+
+  const english=renderApp({page:'today',data:archivedSkills,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(english,/All your skills are archived\. Re-enable one from the skill tree or add a new skill\./);
+  assert.match(english,/Get started/);
+
+  const onlyCard={...structuredClone(data),skills:[],bossBattles:[],activityLogs:[],quizSets:[]};
+  const cardOnlyHtml=renderApp({page:'today',data:onlyCard,now});
+  assert.match(cardOnlyHtml,/今日類比複習/);
+  assert.match(cardOnlyHtml,/class="panel start-using-card"/);
+  assert.doesNotMatch(cardOnlyHtml,/class="alternative-grid"/);
+});
+
 test('weekly review distinguishes no skills, active skills, and skills without recent practice', () => {
   const empty={...structuredClone(data),skills:[],activityLogs:[]};
   const emptyHtml=renderApp({page:'history',data:empty,now});
