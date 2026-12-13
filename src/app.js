@@ -297,6 +297,28 @@ function createAiWaitReporter(getStatus) {
   };
 }
 
+function createLectureQuizWaitReporter(getStatus, initialBatchCount) {
+  const startedAt = Date.now();
+  let batchIndex = 1;
+  let batchCount = initialBatchCount;
+  const update = () => {
+    const status = getStatus?.();
+    if (!status?.isConnected) return;
+    const seconds = Math.floor((Date.now() - startedAt) / 1000);
+    status.textContent = t('lecture-quiz-progress', { batch:batchIndex, total:batchCount, seconds }, uiPreferences.language);
+  };
+  const intervalId = window.setInterval(update, 1000);
+  update();
+  return {
+    onProgress:({ batchIndex:nextBatch = 1, batchCount:nextCount = initialBatchCount } = {}) => {
+      batchIndex = nextBatch;
+      batchCount = nextCount;
+      update();
+    },
+    stop:() => window.clearInterval(intervalId),
+  };
+}
+
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
   if (!value || typeof value !== 'object') return value;
@@ -2150,15 +2172,17 @@ async function generateQuizFromSettings(form) {
   const controller = new AbortController();
   aiGenerationController = controller;
   activeAiRequestCount += 1;
-  const loadingModal = { type:'lecture-loading', stage:'quiz', fileName:sourceModal.lectureName, requestId:`quiz-${Date.now()}` };
+  const loadingModal = { type:'lecture-loading', stage:'quiz', batchCount:Math.ceil(settings.questionCount / 5), fileName:sourceModal.lectureName, requestId:`quiz-${Date.now()}` };
   modal = loadingModal;
   render();
-  const waitReporter = createAiWaitReporter(() => app.querySelector('[data-ai-status]'));
+  const quizBatchCount = Math.ceil(Number(settings.questionCount || 10) / 5);
+  const waitReporter = createLectureQuizWaitReporter(() => app.querySelector('[data-ai-status]'), quizBatchCount);
   let timedOut=false;
-  const timeoutId = window.setTimeout(() => { timedOut=true;controller.abort(); }, 120000);
+  const timeoutMs = quizBatchCount * 250000;
+  const timeoutId = window.setTimeout(() => { timedOut=true;controller.abort(); }, timeoutMs);
   let finished = false;
   try {
-    const questions = await generateLectureQuiz(source, settings, { signal:controller.signal, onRetryWait:waitReporter.onRetryWait });
+    const questions = await generateLectureQuiz(source, settings, { signal:controller.signal, onProgress:waitReporter.onProgress });
     if(controller.signal.aborted) throw new DOMException('Quiz generation cancelled.','AbortError');
     finished = true;
     await finishAiRequest(aiRequest, 'success');
@@ -2177,7 +2201,7 @@ async function generateQuizFromSettings(form) {
   } catch (error) {
     if (!finished) await finishAiRequest(aiRequest, timedOut ? 'timeout' : error?.name === 'AbortError' ? 'cancelled' : 'failed');
     if (modal === loadingModal) {
-      sourceModal.quizError=timedOut?'出題逾時，請稍後再試。':error?.name==='AbortError'?'已取消出題。':userFacingAiError(error);
+      sourceModal.quizError=timedOut?t('lecture-quiz-timeout',{},uiPreferences.language):error?.name==='AbortError'?'已取消出題。':userFacingAiError(error);
       modal = sourceModal;
       render();
       toast(sourceModal.quizError, 'error');

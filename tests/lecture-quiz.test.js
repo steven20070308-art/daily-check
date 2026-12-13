@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
-  quizAttemptEarnsXpToday, summarizeQuizMastery, validateGeneratedLectureQuiz,
+  formatQuizAnswerResponse, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz,
 } from '../src/domain/lectureQuiz.js';
 import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
 
@@ -43,7 +43,7 @@ test('quiz response schema limits the structured output to the supported questio
   };
   const schema=buildLectureQuizResponseSchema(Schema);
   assert.equal(schema.properties.questions.kind,'array');
-  assert.equal(schema.properties.questions.maxItems,15);
+  assert.equal(schema.properties.questions.maxItems,5);
   assert.deepEqual(Object.keys(schema.properties.questions.items.properties),[
     'id','type','question','options','answer','explanation','concept','evidence','difficulty',
   ]);
@@ -68,7 +68,7 @@ test('long generated quiz fields are truncated and the item remains usable', () 
 test('numeric answer strings from the strict response schema normalize to option indices', async () => {
   const model={generateContent:async()=>({response:{text:()=>JSON.stringify({questions:[question({answer:'2'})]})}})};
   const result=await generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:1,questionTypes:['single']});
-  assert.equal(result[0].answer,2);
+  assert.equal(result[0].options[result[0].answer],'隨機');
 });
 
 test('Gemini quiz adapter retries once with a compact prompt after truncated JSON', async () => {
@@ -87,7 +87,61 @@ test('Gemini quiz adapter retries once with a compact prompt after truncated JSO
   assert.equal(requests.length,2);
   assert.match(requests[1],/回覆曾被截斷/);
   assert.equal(result.length,3);
-  assert.match(buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5}),/explanation 最多 250 字/);
+  const prompt=buildLectureQuizPrompt({type:'cards',cards:[{concept:'Queue',summary:'先進先出'}]},{questionCount:5});
+  assert.match(prompt,/explanation 最多 120 字/);
+  assert.match(prompt,/evidence 最多 80 字/);
+  assert.match(prompt,/不可用「選項X」、字母或編號指稱選項/);
+});
+
+test('quiz generation batches requests above five, reports progress, removes duplicates, and shuffles without changing correct answers', async () => {
+  const createQuestions=(offset)=>Array.from({length:5},(_,index)=>question({
+    id:`q${index+1}`,
+    question:`第 ${offset+index+1} 題的 Queue 規則是什麼？`,
+    options:[`正確答案 ${offset+index+1}`,'錯誤選項 B','錯誤選項 C','錯誤選項 D'],
+    answer:0,
+  }));
+  const requests=[];
+  const progress=[];
+  const model={generateContent:async(request)=>{
+    requests.push(request);
+    const batch=requests.length;
+    const batchQuestions=createQuestions((batch-1)*5);
+    if (batch===2) batchQuestions[0]={...createQuestions(0)[0],id:'q1'};
+    return {response:{text:()=>JSON.stringify({questions:batchQuestions})}};
+  }};
+  const result=await generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:10,questionTypes:['single']},{random:()=>0,onProgress:(item)=>progress.push([item.batchIndex,item.batchCount])});
+  assert.equal(requests.length,2);
+  assert.equal(result.length,9);
+  assert.deepEqual(progress,[[1,2],[2,2]]);
+  for (const item of result) {
+    const number=item.question.match(/第 (\d+) 題/)[1];
+    assert.equal(item.options[item.answer],`正確答案 ${number}`);
+  }
+  assert.equal(new Set(result.map((item)=>item.id)).size,9);
+  assert.equal(new Set(result.map((item)=>item.question)).size,9);
+});
+
+test('a failed quiz batch rejects the full generation instead of returning partial questions', async () => {
+  let calls=0;
+  const model={generateContent:async()=>{
+    calls+=1;
+    if (calls===2) throw new Error('second batch failed');
+    return {response:{text:()=>JSON.stringify({questions:Array.from({length:5},(_,index)=>question({id:`q${index}`,question:`Batch one question ${index}`}))})}};
+  }};
+  await assert.rejects(generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:10,questionTypes:['single']}),/second batch failed/);
+  assert.equal(calls,2);
+});
+
+test('single choice shuffle keeps the original correct option and answer rendering handles 0 and invalid values', () => {
+  const original=question({answer:2});
+  const [shuffled]=shuffleSingleChoiceQuestions([original],()=>0);
+  assert.equal(shuffled.options[shuffled.answer],original.options[original.answer]);
+  const trueFalse={...question({type:'true-false',options:['正確','錯誤'],answer:0})};
+  assert.equal(shuffleSingleChoiceQuestions([trueFalse],()=>0)[0],trueFalse);
+  assert.equal(formatQuizAnswerResponse(original,0),'FIFO');
+  assert.equal(formatQuizAnswerResponse(original,'9'),'（無效回答）');
+  assert.equal(formatQuizAnswerResponse(original,''),'（未作答）');
+  assert.equal(formatQuizAnswerResponse({type:'short'},'some answer'),'some answer');
 });
 
 test('objective grading, total score and concept mastery are calculated locally', () => {

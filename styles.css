@@ -1430,6 +1430,9 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
 .quiz-result-item{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .quiz-result-item h3{margin:0 0 10px;font-size:15px;line-height:1.5}
 .quiz-result-item p{margin:8px 0;line-height:1.55}
+.quiz-option-label{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-right:5px;border-radius:7px;background:var(--mint-2);color:var(--teal-dark);font-size:12px;font-weight:800}
+.quiz-result-options{display:grid;gap:6px;margin:10px 0;padding:0;list-style:none}
+.quiz-result-options li{line-height:1.5}
 .quiz-result-item blockquote{margin:12px 0;padding:10px 13px;border-left:3px solid var(--gold);border-radius:0 10px 10px 0;background:var(--gold-bg);color:var(--ink);font-size:13px}
 .lecture-file-list{display:grid;gap:10px;margin:14px 0;padding:0;list-style:none}
 .lecture-file-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft,var(--surface))}

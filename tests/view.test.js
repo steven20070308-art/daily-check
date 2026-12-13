@@ -137,8 +137,17 @@ test('lecture quiz list, configuration, and one-question attempt have actionable
   assert.match(leaveConfirmation,/data-action="confirm-operation">離開測驗/);
   const attempt=renderModal({type:'quiz-attempt',quizSetId:'quiz-ui',questionIndex:0,answers:{}},{...data,quizSets:[quiz]});
   assert.match(attempt,/下一題|交卷/);
+  assert.match(attempt,/>A<\/b> FIFO/);
+  const selectedZero=renderModal({type:'quiz-attempt',quizSetId:'quiz-ui',questionIndex:0,answers:{q1:{response:0}}},{...data,quizSets:[quiz]});
+  assert.match(selectedZero,/value="0" checked/);
+  const result=renderModal({type:'quiz-result',quizSetId:'quiz-ui',attempt:{answers:[{questionId:'q1',response:0}]},score:{score:0,correct:0,total:1},mastery:[],attemptXpGained:0},{...data,quizSets:[quiz]});
+  assert.match(result,/你的回答：FIFO/);
+  assert.doesNotMatch(result,/你的回答：0/);
+  assert.match(result,/>A<\/b> FIFO/);
+  const englishLoading=renderModal({type:'lecture-loading',stage:'quiz',fileName:'Chapter',batchCount:2},{...data},'en');
+  assert.match(englishLoading,/Generating batch 1\/2; waited 0 seconds/);
   const loading=renderModal({type:'lecture-loading',stage:'quiz',fileName:'第一章'},data);
-  assert.match(loading,/Gemini 正在根據提供的講義內容產生測驗題目/);
+  assert.match(loading,/正在產生第 1\/1 批，已等待 0 秒/);
   const bossSetup=renderModal({type:'boss-create',minDate:'2026-12-04'},data);
   assert.match(bossSetup,/data-action="quiz-lecture-cards"/);
 });

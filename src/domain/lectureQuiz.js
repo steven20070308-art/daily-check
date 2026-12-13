@@ -9,6 +9,7 @@ export const LECTURE_QUIZ_OVER_CAP_MULTIPLIER = 0.5;
 
 const VALID_TYPES = new Set(['single', 'true-false', 'short']);
 const VALID_DIFFICULTIES = new Set(['basic', 'standard', 'challenge']);
+export const QUIZ_OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 function cleanText(value, maxLength) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
@@ -38,6 +39,35 @@ export function validateLectureQuizQuestion(raw, allowedTypes = ['single', 'shor
 
 export function normalizeQuizQuestionKey(question) {
   return cleanText(question, 500).normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
+}
+
+export function shuffleSingleChoiceQuestions(questions = [], random = Math.random) {
+  return questions.map((question) => {
+    if (question?.type !== 'single' || !Array.isArray(question.options) || !Number.isInteger(question.answer)) return question;
+    const options = question.options.map((text, originalIndex) => ({ text, originalIndex }));
+    for (let index = options.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.max(0, Math.min(index, Math.floor(Number(random()) * (index + 1))));
+      [options[index], options[swapIndex]] = [options[swapIndex], options[index]];
+    }
+    return {
+      ...question,
+      options: options.map((item) => item.text),
+      answer: options.findIndex((item) => item.originalIndex === question.answer),
+    };
+  });
+}
+
+export function formatQuizAnswerResponse(question, response) {
+  if (response === undefined || response === null || response === '') return '（未作答）';
+  if (question?.type === 'single' || question?.type === 'true-false') {
+    const index = typeof response === 'number'
+      ? response
+      : typeof response === 'string' && /^\d+$/.test(response) ? Number(response) : NaN;
+    return Number.isInteger(index) && index >= 0 && index < (question.options?.length || 0)
+      ? String(question.options[index])
+      : '（無效回答）';
+  }
+  return String(response);
 }
 
 export function validateGeneratedLectureQuiz(payload, { questionCount = 10, questionTypes = ['single', 'short'] } = {}) {
