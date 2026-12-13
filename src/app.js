@@ -1,5 +1,6 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
+import { canRestartOnboarding } from './domain/onboarding.js';
 import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch, parseDeployedAppVersion } from './domain/appUpdate.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
@@ -1602,12 +1603,20 @@ async function handleClick(event) {
   if (action === 'dismiss-reminder') { dismissReminder(dateKey(new Date(),repository.load().profile.timezone)); render(); return; }
   if (action === 'dismiss-onboarding') { updateProfile({ onboardingDismissedAt: new Date().toISOString() }); render(); return; }
   if (action === 'restart-onboarding') {
+    if (!canRestartOnboarding(Boolean(firebaseUser || offlineSessionUid))) return;
     updateProfile({ onboardingDismissedAt: '' });
     location.hash = '#/today';
     mobileNavOpen = false;
     render();
     toast('新手引導已重新顯示。');
     return;
+  }
+  if (action === 'start-setup-area') { modal = { type:'attribute', item:null, continueSkill:true, returnToQuest:true }; render(); return; }
+  if (action === 'start-setup-skill') {
+    const attribute = repository.load().attributes.find((item)=>!item.archived);
+    if (!attribute) { modal = { type:'attribute', item:null, continueSkill:true, returnToQuest:true }; render(); return; }
+    modal = { type:'skill', item:null, attributeId:attribute.id, returnToQuest:true };
+    render(); return;
   }
   if (action === 'onboarding-create-skill') {
     const firstAttribute = data.attributes.find((item) => !item.archived);

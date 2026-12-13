@@ -1674,3 +1674,25 @@ Object.assign(messageTemplates, {
   'xp-import-adjustment-more': { zh:'等 {n} 項', en:'and {n} more' },
   'xp-import-adjusted-toast': { zh:'已調整 {n} 個超出範圍的 XP 數值。', en:'Adjusted {n} out-of-range XP value.', enPlural:'Adjusted {n} out-of-range XP values.' },
 });
+
+Object.assign(messageTemplates, {
+  'onboarding-google-only': { zh:'新手引導會在使用 Google 帳號登入後出現。', en:'The onboarding guide appears after you sign in with a Google account.' },
+  'settings-onboarding-title': { zh:'新手引導', en:'Getting started' },
+  'settings-onboarding-description': { zh:'重新查看建立技能、任務、記錄第一次練習與選做類比卡的步驟。', en:'Review the steps for creating skills and tasks, logging your first practice, and optionally making analogy cards.' },
+  'settings-restart-onboarding': { zh:'重新顯示新手引導', en:'Show onboarding again' },
+  'weekly-no-skills': { zh:'還沒有技能。', en:'No skills yet.' },
+  'weekly-no-practice-current': { zh:'本週還沒有練習紀錄。', en:'No practice logged this week yet.' },
+  'weekly-no-practice-previous': { zh:'上週還沒有練習紀錄。', en:'No practice was logged last week.' },
+  'weekly-no-inactive-current': { zh:'所有技能本週都有活動。', en:'All skills were active this week.' },
+  'weekly-no-inactive-previous': { zh:'所有技能上週都有活動。', en:'All skills were active last week.' },
+  'getting-started-title': { zh:'開始使用', en:'Get started' },
+  'getting-started-intro': { zh:'完成以下三步，就能開始安排練習。', en:'Complete these three steps to start planning your practice.' },
+  'getting-started-area': { zh:'建立一個領域（例如「程式設計」「數學」）', en:'Create a subject area (for example, “Programming” or “Math”).' },
+  'getting-started-skill': { zh:'在領域下新增一項技能', en:'Add a skill under the subject area.' },
+  'getting-started-task': { zh:'為技能建立第一個任務', en:'Create the first task for your skill.' },
+  'getting-started-complete': { zh:'已完成', en:'Completed' },
+  'getting-started-create-area': { zh:'從建立第一個領域開始', en:'Start by creating your first subject area' },
+  'getting-started-add-skill': { zh:'新增第一項技能', en:'Add your first skill' },
+  'daily-reminder-description': { zh:'每天 {time} 起，打開喻見的今日頁時會顯示站內提醒；網頁沒開時不會通知。', en:'From {time} each day, an in-app reminder appears when you open Yujian’s Today page. There is no notification while the site is closed.' },
+  'test-notification-description': { zh:'「測試通知」會在允許通知權限後立即送出瀏覽器通知；每日提醒不會在網站關閉時推播。', en:'“Test notification” requests permission and immediately sends a browser notification. Daily reminders are not pushed while the site is closed.' },
+});

@@ -11,6 +11,7 @@ import { buildXpRuleDescriptions } from '../src/ui/xpRuleDescriptions.js';
 import { calculateQuizXp } from '../src/domain/lectureQuiz.js';
 import { calculateBossBattleRewardXp } from '../src/services/bossBattleService.js';
 import { reviewAnswerForGrading } from '../src/domain/reviewAnswer.js';
+import { canRestartOnboarding } from '../src/domain/onboarding.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -561,6 +562,88 @@ test('onboarding earns first XP before optional analogy cards in Google and demo
   const settings = renderApp({ page: 'settings', data: dismissed, now, isGoogleUser: true });
   assert.match(settings, /data-action="restart-onboarding"/);
   assert.match(settings, /重新顯示新手引導/);
+  const demoSettings = renderApp({ page:'settings', data:emptyGoogle, now });
+  assert.doesNotMatch(demoSettings,/data-action="restart-onboarding"/);
+  assert.match(demoSettings,/新手引導會在使用 Google 帳號登入後出現。/);
+  const englishDemoSettings = renderApp({ page:'settings', data:emptyGoogle, now, uiPreferences:{theme:'light',language:'en'} });
+  assert.match(englishDemoSettings,/The onboarding guide appears after you sign in with a Google account\./);
+  assert.doesNotMatch(englishDemoSettings,/data-action="restart-onboarding"/);
+  assert.equal(canRestartOnboarding(false),false);
+  assert.equal(canRestartOnboarding(true),true);
+});
+
+test('empty account today page gives a short setup path and restores the regular dashboard after a skill exists', () => {
+  const empty = {
+    ...structuredClone(data),
+    profile:{...data.profile,onboardingDismissedAt:''},
+    attributes:[],skills:[],quests:[],activityLogs:[],analogies:[],bossBattles:[],
+  };
+  const noArea=renderApp({page:'today',data:empty,now,reminderVisible:true});
+  assert.equal((noArea.match(/class="[^"]*start-using-card/g)||[]).length,1);
+  assert.match(noArea,/data-action="start-setup-area"[^>]*>.*?從建立第一個領域開始/s);
+  assert.match(noArea,/class="player-level-card"/);
+  assert.match(noArea,/連續練習/);
+  for(const hidden of ['alternative-grid','recent-panel','skill-overview','analogy-spotlight','boss-dashboard']) assert.doesNotMatch(noArea,new RegExp(`class="[^"]*${hidden}`));
+  assert.doesNotMatch(noArea,/class="demo-guide"|data-action="new-quest"/);
+  assert.doesNotMatch(noArea,/class="reminder-banner"/);
+
+  const oneArea={...empty,attributes:[{id:'setup-area',name:'Programming',archived:false}]};
+  const areaHtml=renderApp({page:'today',data:oneArea,now});
+  assert.match(areaHtml,/建立一個領域/);
+  assert.match(areaHtml,/data-action="start-setup-skill"[^>]*>.*?新增第一項技能/s);
+  assert.doesNotMatch(areaHtml,/data-action="start-setup-area"/);
+
+  const oneSkill={...oneArea,skills:[{id:'setup-skill',attributeId:'setup-area',name:'JavaScript',archived:false,totalXp:0}],quests:[]};
+  const skillHtml=renderApp({page:'today',data:oneSkill,now});
+  assert.doesNotMatch(skillHtml,/class="start-using-card"/);
+  assert.match(skillHtml,/今天值得做什麼/);
+  assert.match(skillHtml,/data-action="new-quest"[^>]*>.*?建立任務/s);
+
+  const googleHtml=renderApp({page:'today',data:empty,now,isGoogleUser:true});
+  assert.match(googleHtml,/class="onboarding-card/);
+  assert.doesNotMatch(googleHtml,/class="start-using-card"/);
+  assert.doesNotMatch(googleHtml,/alternative-grid|recent-panel|skill-overview|analogy-spotlight/);
+  assert.match(googleHtml,/class="player-level-card"/);
+
+  const englishSetup=renderApp({page:'today',data:empty,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(englishSetup,/Get started/);
+  assert.match(englishSetup,/Start by creating your first subject area/);
+  assert.match(englishSetup,/Add a skill under the subject area/);
+  assert.doesNotMatch(englishSetup,/建立一個領域|從建立第一個領域開始/);
+});
+
+test('weekly review distinguishes no skills, active skills, and skills without recent practice', () => {
+  const empty={...structuredClone(data),skills:[],activityLogs:[]};
+  const emptyHtml=renderApp({page:'history',data:empty,now});
+  assert.match(emptyHtml,/還沒有技能。 <a href="#\/skills">前往技能樹<\/a>/);
+  assert.doesNotMatch(emptyHtml,/所有技能上週都有活動。/);
+  const emptyEnglish=renderApp({page:'history',data:empty,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(emptyEnglish,/No skills yet\./);
+
+  const baseSkill=data.skills.find((skill)=>!skill.archived);
+  const skillData={...structuredClone(data),skills:[{...baseSkill,id:'weekly-skill',name:'Weekly skill',archived:false}],activityLogs:[]};
+  const withoutPractice=renderApp({page:'history',data:skillData,now});
+  assert.match(withoutPractice,/上週還沒有練習紀錄。/);
+  assert.match(withoutPractice,/<li>Weekly skill<\/li>/);
+  assert.doesNotMatch(withoutPractice,/還沒有技能。/);
+
+  const withActivity={...skillData,activityLogs:[{id:'weekly-log',skillId:'weekly-skill',localDate:'2026-11-27',createdAt:'2026-11-27T12:00:00.000Z',durationMin:10,xpGained:8}]};
+  const activeHtml=renderApp({page:'history',data:withActivity,now});
+  assert.match(activeHtml,/<li>Weekly skill <b>\+8 XP<\/b><\/li>/);
+  assert.match(activeHtml,/所有技能上週都有活動。/);
+});
+
+test('daily reminder and test notification descriptions match their actual behavior in Chinese and English', () => {
+  const reminderData={...structuredClone(data),profile:{...data.profile,reminderEnabled:true,reminderTime:'20:00'}};
+  const todayHtml=renderApp({page:'today',data:reminderData,now});
+  assert.match(todayHtml,/每天 20:00 起，打開喻見的今日頁時會顯示站內提醒；網頁沒開時不會通知。/);
+  const settingsHtml=renderApp({page:'settings',data:reminderData,now});
+  assert.match(settingsHtml,/name="reminderTime"[^>]*value="20:00"/);
+  assert.match(settingsHtml,/每天 20:00 起，打開喻見的今日頁時會顯示站內提醒；網頁沒開時不會通知。/);
+  assert.match(settingsHtml,/「測試通知」會在允許通知權限後立即送出瀏覽器通知；每日提醒不會在網站關閉時推播。/);
+  const englishSettings=renderApp({page:'settings',data:reminderData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(englishSettings,/From 20:00 each day, an in-app reminder appears when you open Yujian’s Today page\. There is no notification while the site is closed\./);
+  assert.match(englishSettings,/“Test notification” requests permission and immediately sends a browser notification\. Daily reminders are not pushed while the site is closed\./);
 });
 
 test('modal views cover task, skill, attribute, AI, analogy, activity and record details', () => {
