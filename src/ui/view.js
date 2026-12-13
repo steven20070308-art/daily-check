@@ -675,7 +675,7 @@ function renderSettings(data, uiPreferences = { theme: 'light', language: 'zh-TW
   const exampleDuration=Math.min(Math.floor(50/Math.max(1,Number(rules.durationStepMinutes)||15))*Number(rules.durationStepXp||0),Number(rules.durationCap||0));
   const exampleDifficulty=50>=Number(rules.baseXpBlockMinutes||25)?Number(rules.difficultyBonus.medium||0):0;
   const xpExample=t('xp-example',{base:exampleBase,duration:exampleDuration,difficulty:exampleDifficulty,total:exampleBase+exampleDuration+exampleDifficulty},uiPreferences.language);
-  const xpRuleDescriptions=buildXpRuleDescriptions({language:uiPreferences.language});
+  const xpRuleDescriptions=buildXpRuleDescriptions({language:uiPreferences.language,xpRules:p.xpRules});
   const syncCopy = cloudSyncStatus==='loading'?'正在讀取雲端資料…':cloudSyncStatus==='synced'?'Firestore 即時同步已連線；此 Google 帳號的資料會在裝置間同步。':cloudSyncMessage||'尚未同步到 Firestore；目前資料仍保存在此瀏覽器。請先匯出 JSON 備份。';
   const syncBackupPanel = isGoogleUser ? renderSyncBackups(syncBackups, uiPreferences.language) : '';
   const lectureFileTotal=(lectureFiles.reduce((sum,file)=>sum+(Number(file.size)||0),0)/1024/1024).toFixed(1);

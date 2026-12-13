@@ -1,12 +1,11 @@
 import {
   calculateQuizXp,
-  LECTURE_QUIZ_DAILY_SOFT_CAP,
   LECTURE_QUIZ_LOW_ACCURACY_BASE,
   LECTURE_QUIZ_LOW_ACCURACY_THRESHOLD,
-  LECTURE_QUIZ_OVER_CAP_MULTIPLIER,
   LECTURE_QUIZ_XP_ACCURACY_MAX,
   LECTURE_QUIZ_XP_BASE,
 } from '../domain/lectureQuiz.js';
+import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
 import {
   BOSS_CARD_HP,
   BOSS_CARD_REQUIRED_REVIEW_DAYS,
@@ -21,6 +20,7 @@ const copyLanguage = (language) => language === 'zh-TW' ? 'zh-TW' : 'en';
 
 export function buildXpRuleDescriptions({
   language = 'zh-TW',
+  xpRules = {},
   quizConstants = {},
   bossConstants = {},
   calculateQuiz = calculateQuizXp,
@@ -32,8 +32,8 @@ export function buildXpRuleDescriptions({
     base: LECTURE_QUIZ_XP_BASE,
     lowBase: LECTURE_QUIZ_LOW_ACCURACY_BASE,
     accuracyMax: LECTURE_QUIZ_XP_ACCURACY_MAX,
-    softCap: LECTURE_QUIZ_DAILY_SOFT_CAP,
-    overCapMultiplier: LECTURE_QUIZ_OVER_CAP_MULTIPLIER,
+    softCap: xpRules.dailyXpSoftCap ?? DEFAULT_XP_RULES.dailyXpSoftCap,
+    overCapMultiplier: xpRules.dailyXpOverCapMultiplier ?? DEFAULT_XP_RULES.dailyXpOverCapMultiplier,
     ...quizConstants,
   };
   const boss = {

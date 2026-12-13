@@ -27,7 +27,7 @@ import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.j
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
 import { lectureFileStore, readLectureFileSnapshot, reimportLectureFileWithStore } from './services/lectureFileStore.js';
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
-import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
+import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, getQuizXpCapSettings, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -1757,7 +1757,7 @@ async function handleClick(event) {
       attempt.score=score.score;
       const today=dateKey(new Date(),state.profile.timezone);
       const eligible=!target.attempts.some((item)=>item.id!==attempt.id&&item.finishedAt&&dateKey(new Date(item.finishedAt),state.profile.timezone)===today);
-      const xp=eligible?calculateQuizXp({accuracy:score.total?score.correct/score.total:0,dailyXpBefore:Math.max(0,getDailyQuizXpBefore(state.quizSets,state.activityLogs,today,state.profile.timezone)-oldXp),softCap:150}).xpGained:0;
+      const xp=eligible?calculateQuizXp({accuracy:score.total?score.correct/score.total:0,dailyXpBefore:Math.max(0,getDailyQuizXpBefore(state.quizSets,state.activityLogs,today,state.profile.timezone)-oldXp),...getQuizXpCapSettings(state.profile.xpRules)}).xpGained:0;
       attempt.xpGained=xp;
       state.profile.quizBonusXp=Math.max(0,(Number(state.profile.quizBonusXp)||0)+xp-oldXp);
       result={target,attempt,score};
@@ -2407,7 +2407,7 @@ async function finishQuizAttempt(quizSet, answers, startedAt) {
   const current = repository.load();
   const currentSet = current.quizSets.find((item)=>item.id===quizSet.id) || quizSet;
   const earnsXp = quizAttemptEarnsXpToday(currentSet, now, current.profile.timezone);
-  const xp = earnsXp ? calculateQuizXp({ accuracy:score.total ? score.correct / score.total : 0, dailyXpBefore:getDailyQuizXpBefore(current.quizSets,current.activityLogs,dateKey(now,current.profile.timezone),current.profile.timezone), softCap:150 }) : { xpGained:0 };
+  const xp = earnsXp ? calculateQuizXp({ accuracy:score.total ? score.correct / score.total : 0, dailyXpBefore:getDailyQuizXpBefore(current.quizSets,current.activityLogs,dateKey(now,current.profile.timezone),current.profile.timezone), ...getQuizXpCapSettings(current.profile.xpRules) }) : { xpGained:0 };
   const attempt = { id:`attempt-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`, startedAt, finishedAt:now.toISOString(), answers:answerList, score:score.score, xpGained:xp.xpGained };
   repository.transact((state) => {
     const target = state.quizSets.find((item)=>item.id===quizSet.id);

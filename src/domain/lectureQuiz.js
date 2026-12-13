@@ -1,4 +1,5 @@
 import { dateKey } from './date.js';
+import { DEFAULT_XP_RULES } from './xpEngine.js';
 
 export const LECTURE_QUIZ_MAX_QUESTIONS = 100;
 export const LECTURE_QUIZ_ATTEMPT_LIMIT = 20;
@@ -6,8 +7,8 @@ export const LECTURE_QUIZ_XP_BASE = 10;
 export const LECTURE_QUIZ_XP_ACCURACY_MAX = 10;
 export const LECTURE_QUIZ_LOW_ACCURACY_THRESHOLD = 0.4;
 export const LECTURE_QUIZ_LOW_ACCURACY_BASE = 5;
-export const LECTURE_QUIZ_DAILY_SOFT_CAP = 150;
-export const LECTURE_QUIZ_OVER_CAP_MULTIPLIER = 0.5;
+export const LECTURE_QUIZ_DAILY_SOFT_CAP = DEFAULT_XP_RULES.dailyXpSoftCap;
+export const LECTURE_QUIZ_OVER_CAP_MULTIPLIER = DEFAULT_XP_RULES.dailyXpOverCapMultiplier;
 
 const VALID_TYPES = new Set(['single', 'true-false', 'short']);
 const VALID_DIFFICULTIES = new Set(['basic', 'standard', 'challenge']);
@@ -254,6 +255,13 @@ export function calculateQuizXp({ accuracy = 0, dailyXpBefore = 0, softCap = LEC
   const room = Math.max(0, Number(softCap) - Math.max(0, Number(dailyXpBefore) || 0));
   const xpGained = Math.min(rawXp, room) + Math.floor(Math.max(0, rawXp - room) * Math.max(0, Math.min(1, Number(overCapMultiplier))));
   return { rawXp, xpGained };
+}
+
+export function getQuizXpCapSettings(xpRules = {}) {
+  return {
+    softCap:xpRules.dailyXpSoftCap ?? DEFAULT_XP_RULES.dailyXpSoftCap,
+    overCapMultiplier:xpRules.dailyXpOverCapMultiplier ?? DEFAULT_XP_RULES.dailyXpOverCapMultiplier,
+  };
 }
 
 export function getDailyQuizXpBefore(quizSets = [], activityLogs = [], today, timeZone = 'Asia/Taipei') {

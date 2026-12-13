@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
+  analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, getDailyQuizXpBefore, getQuizXpCapSettings, gradeObjectiveQuizQuestion,
   allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
 } from '../src/domain/lectureQuiz.js';
 import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
@@ -298,4 +298,15 @@ test('lecture quiz XP reduces the base below 40 percent accuracy', () => {
   for(const [accuracy,rawXp] of cases) {
     assert.deepEqual(calculateQuizXp({accuracy}),{rawXp,xpGained:rawXp},`${accuracy*100}% accuracy`);
   }
+});
+
+test('lecture quiz XP uses the profile daily cap and over-cap multiplier, with defaults for missing settings', () => {
+  const higherCap = getQuizXpCapSettings({ dailyXpSoftCap:300 });
+  assert.deepEqual(higherCap,{softCap:300,overCapMultiplier:0.5});
+  assert.deepEqual(calculateQuizXp({accuracy:0.8,dailyXpBefore:200,...higherCap}),{rawXp:18,xpGained:18});
+
+  const lowerCap = getQuizXpCapSettings({dailyXpSoftCap:100,dailyXpOverCapMultiplier:0.2});
+  assert.deepEqual(calculateQuizXp({accuracy:0.8,dailyXpBefore:100,...lowerCap}),{rawXp:18,xpGained:3});
+  assert.deepEqual(getQuizXpCapSettings(),{softCap:150,overCapMultiplier:0.5});
+  assert.equal(getQuizXpCapSettings({dailyXpSoftCap:0,dailyXpOverCapMultiplier:0}).softCap,0);
 });

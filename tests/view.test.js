@@ -737,16 +737,28 @@ test('settings list practice, lecture quiz, and Boss XP rules in order and link 
 
 test('XP rule descriptions interpolate injected constants and calculated examples', () => {
   const descriptions = buildXpRuleDescriptions({
-    quizConstants:{ threshold:0.55, base:22, lowBase:9, accuracyMax:15, softCap:240, overCapMultiplier:0.25 },
+    xpRules:{dailyXpSoftCap:240,dailyXpOverCapMultiplier:0.25},
+    quizConstants:{ threshold:0.55, base:22, lowBase:9, accuracyMax:15 },
     bossConstants:{ cardHp:3, reviewDays:4, base:70, perVerifiedCard:8, exampleCards:6 },
     calculateQuiz:({ accuracy }) => ({ xpGained:accuracy ? 49 : 9 }),
     calculateBossReward:(cards,{ baseXp, xpPerVerifiedCard }) => baseXp + cards * xpPerVerifiedCard,
   });
   assert.match(descriptions.quizFormula, /55%.*22 XP.*9 XP.*15/);
   assert.match(descriptions.quizExamples, /22 \+ 12 = 49 XP；全錯 = 9 XP/);
-  assert.match(descriptions.quizSoftCap, /240 XP.*25%/);
+  assert.match(descriptions.quizSoftCap, /目前 240 XP.*25%/);
   assert.match(descriptions.bossHealth, /3 點護甲.*4 個不同日期/);
   assert.match(descriptions.bossReward, /基本 70 XP \+ 每張已驗證卡 8 XP.*6 張已驗證卡 = 118 XP/);
+});
+
+test('settings XP soft-cap explanation reflects the current profile cap and multiplier', () => {
+  const configuredData={
+    ...data,
+    profile:{...data.profile,xpRules:{...data.profile.xpRules,dailyXpSoftCap:300,dailyXpOverCapMultiplier:0.2}},
+  };
+  const html=renderApp({page:'settings',data:configuredData,now});
+  assert.match(html,/講義測驗與練習共用每日 XP 軟上限（目前 300 XP），超過後按 20% 計算。/);
+  const englishHtml=renderApp({page:'settings',data:configuredData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(englishHtml,/Lecture quizzes and practice share the daily XP soft cap \(currently 300 XP\); XP above it is calculated at 20%\./);
 });
 
 test('English XP rule subsection copy is fully English, with other locales falling back to English', () => {
