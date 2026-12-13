@@ -288,4 +288,14 @@ test('quiz XP is awarded only once per set per local day and counts against the 
   assert.equal(quizAttemptEarnsXpToday({ attempts:[] }, now, 'UTC'), true);
   assert.deepEqual(calculateQuizXp({ accuracy:0.8, dailyXpBefore:145 }), { rawXp:18, xpGained:11 });
   assert.equal(getDailyQuizXpBefore([{ attempts:[{ finishedAt:'2026-12-11T02:00:00Z', xpGained:12 }] }], [], '2026-12-11', 'UTC'), 12);
+  const repeatedQuiz={attempts:[{finishedAt:'2026-12-11T01:00:00Z',xpGained:5}]};
+  const repeatedXp=quizAttemptEarnsXpToday(repeatedQuiz,now,'UTC')?calculateQuizXp({accuracy:0,dailyXpBefore:5}).xpGained:0;
+  assert.equal(repeatedXp,0);
+});
+
+test('lecture quiz XP reduces the base below 40 percent accuracy', () => {
+  const cases=[[0,5],[0.2,7],[0.4,14],[0.8,18],[1,20]];
+  for(const [accuracy,rawXp] of cases) {
+    assert.deepEqual(calculateQuizXp({accuracy}),{rawXp,xpGained:rawXp},`${accuracy*100}% accuracy`);
+  }
 });

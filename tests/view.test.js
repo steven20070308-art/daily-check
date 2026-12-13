@@ -5,6 +5,8 @@ import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndica
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 import { getAvailableSkills } from '../src/domain/skillUnlocks.js';
 import { setFieldRequired, syncActivityQuestRequired } from '../src/ui/activityForm.js';
+import { getMissingRequiredFields, validateRequiredFieldsForSubmit } from '../src/ui/requiredFieldValidation.js';
+import { t } from '../src/domain/localization.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -164,6 +166,49 @@ test('completed quiz cards offer a result review action and repeat warnings appe
   assert.doesNotMatch(enough,/limited source material/);
 });
 
+test('quiz generation estimates use a realistic wait note and English batch singular/plural', () => {
+  const settings=(questionCount,language)=>renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'Chapter',items:[{id:'c1',concept:'Queue'}],cards:[],selectedItemIds:['c1'],questionCount},data,language);
+  assert.match(settings(5,'zh-TW'),/約需 1 批，每批通常 15–60 秒；Gemini 忙碌時可能需要 2 分鐘以上。/);
+  assert.match(settings(5,'en'),/About 1 batch; each usually takes 15–60 seconds, and may take over 2 minutes when Gemini is busy\./);
+  assert.match(settings(10,'en'),/About 2 batches; each usually takes 15–60 seconds, and may take over 2 minutes when Gemini is busy\./);
+});
+
+test('demo draft cards satisfy confirmation requirements and missing required fields produce a clear warning', () => {
+  const drafts=data.analogies.filter((card)=>card.status==='draft');
+  assert.ok(drafts.length>0);
+  for(const card of drafts) {
+    const html=renderModal({type:'analogy',item:card},data);
+    assert.match(html,/name="concept"[^>]*required/);
+    assert.match(html,/name="analogyText"[^>]*required/);
+    assert.match(html,/data-action="confirm-analogy-save"/);
+    assert.match(html,/type="submit" name="intent" value="draft" formnovalidate class="button button-secondary">儲存草稿/);
+    assert.match(html,/data-analogy-validation-error role="alert" hidden/);
+    const fields=[['想學習的知識點',card.concept],['情境化解釋',card.analogyText]].map(([label,value])=>({
+      required:true,disabled:false,checkValidity:()=>Boolean(String(value||'').trim()),
+      closest:()=>({querySelector:()=>({textContent:`${label} *`})}),
+    }));
+    assert.deepEqual(getMissingRequiredFields({querySelectorAll:()=>fields}),[],`${card.id} should be confirmable`);
+  }
+  const missingControl={required:true,disabled:false,checkValidity:()=>false,closest:()=>({querySelector:()=>({textContent:'情境化解釋 *'})})};
+  const missing=getMissingRequiredFields({querySelectorAll:()=>[missingControl]});
+  assert.equal(missing.length,1);
+  assert.equal(missing[0].label,'情境化解釋');
+  const warning={hidden:true,textContent:''};
+  const calls=[];
+  const warningForm={querySelectorAll:()=>[missingControl],querySelector:()=>warning};
+  const valid=validateRequiredFieldsForSubmit(warningForm,(items)=>t('analogy-required-fields-missing',{n:items.length,fields:items.map((item)=>item.label).join('、')}));
+  assert.equal(valid,false);
+  assert.equal(warning.hidden,false);
+  assert.equal(warning.textContent,'還有 1 個必填欄位未填：情境化解釋');
+  missingControl.scrollIntoView=()=>calls.push('scroll');
+  missingControl.focus=()=>calls.push('focus');
+  missingControl.reportValidity=()=>calls.push('native-validation');
+  validateRequiredFieldsForSubmit(warningForm,(items)=>t('analogy-required-fields-missing',{n:items.length,fields:items.map((item)=>item.label).join('、')}));
+  assert.deepEqual(calls,['scroll','focus','native-validation']);
+  assert.equal(t('analogy-required-fields-missing',{n:1,fields:'Analogy text'},'en'),'1 required field is still empty: Analogy text');
+  assert.equal(t('analogy-required-fields-missing',{n:2,fields:'Concept, Analogy text'},'en'),'2 required fields are still empty: Concept, Analogy text');
+});
+
 test('verification activity keeps its optional task field free of required markers', () => {
   const html=renderModal({type:'activity',analogyId:data.analogies[0]?.id||'verified-card'},data);
   const optionalTask=html.match(/<label class="field"><span>關聯任務（選填）[\s\S]*?<\/label>/)?.[0]||'';
@@ -189,7 +234,7 @@ test('lecture quiz English page and dialogs use English interface strings with E
   assert.match(settings,/Include 1 unreviewed draft cards/);
   assert.doesNotMatch(settings,/Stack/);
   assert.match(includedDrafts,/Stack/);
-  assert.match(settings,/About 2 batches; each usually takes 15–60 seconds\./);
+  assert.match(settings,/About 2 batches; each usually takes 15–60 seconds, and may take over 2 minutes when Gemini is busy\./);
   assert.match(slowLoading,/Still generating\. Gemini may take longer when busy/);
   assert.doesNotMatch(settings,/data-action="quiz-reupload"/);
 });

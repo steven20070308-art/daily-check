@@ -487,6 +487,7 @@ html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: 
 .modal-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 19px; padding-top: 15px; border-top: 1px solid #edf1ef; }
 .modal-actions .button { min-height: 38px; }
 .ai-draft-alert, .privacy-hint, .xp-preview-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 11px; border-radius: 11px; color: #8a6b33; background: #fbf5e9; font-size: 10px; line-height: 1.55; }
+.form-validation-error:not([hidden]) { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #d85858; border-radius: 10px; color: #982d2d; background: #fff0f0; font-size: 13px; line-height: 1.5; }
 .ai-draft-alert .icon, .privacy-hint .icon { flex: 0 0 auto; }
 .teaching-preview { margin: 0 0 15px; padding: 14px; border: 1px solid #dce8f1; border-radius: 14px; background: #fff; color: var(--ink); }
 .teaching-preview-heading { margin: -14px -14px 12px; padding: 13px 15px; border-radius: 14px 14px 0 0; background: #eaf2fb; }

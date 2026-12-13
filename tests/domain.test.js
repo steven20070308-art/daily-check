@@ -243,6 +243,20 @@ test('demo sample includes a playable Boss and migrates the showcase into existi
   assert.equal(new MockRepository(storage, () => now).load().bossBattles.length, 0, 'a user-removed showcase is not recreated after migration');
 });
 
+test('resetting demo data restores the complete Graph draft without confirming it', () => {
+  const values=new Map();
+  const storage={getItem:(key)=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:(key)=>values.delete(key)};
+  const repo=new MockRepository(storage,()=>now);
+  repo.load();
+  repo.transact((state)=>{state.analogies.find((card)=>card.id==='analogy-demo-graph').analogyText='';});
+  const reset=repo.reset();
+  const graph=reset.analogies.find((card)=>card.id==='analogy-demo-graph');
+  assert.equal(graph.status,'draft');
+  assert.ok(graph.concept.trim());
+  assert.ok(graph.analogyText.trim());
+  assert.ok(graph.summary.trim());
+});
+
 test('only the demo showcase Boss resets after a day, once, without affecting account data', () => {
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };

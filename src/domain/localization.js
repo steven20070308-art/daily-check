@@ -1210,7 +1210,7 @@ Object.assign(messageTemplates, {
   'quiz-scope-label':{zh:'出題範圍',en:'Question scope'},
   'quiz-scope-item-fallback':{zh:'卡片 {n}',en:'Card {n}'},
   'quiz-quota-guide':{zh:'出題會使用 1 次 AI；簡答題每題批改再各用 1 次。今天剩餘次數：{remaining}。僅依據已提供內容出題。',en:'Generating a quiz uses 1 AI request; grading each short answer uses 1 more. Remaining today: {remaining}. Questions use only the provided material.'},
-  'quiz-wait-estimate':{zh:'約需 {batches} 批，每批通常 15–60 秒。',en:'About {batches} batches; each usually takes 15–60 seconds.'},
+  'quiz-wait-estimate':{zh:'約需 {batches} 批，每批通常 15–60 秒；Gemini 忙碌時可能需要 2 分鐘以上。',en:'About {batches} {batchUnit}; each usually takes 15–60 seconds, and may take over 2 minutes when Gemini is busy.'},
   'quiz-repeat-warning':{zh:'可用內容較少，題目可能重複。',en:'There is limited source material, so some questions may repeat.'},
   'quiz-include-drafts':{zh:'也使用 {n} 張未確認的草稿卡',en:'Include {n} unreviewed draft cards'},
   'quiz-draft-caution':{zh:'草稿內容可能有誤。',en:'Draft content may be inaccurate.'},
@@ -1304,6 +1304,7 @@ Object.assign(messageTemplates, {
   'quiz-card-not-verifiable':{zh:'這張卡目前無法驗證。',en:'This card cannot be verified right now.'},
   'quiz-create-card':{zh:'用這個概念建立卡片',en:'Create a card for this concept'},
   'quiz-review-added-message':{zh:'已加入類比卡複習紀錄；正式複習排程依原規則處理。',en:'Added to analogy card practice history. The formal review schedule follows its existing rules.'},
+  'analogy-required-fields-missing':{zh:'還有 {n} 個必填欄位未填：{fields}',en:'{n} required field is still empty: {fields}',enPlural:'{n} required fields are still empty: {fields}'},
   'quiz-no-types-produced':{zh:'這次未能產生：{types}',en:'Not generated this time: {types}'},
   'quiz-generated-long-wait':{zh:'仍在產生中，Gemini 較忙時可能需要更久；可以按取消，額度會退回。',en:'Still generating. Gemini may take longer when busy. You can cancel; the AI request will be refunded.'},
   'quiz-source-removed-confirmation':{zh:'卡片與題組會保留，但這台裝置之後需要重新匯入原文才能用原文出題或擷取。',en:'Cards and quizzes will remain, but this device will need the source file re-imported to create quizzes or extract concepts from the original.'},
@@ -1399,6 +1400,11 @@ const englishDemoText = {
   '平均查找很快，但不代表任何情況都固定為 O(1)。': 'Lookup is fast on average, but it is not always O(1).', '查找': 'Lookup',
   '以頂點和邊表示物件及其連結關係。': 'Represent objects and their connections with vertices and edges.',
   '待補：選一個熟悉的網路情境': 'To be completed: choose a familiar network scenario', '關係': 'Relationships',
+  '社群中的好友與關係': 'Friends and relationships in a social network',
+  '社群好友關係：每個人是頂點，好友關係是邊；有向圖像追蹤關係，無向圖像互加好友。': 'Social networks model each person as a vertex and each friendship as an edge. Directed graphs can represent followed accounts, while undirected graphs can represent mutual friendships.',
+  '頂點': 'Vertex', '社群中的人': 'Person in the social network', '代表一個物件或使用者。': 'Represents an object or user.',
+  '邊': 'Edge', '好友關係': 'Friendship', '代表兩個頂點之間的連結。': 'Represents a connection between two vertices.',
+  '圖形不只用於社群關係，也能表示道路、流程或依賴等不同連結。': 'Graphs can represent many kinds of connections, including roads, processes, and dependencies.',
   '已用熟悉情境解釋核心概念。': 'Explained the core concept using a familiar scenario.',
 };
 

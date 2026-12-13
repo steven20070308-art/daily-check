@@ -24,6 +24,7 @@ import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
+import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
 import { lectureFileStore, readLectureFileSnapshot, reimportLectureFileWithStore } from './services/lectureFileStore.js';
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
 import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
@@ -1390,6 +1391,18 @@ async function handleClick(event) {
   const action = actionButton.dataset.action;
   if (offlineMode && isOfflineNetworkAction(action)) {
     toast(t('network-required',{},uiPreferences.language), 'error');
+    return;
+  }
+  if (action === 'confirm-analogy-save') {
+    const form=actionButton.closest('form[data-form="analogy"]');
+    const valid=validateRequiredFieldsForSubmit(form,(missing)=>t('analogy-required-fields-missing',{
+      n:missing.length,
+      fields:missing.map((item)=>item.label).join(uiPreferences.language==='en'?', ':'、'),
+    },uiPreferences.language));
+    if (!valid) {
+      event.preventDefault();
+      return;
+    }
     return;
   }
   const id = actionButton.dataset.id;
