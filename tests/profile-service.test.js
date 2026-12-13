@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
-import { deleteDemoAccount, exportUserData, importSnapshotKey, prepareUserDataImport, resetDemoData, updateProfile, validateDecayDefaults } from '../src/services/profileService.js';
-import { MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS } from '../src/domain/xpEngine.js';
+import { deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importSnapshotKey, importUserData, prepareUserDataImport, resetDemoData, updateProfile, validateDecayDefaults } from '../src/services/profileService.js';
+import { clampXpRules, MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS } from '../src/domain/xpEngine.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -52,6 +52,16 @@ test('weekly review goal survives JSON backup validation and is trimmed on impor
   assert.equal(imported.profile.weeklyReviewGoal,'Finish the queue analogy');
 });
 
+test('settings can save a timezone change while repairing a legacy out-of-range XP cap', () => {
+  const repository=new MockRepository(new MemoryStorage());
+  repository.transact((state)=>{ state.profile.xpRules.dailyXpSoftCap=2000; });
+  const displayedXpRules=clampXpRules(repository.load().profile.xpRules);
+  assert.equal(displayedXpRules.dailyXpSoftCap,1000);
+  const state=updateProfile({timezone:'UTC',xpRules:displayedXpRules},repository);
+  assert.equal(state.profile.timezone,'UTC');
+  assert.equal(state.profile.xpRules.dailyXpSoftCap,1000);
+});
+
 test('updateProfile rejects every XP rule below and above its shared limit', () => {
   const repository = new MockRepository(new MemoryStorage());
   for (const [key, range] of Object.entries(XP_RULE_LIMITS)) {
@@ -72,14 +82,50 @@ test('updateProfile rejects every XP rule below and above its shared limit', () 
   }
 });
 
-test('backup import rejects task and XP rule values above their shared limits', () => {
+test('backup import clamps out-of-range XP settings and task base XP and previews the adjustments', () => {
   const repository = new MockRepository(new MemoryStorage());
-  const taskBackup = validBackupData();
-  taskBackup.quests[0].baseXp = XP_RULE_LIMITS.taskBaseXp.max + 1;
-  assert.throws(()=>prepareUserDataImport(exportUserData(taskBackup),repository.load()),/任務基礎 XP 超出允許範圍（0–50）/);
-  const ruleBackup = validBackupData();
-  ruleBackup.profile.xpRules.durationStepXp = XP_RULE_LIMITS.durationStepXp.max + 1;
-  assert.throws(()=>prepareUserDataImport(exportUserData(ruleBackup),repository.load()),/XP 規則「每段時長加成 XP」超出允許範圍（0–10）/);
+  const backup = validBackupData();
+  backup.profile.xpRules.dailyXpSoftCap = 2000;
+  backup.quests[0].title = 'Review graph traversal';
+  backup.quests[0].baseXp = 100000;
+  const contents = exportUserData(backup);
+  const adjustments = getXpImportAdjustments(contents);
+  assert.equal(adjustments.length,2);
+  const preview = formatXpImportAdjustmentPreview(adjustments);
+  assert.match(preview,/每日 XP 軟上限：2000 → 1000/);
+  assert.match(preview,/任務「Review graph traversal」基礎 XP：100000 → 50/);
+  const imported = prepareUserDataImport(contents,repository.load());
+  assert.equal(imported.profile.xpRules.dailyXpSoftCap,1000);
+  assert.equal(imported.quests[0].baseXp,50);
+  importUserData(contents,repository.load(),repository);
+  assert.equal(repository.load().profile.xpRules.dailyXpSoftCap,1000);
+  assert.equal(repository.load().quests[0].baseXp,50);
+  assert.match(formatXpImportAdjustmentPreview(adjustments,'en'),/Daily XP soft cap: 2000 → 1000/);
+  assert.match(formatXpImportAdjustmentPreview(adjustments,'en'),/Task “Review graph traversal” base XP: 100000 → 50/);
+});
+
+test('backup import still rejects invalid or negative XP settings and task XP', () => {
+  for (const [value, error] of [['abc',/設定或資料項目不完整|XP 規則數值無效/],[-5,/XP 規則數值無效/],[null,/設定或資料項目不完整|XP 規則數值無效/]]) {
+    const data=validBackupData();
+    data.profile.xpRules.dailyXpSoftCap=value;
+    assert.throws(()=>prepareUserDataImport(exportUserData(data),data),error);
+  }
+  for (const value of ['abc','50',-5,null]) {
+    const data=validBackupData();
+    data.quests[0].baseXp=value;
+    assert.throws(()=>prepareUserDataImport(exportUserData(data),data),/任務基礎 XP/);
+  }
+});
+
+test('import adjustment previews show at most five values and summarize the remainder', () => {
+  const backup=validBackupData();
+  const ruleKeys=['baseXp','baseXpBlockMinutes','baseXpBlockCap','durationStepMinutes','durationStepXp','durationCap','dailyXpSoftCap'];
+  ruleKeys.forEach((key,index)=>{ backup.profile.xpRules[key]=10000+index; });
+  const adjustments=getXpImportAdjustments(exportUserData(backup));
+  const preview=formatXpImportAdjustmentPreview(adjustments);
+  assert.equal(adjustments.length,7);
+  assert.match(preview,/等 2 項/);
+  assert.doesNotMatch(preview,/每日 XP 軟上限：10006/);
 });
 
 test('decay warning must be nonnegative and less than the decay threshold on update and import', () => {

@@ -894,6 +894,29 @@ test('settings apply shared min and max limits to every XP rule input', () => {
   assert.match(html,/XP 規則欄位皆設有合理範圍限制/);
 });
 
+test('legacy XP settings render clamped values with field and form notices in Chinese and English', () => {
+  const legacy=structuredClone(data);
+  legacy.profile.xpRules.dailyXpSoftCap=2000;
+  const html=renderApp({page:'settings',data:legacy,now});
+  assert.match(html,/<input type="number" name="dailyXpSoftCap"[^>]*max="1000"[^>]*value="1000"/);
+  assert.match(html,/原本的設定 2000 超出新的允許範圍（50–1000），目前以 1000 計算；保存設定後會更新為新值/);
+  assert.match(html,/有 1 個 XP 設定超出新的允許範圍，已自動調整，保存後生效/);
+  const english=renderApp({page:'settings',data:legacy,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(english,/The previous setting 2000 is outside the new allowed range \(50–1000\)\. It is currently treated as 1000/);
+  assert.match(english,/1 XP setting is outside the new allowed ranges and has been adjusted/);
+  assert.doesNotMatch(english,/原本的設定|允許範圍|有 1 個 XP 設定/);
+});
+
+test('English XP-adjustment import confirmation uses translated actions and preview content', () => {
+  const html=renderModal({type:'confirm',title:'Import JSON backup?',message:'These XP values will be clamped to the allowed range: Daily XP soft cap: 2000 → 1000; Task “Chapter” base XP: 100000 → 50',operation:{type:'import-data'}},data,'en');
+  assert.match(html,/Import JSON backup\?/);
+  assert.match(html,/Daily XP soft cap: 2000 → 1000/);
+  assert.match(html,/Task “Chapter” base XP: 100000 → 50/);
+  assert.match(html,/data-action="close-modal">Cancel/);
+  assert.match(html,/data-action="confirm-operation">Import/);
+  assert.doesNotMatch(html,/[\u3400-\u9fff]/);
+});
+
 test('history heatmap includes an English scroll hint and comparison panel structure', () => {
   const html=renderApp({page:'history',data,now,uiPreferences:{theme:'light',language:'en'}});
   assert.match(html,/heatmap-scroll-hint/);

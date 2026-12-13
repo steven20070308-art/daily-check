@@ -11,7 +11,12 @@ test('small-screen buttons have 44px touch targets and shield actions stay on on
   const css=await cssPromise;
   assert.match(css,/@media\s*\(max-width:\s*640px\)[\s\S]*?\.button\s*\{[^}]*min-height:\s*44px/);
   assert.match(css,/\.icon-button\s*\{[^}]*width:\s*44px;\s*height:\s*44px;\s*min-width:\s*44px;\s*min-height:\s*44px/);
-  assert.match(css,/\.boss-card-row\.is-shield>\.button\s*\{[^}]*grid-column:\s*2;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*max-content/);
+  assert.match(css,/\.boss-card-row>\.button\s*\{[^}]*grid-column:\s*2\s*\/\s*-1;[^}]*justify-self:\s*start;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*max-content/);
+  assert.match(css,/@media\s*\(max-width:\s*640px\)[\s\S]*?\.boss-card-row\.is-shield>\.button\s*\{[^}]*grid-column:\s*2;[^}]*min-height:\s*44px/);
+  assert.match(css,/html\[data-theme="dark"\] \.boss-card-row\.is-shield\{[^}]*color:/);
+  const bosses=renderApp({page:'bosses',data,now:new Date('2026-12-04T05:00:00.000Z')});
+  assert.match(bosses,/class="boss-card-row [^"]*is-shield/);
+  assert.match(bosses,/data-action="edit-analogy"[^>]*>檢查草稿/);
   assert.match(css,/\.attribute-actions \.icon-button,\.skill-card-menu \.icon-button\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px/);
   assert.match(css,/\.analogy-title-button\s*\{[^}]*min-height:\s*44px/);
   assert.match(css,/\.boss-shield-count\s*\{[^}]*min-height:\s*44px/);

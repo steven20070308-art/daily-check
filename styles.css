@@ -1323,6 +1323,7 @@ html[data-theme="dark"] .skill-tree-empty,html[data-theme="dark"] .skill-tree-em
 .boss-card-row.is-weak{border-color:#db7775;box-shadow:inset 3px 0 #cf5c5d}
 .boss-card-row.is-shield{grid-template-columns:26px minmax(0,1fr) auto;border-style:dashed;color:var(--muted)}
 .boss-card-row>small{color:var(--muted);text-align:right}
+.boss-card-row>.button{grid-column:2 / -1;justify-self:start;white-space:nowrap;min-width:max-content}
 .armor-pips{display:flex;gap:6px}
 .armor-pips i{width:19px;height:12px;border:1.5px solid #b75b62;border-radius:5px;background:#d97878;transform:skew(-14deg)}
 .armor-pips i.is-broken{border-color:#c6c4c1;background:transparent;opacity:.56}
@@ -1389,7 +1390,7 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
   .boss-card-row.is-shield{grid-template-columns:22px minmax(0,1fr)}
   .boss-card-row.is-shield>small{grid-column:2}
   .boss-card-row.is-shield>strong{grid-column:2}
-  .boss-card-row.is-shield>.button{grid-column:2;justify-self:start;white-space:nowrap;min-width:max-content;min-height:44px}
+  .boss-card-row.is-shield>.button{grid-column:2;justify-self:start;min-width:max-content;min-height:44px}
   .boss-attack-log li{grid-template-columns:76px minmax(0,1fr)}
   .boss-attack-log li em{grid-column:2}
   .boss-empty-cta{align-items:stretch;flex-direction:column}
@@ -1414,7 +1415,7 @@ html[data-theme="dark"] .boss-reward-line{color:#8bd49b}
   .skill-card-menu .button{min-width:44px;min-height:44px;padding-inline:10px;font-size:11px;white-space:nowrap}
   .analogy-title-button{display:inline-flex;align-items:center;min-height:44px}
   .boss-shield-count{min-height:44px}
-  .boss-card-row.is-shield>.button{min-height:44px;white-space:nowrap}
+  .boss-card-row>.button{min-height:44px}
   .review-comparison{padding:13px}
 }
 @media(max-width:600px){

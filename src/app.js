@@ -11,7 +11,7 @@ import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelf
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
-import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
+import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
@@ -67,6 +67,7 @@ let googleAuthBusy = false;
 let loginError = '';
 let loginNotice = '';
 let pendingImportContents = '';
+let pendingImportAdjustmentCount = 0;
 let aiGenerationController = null;
 let studyFileController = null;
 let lectureBatchController = null;
@@ -1592,7 +1593,7 @@ async function handleClick(event) {
       if (modal.stage === 'quiz') aiGenerationController?.abort();
     }
     if (modal?.type === 'analogy-review') lectureReviewSession = null;
-    if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') pendingImportContents = '';
+    if (modal?.type === 'confirm' && modal.operation?.type === 'import-data') { pendingImportContents = ''; pendingImportAdjustmentCount = 0; }
     modal = syncConflict ? { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state } : null;
     render(); return;
   }
@@ -2736,6 +2737,7 @@ async function deleteGoogleCloudData() {
 async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
+  const importAdjustmentCount = operation.type === 'import-data' ? pendingImportAdjustmentCount : 0;
   if (operation.type === 'close-ai-draft') {
     const returnTo=modal?.returnModal?.returnTo;
     if (returnTo?.type === 'quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
@@ -2904,8 +2906,10 @@ async function runConfirmation() {
       saveImportSnapshot(repository.storageKey, repository.load());
       importUserData(pendingImportContents, repository.load());
       pendingImportContents = '';
+      pendingImportAdjustmentCount = 0;
     } catch (error) {
       pendingImportContents = '';
+      pendingImportAdjustmentCount = 0;
       modal = null;
       render();
       toast(error.message || '匯入失敗。', 'error');
@@ -2916,9 +2920,11 @@ async function runConfirmation() {
   if (!hasAppSession()) location.hash = '#/today';
   render();
   const undoAchievementMessage = operation.type === 'undo-activity' && beforeOperation ? achievementToast(beforeOperation, repository.load()) : '';
+  const importAdjustmentNotice = operation.type === 'import-data' && importAdjustmentCount
+    ? ` ${t('xp-import-adjusted-toast',{n:importAdjustmentCount},uiPreferences.language)}` : '';
   toast(operation.type === 'close-ai-draft'
     ? t('ai-draft-saved-toast',{},uiPreferences.language)
-    : `${operation.type === 'discard-quiz-attempt' ? '已離開測驗，未交卷的作答已捨棄。' : operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? 'JSON 備份已匯入；匯入前資料已保存，可從設定還原。' : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${undoAchievementMessage}`);
+    : `${operation.type === 'discard-quiz-attempt' ? '已離開測驗，未交卷的作答已捨棄。' : operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? t('import-data-success',{},uiPreferences.language) : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${importAdjustmentNotice}${undoAchievementMessage}`);
 }
 
 async function handleSubmit(event) {
@@ -3387,10 +3393,17 @@ async function handleChange(event) {
     try {
       const contents = await file.text();
       prepareUserDataImport(contents, repository.load());
+      const adjustments = getXpImportAdjustments(contents);
       pendingImportContents = contents;
-      openConfirmation('匯入 JSON 備份？', '匯入會取代目前資料。喻見會先在此瀏覽器保存一份匯入前快照，之後可到設定還原。', { type: 'import-data' });
+      pendingImportAdjustmentCount = adjustments.length;
+      let message = t('import-data-confirm-base',{},uiPreferences.language);
+      if (adjustments.length) {
+        message += ` ${formatXpImportAdjustmentPreview(adjustments,uiPreferences.language)}`;
+      }
+      openConfirmation(t('import-data-confirm-title',{},uiPreferences.language), message, { type: 'import-data' });
     } catch (error) {
       pendingImportContents = '';
+      pendingImportAdjustmentCount = 0;
       toast(error.message || '無法讀取這個 JSON 備份。', 'error');
     }
     return;

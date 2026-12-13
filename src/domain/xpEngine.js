@@ -38,6 +38,36 @@ export const XP_RULE_LIMITS = Object.freeze({
   }),
 });
 
+export function getXpRuleAdjustments(rules = {}) {
+  const adjustments = [];
+  for (const [key, range] of Object.entries(XP_RULE_LIMITS)) {
+    if (key === 'taskBaseXp') continue;
+    if (key === 'difficultyBonus') {
+      for (const [difficulty, bounds] of Object.entries(range)) {
+        const original = Number(rules.difficultyBonus?.[difficulty]);
+        if (Number.isFinite(original) && (original < bounds.min || original > bounds.max)) {
+          adjustments.push({ key: `difficultyBonus.${difficulty}`, original, value: Math.max(bounds.min, Math.min(bounds.max, original)), min: bounds.min, max: bounds.max });
+        }
+      }
+      continue;
+    }
+    const original = Number(rules[key]);
+    if (Number.isFinite(original) && (original < range.min || original > range.max)) {
+      adjustments.push({ key, original, value: Math.max(range.min, Math.min(range.max, original)), min: range.min, max: range.max });
+    }
+  }
+  return adjustments;
+}
+
+export function clampXpRules(rules = {}) {
+  const normalized = { ...rules, difficultyBonus: { ...(rules.difficultyBonus || {}) } };
+  for (const adjustment of getXpRuleAdjustments(normalized)) {
+    if (adjustment.key.startsWith('difficultyBonus.')) normalized.difficultyBonus[adjustment.key.slice('difficultyBonus.'.length)] = adjustment.value;
+    else normalized[adjustment.key] = adjustment.value;
+  }
+  return normalized;
+}
+
 const XP_RULE_FIELDS = Object.keys(XP_RULE_LIMITS).filter((key) => !['taskBaseXp', 'difficultyBonus'].includes(key));
 const XP_RULE_FORM_FIELDS = Object.freeze({ easy: 'easyBonus', medium: 'mediumBonus', hard: 'hardBonus' });
 

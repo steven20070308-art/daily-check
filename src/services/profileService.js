@@ -1,8 +1,9 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
-import { assertXpValueInRange, DEFAULT_XP_RULES, MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS, validateXpRules } from '../domain/xpEngine.js';
+import { clampXpRules, clampXpValue, DEFAULT_XP_RULES, getXpRuleAdjustments, MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS, validateXpRules } from '../domain/xpEngine.js';
 import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
+import { t } from '../domain/localization.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
 
@@ -119,6 +120,51 @@ export function exportUserData(state) {
   }, null, 2);
 }
 
+export function getXpImportAdjustments(contents) {
+  const payload = typeof contents === 'string' ? JSON.parse(contents) : contents;
+  const data = payload?.data || payload;
+  const adjustments = [];
+  for (const adjustment of getXpRuleAdjustments(data?.profile?.xpRules || {})) {
+    adjustments.push({ type: 'rule', key: adjustment.key, original: adjustment.original, value: adjustment.value });
+  }
+  for (const quest of data?.quests || []) {
+    const original = Number(quest?.baseXp);
+    const range = XP_RULE_LIMITS.taskBaseXp;
+    if (quest?.baseXp !== undefined && Number.isFinite(original) && original >= 0 && (original < range.min || original > range.max)) {
+      adjustments.push({ type: 'quest', questTitle: String(quest.title || ''), original, value: clampXpValue(original, 'taskBaseXp') });
+    }
+  }
+  return adjustments;
+}
+
+export function formatXpImportAdjustmentPreview(adjustments, language = 'zh-TW') {
+  if (!adjustments?.length) return '';
+  const labels = {
+    baseXp: ['新任務預設 XP', 'Default XP for new tasks'],
+    baseXpBlockMinutes: ['基礎 XP 時間段', 'Base XP block duration'],
+    baseXpBlockCap: ['基礎 XP 段數上限', 'Base XP block cap'],
+    durationStepMinutes: ['時長加成時間段', 'Duration bonus interval'],
+    durationStepXp: ['每段時長加成 XP', 'XP per duration step'],
+    durationCap: ['時長加成 XP 上限', 'Duration bonus cap'],
+    dailyXpSoftCap: ['每日 XP 軟上限', 'Daily XP soft cap'],
+    dailyXpOverCapMultiplier: ['超額 XP 比例', 'Over-cap XP multiplier'],
+    streakBonusPerDay: ['每日連續練習加成', 'Daily streak bonus'],
+    streakBonusCap: ['連續練習加成上限', 'Streak bonus cap'],
+    analogyVerificationXp: ['類比驗證 XP', 'Analogy verification XP'],
+    levelStepXp: ['每級 XP 步距', 'XP per level'],
+    'difficultyBonus.easy': ['簡單難度加成', 'Easy difficulty bonus'],
+    'difficultyBonus.medium': ['中等難度加成', 'Medium difficulty bonus'],
+    'difficultyBonus.hard': ['困難難度加成', 'Hard difficulty bonus'],
+  };
+  const preview = adjustments.slice(0, 5).map((adjustment) => {
+    if (adjustment.type === 'quest') return t('xp-import-task-adjustment', { title: adjustment.questTitle, from: adjustment.original, to: adjustment.value }, language);
+    const label = labels[adjustment.key]?.[language === 'en' ? 1 : 0] || adjustment.key;
+    return t('xp-import-rule-adjustment', { label, from: adjustment.original, to: adjustment.value }, language);
+  });
+  if (adjustments.length > 5) preview.push(t('xp-import-adjustment-more', { n: adjustments.length - 5 }, language));
+  return `${t('xp-import-adjustment-heading', {}, language)} ${preview.join(language === 'en' ? '; ' : '；')}`;
+}
+
 export function prepareUserDataImport(contents, currentState) {
   let payload;
   try { payload = JSON.parse(contents); } catch { throw new Error('JSON 檔案格式無法讀取。'); }
@@ -146,48 +192,33 @@ export function prepareUserDataImport(contents, currentState) {
   if (!isValidTimeZone(imported.profile.timezone)
     || !/^([01]\d|2[0-3]):[0-5]\d$/.test(imported.profile.reminderTime || '')
     || !rules || typeof rules !== 'object'
-    || (rules.baseXpBlockMinutes !== undefined && !Number.isFinite(Number(rules.baseXpBlockMinutes)))
-    || (rules.baseXpBlockCap !== undefined && !Number.isFinite(Number(rules.baseXpBlockCap)))
-    || (rules.dailyXpSoftCap !== undefined && !Number.isFinite(Number(rules.dailyXpSoftCap)))
-    || (rules.dailyXpOverCapMultiplier !== undefined && !Number.isFinite(Number(rules.dailyXpOverCapMultiplier)))
-    || xpFields.some((key) => !Number.isFinite(Number(rules[key])))
-    || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => Number.isFinite(Number(rules.difficultyBonus[key])))
+    || (rules.baseXpBlockMinutes !== undefined && (typeof rules.baseXpBlockMinutes !== 'number' || !Number.isFinite(rules.baseXpBlockMinutes)))
+    || (rules.baseXpBlockCap !== undefined && (typeof rules.baseXpBlockCap !== 'number' || !Number.isFinite(rules.baseXpBlockCap)))
+    || (rules.dailyXpSoftCap !== undefined && (typeof rules.dailyXpSoftCap !== 'number' || !Number.isFinite(rules.dailyXpSoftCap)))
+    || (rules.dailyXpOverCapMultiplier !== undefined && (typeof rules.dailyXpOverCapMultiplier !== 'number' || !Number.isFinite(rules.dailyXpOverCapMultiplier)))
+    || xpFields.some((key) => typeof rules[key] !== 'number' || !Number.isFinite(rules[key]))
+    || !rules.difficultyBonus || !['easy', 'medium', 'hard'].every((key) => typeof rules.difficultyBonus[key] === 'number' && Number.isFinite(rules.difficultyBonus[key]))
     || !decay || typeof decay !== 'object'
     || !['decayDays', 'warningDays', 'dailyLoss', 'floor'].every((key) => Number.isFinite(Number(decay[key])))
     || collections.some((key) => imported[key].some((item) => !item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !item.id.trim()))) {
     throw new Error('備份內容的設定或資料項目不完整，未匯入任何資料。');
   }
-  if (Number(rules.durationStepMinutes) <= 0 || Number(rules.levelStepXp) <= 0) {
-    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
-  }
   if (Number(decay.warningDays) < 0 || Number(decay.decayDays) <= Number(decay.warningDays)
     || findDecayWarningConflicts(decay.warningDays, imported.skills, decay.decayDays).length) {
     throw new Error('備份中的技能衰減設定無效（警告天數必須小於所有技能的衰減天數），未匯入任何資料。');
   }
-  const importXpRules = {
-    ...DEFAULT_XP_RULES,
-    ...rules,
-    difficultyBonus: { ...DEFAULT_XP_RULES.difficultyBonus, ...(rules.difficultyBonus || {}) },
-  };
-  try { validateXpRules(importXpRules); }
-  catch (error) {
-    const labels = { baseXp:'新任務預設 XP', baseXpBlockMinutes:'基礎 XP 時間段', baseXpBlockCap:'基礎 XP 段數上限', durationStepMinutes:'時長加成時間段', durationStepXp:'每段時長加成 XP', durationCap:'時長加成 XP 上限', dailyXpSoftCap:'每日 XP 軟上限', dailyXpOverCapMultiplier:'超額 XP 比例', streakBonusPerDay:'每日連續練習加成', streakBonusCap:'連續練習加成上限', analogyVerificationXp:'類比驗證 XP', levelStepXp:'每級 XP 步距', easyBonus:'簡單難度加成', mediumBonus:'中等難度加成', hardBonus:'困難難度加成' };
-    throw new Error(`備份中的 XP 規則「${labels[error.field] || error.field}」超出允許範圍（${error.min}–${error.max}），未匯入任何資料。`);
+  const xpNumericValues = [
+    ...xpFields.map((key) => rules?.[key]),
+    rules?.baseXpBlockMinutes, rules?.baseXpBlockCap, rules?.dailyXpSoftCap, rules?.dailyXpOverCapMultiplier,
+    ...['easy', 'medium', 'hard'].map((key) => rules?.difficultyBonus?.[key]),
+  ].filter((value) => value !== undefined);
+  if (xpNumericValues.some((value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+    throw new Error('備份中的 XP 規則數值無效（須為非負數字），未匯入任何資料。');
   }
   for (const quest of imported.quests) {
     if (quest.baseXp === undefined) continue;
-    try { assertXpValueInRange(quest.baseXp, 'taskBaseXp'); }
-    catch (error) { throw new Error(`備份中的任務基礎 XP 超出允許範圍（${XP_RULE_LIMITS.taskBaseXp.min}–${XP_RULE_LIMITS.taskBaseXp.max}），未匯入任何資料。`); }
-  }
-  if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
-    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
-  }
-  if (rules.baseXpBlockCap !== undefined && Number(rules.baseXpBlockCap) <= 0) {
-    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
-  }
-  if ((rules.dailyXpSoftCap !== undefined && Number(rules.dailyXpSoftCap) <= 0)
-    || (rules.dailyXpOverCapMultiplier !== undefined && (Number(rules.dailyXpOverCapMultiplier) < 0 || Number(rules.dailyXpOverCapMultiplier) > 1))) {
-    throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
+    const numeric = quest.baseXp;
+    if (typeof numeric !== 'number' || !Number.isFinite(numeric) || numeric < 0) throw new Error('備份中的任務基礎 XP 數值無效（須為非負數字），未匯入任何資料。');
   }
   if (imported.profile.bossBattleRepairVersion !== undefined
     && (!Number.isInteger(Number(imported.profile.bossBattleRepairVersion))
@@ -221,11 +252,14 @@ export function prepareUserDataImport(contents, currentState) {
       throw new Error(`備份中的${label} XP 數值無效（不可為負數），未匯入任何資料。`);
     }
   }
-  safeData.profile.xpRules = {
+  safeData.profile.xpRules = clampXpRules({
     ...DEFAULT_XP_RULES,
     ...safeData.profile.xpRules,
     difficultyBonus: { ...DEFAULT_XP_RULES.difficultyBonus, ...(safeData.profile.xpRules.difficultyBonus || {}) },
-  };
+  });
+  for (const quest of safeData.quests) {
+    if (quest.baseXp !== undefined) quest.baseXp = clampXpValue(quest.baseXp, 'taskBaseXp');
+  }
   safeData.profile = {
     ...safeData.profile,
     weeklyReviewGoal: String(safeData.profile.weeklyReviewGoal || '').trim(),
