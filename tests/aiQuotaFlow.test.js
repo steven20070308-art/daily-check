@@ -90,6 +90,16 @@ test('failed and cancelled requests do not increment and release their reservati
   assert.equal(increments, 0);
 });
 
+test('cancelling lecture quiz generation refunds the reserved AI usage', async () => {
+  const storage=new MemoryStorage();
+  let increments=0;
+  const request=await signedInRequest(storage,{uid:'lecture-quiz-cancel'});
+  const result=await finishAiQuotaRequest(request,'cancelled',{storage,incrementAiUsageCount:async()=>{increments+=1;},logger:{warn(){}}});
+  assert.equal(result,true);
+  assert.equal(increments,0);
+  assert.equal(reservationCount(storage,'lecture-quiz-cancel'),0);
+});
+
 test('a failed Firestore increment is retried once and releases the reservation after success', async () => {
   const storage = new MemoryStorage();
   const request = await signedInRequest(storage, { uid:'quota-retry', readAiUsageCount:async () => 20 });

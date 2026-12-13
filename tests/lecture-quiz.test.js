@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
-  formatQuizAnswerResponse, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz,
+  allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
 } from '../src/domain/lectureQuiz.js';
 import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
 
@@ -23,6 +23,47 @@ test('generated quiz filters missing evidence, bad option counts, out-of-range a
   ] }, { questionCount:5, questionTypes:['single'] });
   assert.equal(result.length,3);
   assert.throws(() => validateGeneratedLectureQuiz({ questions:[question({ evidence:'' }), question({ id:'bad', answer:8 })] }, { questionCount:5 }), { code:'AI_INSUFFICIENT_QUIZ_QUESTIONS' });
+});
+
+test('quiz concept lookup normalizes parentheses and case and prefers the same lecture', () => {
+  const elsewhere={id:'other',concept:'Graph (graph)',sourceLecture:'Other',status:'verified'};
+  const sameLecture={id:'same',concept:' Graph（Graph） ',sourceLecture:'Chapter 2',status:'verified'};
+  const draft={id:'draft',concept:'Graph (GRAPH)',sourceLecture:'Chapter 2',status:'draft'};
+  assert.equal(findCardForQuizConcept([elsewhere,sameLecture,draft],'Graph（graph）','Chapter 2').id,'same');
+  assert.equal(findCardForQuizConcept([elsewhere],'Graph (Graph)','Missing').id,'other');
+  assert.equal(findCardForQuizConcept([{...sameLecture,status:'archived'}],'Graph (Graph)','Chapter 2'),null);
+  assert.equal(findCardForQuizConcept([{...sameLecture,status:'verified'}],'Not Graph','Chapter 2'),null);
+});
+
+test('attempt validation permits only a valid reviewAddedAt marker for the answer', () => {
+  const set={id:'quiz',title:'Chapter',sourceLecture:'Chapter',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'2026-12-12T00:00:00.000Z',updatedAt:'2026-12-12T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Queue']},questions:[question()],attempts:[{id:'attempt',startedAt:'2026-12-12T00:00:00.000Z',finishedAt:'2026-12-12T00:00:00.000Z',answers:[{questionId:'q1',response:'1',score:0,feedback:'',selfAssessed:false,reviewAddedAt:'2026-12-12T01:00:00.000Z'}],score:0,xpGained:10}]};
+  assert.equal(validateQuizSetRecord(set),true);
+  set.attempts[0].answers[0].reviewAddedAt='not-a-date';
+  assert.equal(validateQuizSetRecord(set),false);
+});
+
+test('marking an answer as added to review is persistent and idempotent', () => {
+  const quizSet={attempts:[{id:'attempt-1',answers:[{questionId:'q1',response:'0'}]}]};
+  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T01:00:00.000Z'),true);
+  assert.equal(quizSet.attempts[0].answers[0].reviewAddedAt,'2026-12-12T01:00:00.000Z');
+  assert.equal(markQuizAnswerReviewAdded(quizSet,'attempt-1','q1','2026-12-12T02:00:00.000Z'),false);
+  assert.equal(quizSet.attempts[0].answers[0].reviewAddedAt,'2026-12-12T01:00:00.000Z');
+});
+
+test('question type allocation is even, prioritizes single then true-false then short, and remains balanced across batches', () => {
+  const types=['short','true-false','single'];
+  assert.deepEqual(allocateQuestionTypes(5,types),{single:2,'true-false':2,short:1});
+  assert.deepEqual(allocateQuestionTypes(2,types),{single:1,'true-false':1,short:0});
+  assert.deepEqual(allocateQuestionTypes(5,['single','true-false']),{single:3,'true-false':2});
+  const batches=allocateQuestionTypeBatches(10,['single','true-false']);
+  assert.deepEqual(batches,[{single:3,'true-false':2},{single:2,'true-false':3}]);
+  assert.deepEqual(allocateQuestionTypeBatches(6,['single','true-false']),[{single:2,'true-false':3},{single:1,'true-false':0}]);
+  const totals=batches.reduce((sum,item)=>({single:sum.single+item.single,'true-false':sum['true-false']+item['true-false']}),{single:0,'true-false':0});
+  assert.deepEqual(totals,{single:5,'true-false':5});
+  const threeTypeBatches=allocateQuestionTypeBatches(15,['short','true-false','single']);
+  assert.deepEqual(threeTypeBatches,[{single:2,'true-false':2,short:1},{single:2,'true-false':1,short:2},{single:1,'true-false':2,short:2}]);
+  const prompt=buildLectureQuizPrompt({type:'cards',cards:[]},{questionCount:5,questionTypes:['single','true-false'],typeAllocation:{single:3,'true-false':2}});
+  assert.match(prompt,/單選題 3 題、是非題 2 題/);
 });
 
 test('Gemini quiz adapter parses strict JSON and applies the output validator', async () => {
@@ -91,6 +132,23 @@ test('Gemini quiz adapter retries once with a compact prompt after truncated JSO
   assert.match(prompt,/explanation 最多 120 字/);
   assert.match(prompt,/evidence 最多 80 字/);
   assert.match(prompt,/不可用「選項X」、字母或編號指稱選項/);
+});
+
+test('a missing requested question type triggers a compact retry that names the missing type', async () => {
+  const requests=[];
+  const make=(types)=>types.map((type,index)=>type==='single'
+    ? question({id:`s${index}`,question:`Single ${index}`,answer:0})
+    : question({id:`tf${index}`,type:'true-false',question:`True false ${index}`,options:['正確','錯誤'],answer:0}));
+  const model={generateContent:async(request)=>{
+    requests.push(String(request));
+    const payload=requests.length===1?make(['single','single','single','single','single']):make(['single','single','single','true-false','true-false']);
+    return {response:{text:()=>JSON.stringify({questions:payload})}};
+  }};
+  const result=await generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:5,questionTypes:['single','true-false']},{random:()=>0});
+  assert.equal(requests.length,2);
+  assert.match(requests[1],/缺少題型：是非題/);
+  assert.ok(result.some((item)=>item.type==='single'));
+  assert.ok(result.some((item)=>item.type==='true-false'));
 });
 
 test('quiz generation batches requests above five, reports progress, removes duplicates, and shuffles without changing correct answers', async () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
-import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults, SYNC_CONFLICT_FIELD_NAMES } from '../src/ui/view.js';
+import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderQuizPage, renderSearchResults, SYNC_CONFLICT_FIELD_NAMES } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 import { getAvailableSkills } from '../src/domain/skillUnlocks.js';
 
@@ -141,7 +141,7 @@ test('lecture quiz list, configuration, and one-question attempt have actionable
   const selectedZero=renderModal({type:'quiz-attempt',quizSetId:'quiz-ui',questionIndex:0,answers:{q1:{response:0}}},{...data,quizSets:[quiz]});
   assert.match(selectedZero,/value="0" checked/);
   const result=renderModal({type:'quiz-result',quizSetId:'quiz-ui',attempt:{answers:[{questionId:'q1',response:0}]},score:{score:0,correct:0,total:1},mastery:[],attemptXpGained:0},{...data,quizSets:[quiz]});
-  assert.match(result,/你的回答：FIFO/);
+  assert.match(result,/你的回答[:：] FIFO/);
   assert.doesNotMatch(result,/你的回答：0/);
   assert.match(result,/>A<\/b> FIFO/);
   const englishLoading=renderModal({type:'lecture-loading',stage:'quiz',fileName:'Chapter',batchCount:2},{...data},'en');
@@ -150,6 +150,53 @@ test('lecture quiz list, configuration, and one-question attempt have actionable
   assert.match(loading,/正在產生第 1\/1 批，已等待 0 秒/);
   const bossSetup=renderModal({type:'boss-create',minDate:'2026-12-04'},data);
   assert.match(bossSetup,/data-action="quiz-lecture-cards"/);
+});
+
+test('lecture quiz English page and dialogs use English interface strings with English sample data', () => {
+  const englishQuiz={id:'quiz-en',title:'Chapter One',sourceLecture:'Chapter One',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'2026-12-12T00:00:00.000Z',updatedAt:'2026-12-12T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single','true-false'],difficulty:'standard',selectedItemIds:['Queue']},questions:[{id:'q-en',type:'single',question:'Which item leaves first?',options:['First','Last','Any','None'],answer:0,explanation:'First in, first out.',concept:'Queue',evidence:'Items leave in arrival order.',difficulty:'standard'}],attempts:[]};
+  const englishData={...data,analogies:[],quizSets:[englishQuiz]};
+  const page=renderQuizPage(englishData,now,[],'en');
+  const settings=renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'Chapter One',items:[{id:'card-1',concept:'Queue',status:'verified'}],cards:[{id:'card-1',concept:'Queue',status:'verified'},{id:'card-draft',concept:'Stack',status:'draft'}],selectedItemIds:['card-1'],remainingAiUses:12},englishData,'en',[]);
+  const attempt=renderModal({type:'quiz-attempt',quizSetId:'quiz-en',questionIndex:0,answers:{}},englishData,'en');
+  const result=renderModal({type:'quiz-result',quizSetId:'quiz-en',attempt:{id:'attempt',answers:[{questionId:'q-en',response:'1'}]},score:{score:0,correct:0,total:1},mastery:[]},englishData,'en');
+  const importChoice=renderModal({type:'lecture-import-choice',fileName:'chapter.md',lectureName:'Chapter One',saved:true,defaultAction:'quiz'},englishData,'en');
+  const manager=renderModal({type:'lecture-library-manager'},englishData,'en',[]);
+  const includedDrafts=renderModal({type:'quiz-settings',sourceType:'cards',lectureName:'Chapter One',items:[{id:'card-1',concept:'Queue',status:'verified'},{id:'card-draft',concept:'Stack',status:'draft'}],cards:[{id:'card-1',concept:'Queue',status:'verified'},{id:'card-draft',concept:'Stack',status:'draft'}],includeDrafts:true,selectedItemIds:['card-1','card-draft'],remainingAiUses:12},englishData,'en',[]);
+  const slowLoading=renderModal({type:'lecture-loading',stage:'quiz',fileName:'Chapter One',batchCount:1,elapsedSeconds:61},englishData,'en');
+  const emptyPage=renderQuizPage({...englishData,quizSets:[]},now,[],'en');
+  const shell=renderApp({page:'quizzes',data:englishData,now,uiPreferences:{theme:'light',language:'en'},lectureFiles:[]});
+  for(const html of [page,emptyPage,settings,attempt,result,importChoice,manager,includedDrafts,slowLoading,shell]) assert.doesNotMatch(html,/[\u3400-\u9fff]/);
+  assert.match(emptyPage,/No lecture quizzes yet/);
+  assert.match(settings,/Include 1 unreviewed draft cards/);
+  assert.doesNotMatch(settings,/Stack/);
+  assert.match(includedDrafts,/Stack/);
+  assert.match(settings,/About 2 batches; each usually takes 15–60 seconds\./);
+  assert.match(slowLoading,/Still generating\. Gemini may take longer when busy/);
+  assert.doesNotMatch(settings,/data-action="quiz-reupload"/);
+});
+
+test('lecture quiz page copy follows the signed-in, demo, and offline session state', () => {
+  const demo=renderQuizPage({...data,quizSets:[]},now,[],'zh-TW');
+  const signedIn=renderQuizPage({...data,quizSets:[]},now,[],'zh-TW',{isGoogleUser:true});
+  const offline=renderQuizPage({...data,quizSets:[]},now,[],'zh-TW',{isGoogleUser:true,offlineSessionState:'offline'});
+  assert.match(demo,/示範模式的作答紀錄只保存在這個瀏覽器/);
+  assert.match(signedIn,/作答紀錄會同步到你的帳號/);
+  assert.match(offline,/目前離線，作答紀錄會在恢復連線後同步/);
+});
+
+test('quiz result review suggestions target only the matching concept and respect card status', () => {
+  const quiz={id:'quiz-review-ui',title:'Chapter',sourceLecture:'Chapter',sourceType:'cards',sourceFileId:'',sourceCardIds:[],createdAt:'2026-12-12T00:00:00.000Z',updatedAt:'2026-12-12T00:00:00.000Z',settings:{questionCount:5,questionTypes:['single'],difficulty:'standard',selectedItemIds:['Graph']},questions:[{id:'q-graph',type:'single',question:'Graph?',options:['A','B','C','D'],answer:0,explanation:'Because A.',concept:'Graph（GRAPH）',evidence:'Graph evidence.',difficulty:'standard'}],attempts:[]};
+  const render=(cards,reviewAddedAt)=>renderModal({type:'quiz-result',quizSetId:quiz.id,attempt:{id:'attempt',answers:[{questionId:'q-graph',response:'1',...(reviewAddedAt?{reviewAddedAt}:{})}]},score:{score:0,correct:0,total:1},mastery:[]},{...data,analogies:cards,quizSets:[quiz]});
+  const unrelated=render([{...data.analogies[0],id:'unrelated',concept:'Array',sourceLecture:'Chapter',status:'verified'}]);
+  assert.match(unrelated,/data-action="quiz-create-card"/);
+  assert.doesNotMatch(unrelated,/data-action="quiz-add-review"/);
+  const draft=render([{...data.analogies[0],id:'graph-draft',concept:'Graph (graph)',sourceLecture:'Chapter',status:'draft'}]);
+  assert.match(draft,/data-action="verify-analogy" data-id="graph-draft"/);
+  assert.doesNotMatch(draft,/data-action="quiz-add-review"/);
+  const verified=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}]);
+  assert.match(verified,/data-action="quiz-add-review" data-id="graph-verified" data-question-id="q-graph"/);
+  const added=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}],'2026-12-12T01:00:00.000Z');
+  assert.match(added,/disabled>已加入複習/);
 });
 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {
@@ -340,6 +387,18 @@ test('both lecture pages share one import entry and quiz page merges local, card
   assert.match(quizHtml,/有原文（這台裝置）/);
   assert.match(quizHtml,/只有測驗題組（無原文）/);
   assert.match(quizHtml,/離散數學第二章/);
+  const noOriginalAnalogy=renderApp({page:'analogies',data:{...data,analogies:[{...cards[0],sourceLecture:'Chapter Without File'}]},lectureFiles:[],now});
+  assert.match(noOriginalAnalogy,/這台裝置沒有原文/);
+  assert.match(noOriginalAnalogy,/data-action="reimport-lecture-original" data-origin="analogies" data-lecture="Chapter Without File"/);
+});
+
+test('quiz card counts separate ready cards from drafts and disable card quizzes when only drafts remain', () => {
+  const lecture='Chapter Drafts';
+  const cards=[{...data.analogies[0],id:'draft-only',sourceLecture:lecture,status:'draft'}];
+  const html=renderQuizPage({...data,analogies:cards,quizSets:[]},now,[],'en');
+  assert.match(html,/0 quiz-ready cards \(plus 1 draft\)/);
+  assert.match(html,/No organized or verified cards are available for quizzes\./);
+  assert.match(html,/<button type="button" class="button button-secondary" disabled>Create quiz from cards<\/button>/);
 });
 
 test('lecture import offers extraction, quiz generation, and save-only choices; manager supports rename and delete', () => {

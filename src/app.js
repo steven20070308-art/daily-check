@@ -15,7 +15,7 @@ import { clearImportSnapshot, deleteDemoAccount, exportUserData, importUserData,
 import { archiveAttribute, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
-import { t, translateRenderedApp, translateText } from './domain/localization.js';
+import { quizText, t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
 import { reminderIsDue } from './services/reminderService.js';
 import { clearLectureBatch, lectureBatchPendingCount, readLectureBatch, writeLectureBatch } from './domain/lectureBatchState.js';
@@ -23,9 +23,9 @@ import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
-import { lectureFileStore } from './services/lectureFileStore.js';
-import { getCachedLectureConcepts, renameLectureReferences } from './domain/lectureLibrary.js';
-import { calculateQuizScore, calculateQuizXp, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
+import { lectureFileStore, reimportLectureFileWithStore } from './services/lectureFileStore.js';
+import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
+import { calculateQuizScore, calculateQuizXp, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -306,6 +306,8 @@ function createLectureQuizWaitReporter(getStatus, initialBatchCount) {
     const status = getStatus?.();
     if (!status?.isConnected) return;
     const seconds = Math.floor((Date.now() - startedAt) / 1000);
+    const longWait=app.querySelector('[data-ai-long-wait]');
+    if(longWait) longWait.hidden=seconds<=60;
     status.textContent = retrying
       ? t('ai-retrying-seconds', { seconds }, uiPreferences.language)
       : t('lecture-quiz-progress', { batch:batchIndex, total:batchCount, seconds }, uiPreferences.language);
@@ -1564,6 +1566,14 @@ async function handleClick(event) {
   if (action === 'move-attribute') { moveAttribute(id,Number(actionButton.dataset.direction)); render(); return; }
   if (action === 'generate-analogy') { openAiGenerationModal(); return; }
   if (action === 'choose-study-file') { openLectureImport(actionButton.dataset.origin || currentPage()); return; }
+  if (action === 'reimport-lecture-original') {
+    if (offlineMode) { toast(t('network-required',{},uiPreferences.language),'error');return; }
+    const input=app.querySelector('[data-study-file]');
+    if(!input){toast('目前無法開啟講義檔案選擇器。','error');return;}
+    input.dataset.origin=actionButton.dataset.origin||currentPage();
+    input.dataset.reimportLectureName=actionButton.dataset.lecture||'';
+    input.click();return;
+  }
   if (action === 'open-lecture-library') { modal={ type:'lecture-library-manager' };render();return; }
   if (action === 'lecture-import-save-only') { const saved=Boolean(modal?.saved);modal=null;render();toast(saved?'講義已保存到這台裝置的本機講義庫。':'瀏覽器未能保存講義原文；之後若要使用，請重新選取檔案。',saved?'success':'error');return; }
   if (action === 'lecture-import-extract') {
@@ -1608,12 +1618,15 @@ async function handleClick(event) {
   if (action === 'quiz-lecture-cards') {
     const lecture=actionButton.dataset.lecture||'';
     const cards=data.analogies.filter((item)=>item.sourceLecture===lecture&&item.status!=='archived');
+    if(!cards.some((item)=>['organized','verified'].includes(item.status))) { toast(quizText('quiz-no-ready-cards',{},uiPreferences.language),'error');return; }
     openLectureQuizSettings({ type:'cards', lectureName:lecture, cards });
     return;
   }
   if (action === 'quiz-switch-cards') {
-    const cards=modal?.cards?.length?modal.cards:repository.load().analogies.filter((item)=>item.sourceLecture===modal?.lectureName);
-    if (cards.length) { modal.sourceType='cards';modal.items=cards;modal.cards=cards;modal.sourcePayload=null;modal.selectedItemIds=cards.map((item)=>String(item.id));render(); }
+    const cards=(modal?.cards?.length?modal.cards:repository.load().analogies.filter((item)=>item.sourceLecture===modal?.lectureName)).filter((item)=>item.status!=='archived');
+    const usable=cards.filter((item)=>['organized','verified'].includes(item.status));
+    if (usable.length) { modal.sourceType='cards';modal.items=usable;modal.cards=cards;modal.includeDrafts=false;modal.sourcePayload=null;modal.selectedItemIds=usable.map((item)=>String(item.id || item.concept));render(); }
+    else toast(quizText('quiz-no-ready-cards',{},uiPreferences.language),'error');
     return;
   }
   if (action === 'quiz-reupload') {
@@ -1637,9 +1650,27 @@ async function handleClick(event) {
   }
   if (action === 'quiz-delete') { openConfirmation('刪除這份測驗？','刪除後，題目與所有作答紀錄都會從同步資料中移除。',{type:'delete-quiz-set',id});return; }
   if (action === 'quiz-add-review') {
-    try { completeAnalogyReview(id,{rating:'forgotten',answer:'來自講義測驗的錯題複習',advanceOnlyWhenDue:true});toast('已加入類比卡複習紀錄；正式複習排程依原規則處理。'); }
+    try {
+      const alreadyAdded=modal?.attempt?.answers?.some((item)=>item.questionId===actionButton.dataset.questionId&&item.reviewAddedAt);
+      if(alreadyAdded) return;
+      completeAnalogyReview(id,{rating:'forgotten',answer:'來自講義測驗的錯題複習',advanceOnlyWhenDue:true});
+      const reviewAddedAt=new Date().toISOString();
+      repository.transact((state)=>{
+        const target=state.quizSets.find((item)=>item.id===modal?.quizSetId);
+        const attempt=target?.attempts?.find((item)=>item.id===modal?.attempt?.id);
+        if(attempt) markQuizAnswerReviewAdded(target,attempt.id,actionButton.dataset.questionId,reviewAddedAt);
+      });
+      const saved=repository.load().quizSets.find((item)=>item.id===modal?.quizSetId)?.attempts?.find((item)=>item.id===modal?.attempt?.id);
+      if(saved) modal.attempt=saved;
+      render();
+      toast(quizText('quiz-review-added-message',{},uiPreferences.language));
+    }
     catch(error) { toast(error.message||'無法加入複習。','error'); }
     return;
+  }
+  if (action === 'quiz-create-card') {
+    modal={type:'analogy',item:{concept:actionButton.dataset.concept||'',sourceLecture:actionButton.dataset.lecture||'',status:'draft',origin:'manual'}};
+    render();return;
   }
   if (action === 'quiz-self-rate') {
     let result;
@@ -1665,7 +1696,7 @@ async function handleClick(event) {
   }
   if (action === 'delete-lecture-file') {
     const file=lectureFiles.find((item)=>item.id===id);
-    openConfirmation('刪除本機講義原文？',`刪除「${file?.lectureName||file?.fileName||'這份講義'}」的原文與概念快取？類比卡與題組會保留，但之後無法用原文重新出題或擷取。`,{type:'delete-lecture-file',id});
+    openConfirmation(quizText('quiz-delete-local-title',{},uiPreferences.language),`${quizText('quiz-delete-source-confirm',{},uiPreferences.language)} ${quizText('quiz-source-removed-confirmation',{},uiPreferences.language)} ${file?.lectureName||file?.fileName||''}`,{type:'delete-lecture-file',id});
     return;
   }
   if (action === 'rename-lecture-file') {
@@ -1919,8 +1950,8 @@ async function handleClick(event) {
     if (status) status.textContent = '正在取消生成…';
     return;
   }
-  if (action === 'reset-data') { openConfirmation('重設示範資料？','這會以範例資料取代目前瀏覽器中的所有前端模擬資料。',{type:'reset-data'}); return; }
-  if (action === 'delete-demo') { openConfirmation('清除示範帳號資料？','此動作會清除此瀏覽器的模擬資料並登出。Firebase 帳號不會受到影響。',{type:'delete-demo'}); return; }
+  if (action === 'reset-data') { openConfirmation('重設示範資料？',`這會以範例資料取代目前瀏覽器中的所有前端模擬資料。 ${quizText('quiz-demo-source-warning',{},uiPreferences.language)}`,{type:'reset-data'}); return; }
+  if (action === 'delete-demo') { openConfirmation('清除示範帳號資料？',`此動作會清除此瀏覽器的模擬資料並登出。Firebase 帳號不會受到影響。 ${quizText('quiz-demo-source-warning',{},uiPreferences.language)}`,{type:'delete-demo'}); return; }
   if (action === 'delete-cloud-data') { openConfirmation(t('delete-cloud-title',{},uiPreferences.language),t('delete-cloud-confirm',{},uiPreferences.language),{type:'delete-cloud-data'}); return; }
   if (action === 'confirm-operation') { await runConfirmation(); return; }
 }
@@ -2071,7 +2102,7 @@ async function runLectureConceptExtraction(source, { force = false, returnModal 
   }
 }
 
-async function handleStudyFile(file, origin = 'analogies') {
+async function handleStudyFile(file, origin = 'analogies', reimportLectureName = '') {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const mimeType = file.type === 'application/pdf' || extension === 'pdf'
     ? 'application/pdf'
@@ -2098,7 +2129,17 @@ async function handleStudyFile(file, origin = 'analogies') {
     toast('無法讀取這份講義檔案。','error');
     return;
   }
-  const lectureName = file.name.replace(/\.[^.]+$/, '') || file.name;
+  const lectureName = lectureNameFromFileName(file.name);
+  if(reimportLectureName) {
+    const targetName=String(reimportLectureName).trim();
+    const reimport={namespace,lectureName:targetName,fileName:file.name,mimeType,size:file.size,content,hashContent:file,origin};
+    if(needsLectureReimportNameConfirmation(file.name,targetName)) {
+      openConfirmation(quizText('quiz-reimport-title',{},uiPreferences.language),quizText('quiz-reimport-confirmation',{file:file.name,lecture:targetName},uiPreferences.language),{type:'reimport-lecture-file',record:reimport});
+      return;
+    }
+    await saveReimportedLectureFile(reimport);
+    return;
+  }
   const saveResult = await lectureFileStore.save({ namespace, lectureName, fileName:file.name, mimeType, size:file.size, content, hashContent:file });
   const savedFile = saveResult.saved ? saveResult.file : null;
   if (savedFile) {
@@ -2126,14 +2167,26 @@ async function handleStudyFile(file, origin = 'analogies') {
   }
 }
 
+async function saveReimportedLectureFile(record) {
+  const result=await reimportLectureFileWithStore(lectureFileStore,record);
+  if(!result.saved) {
+    toast(result.reason==='capacity'?'本機儲存空間不足，無法保存講義原文。':'無法保存講義原文。','error');return false;
+  }
+  await refreshLectureFiles(record.namespace);
+  toast(quizText('quiz-reimport-success',{lecture:record.lectureName},uiPreferences.language),'success');
+  return true;
+}
+
 function openLectureQuizSettings(source) {
-  const items = source.type === 'cards' ? source.cards : source.concepts;
+  const allCards=(source.cards||[]).filter((item)=>item.status!=='archived');
+  const items = source.type === 'cards' ? allCards.filter((item)=>['organized','verified'].includes(item.status)) : source.concepts;
   if (!items?.length) { toast('目前沒有可用的講義內容出題。', 'error'); return; }
   modal = {
     type:'quiz-settings', sourceType:source.type, lectureName:source.lectureName || '',
     sourceFileId:source.sourceFileId || '', sourcePayload:source.payload || null,
-    items, cards:source.cards || (source.type === 'cards' ? source.cards : []),
+    items, cards:allCards,
     questionCount:10, questionTypes:['single','short'], difficulty:'standard',
+    includeDrafts:false,
     selectedItemIds:items.map((item,index)=>String(item.id || item.concept || index)),
   };
   const uid=firebaseUser?.uid;
@@ -2530,13 +2583,19 @@ async function runConfirmation() {
     return;
   }
   if (operation.type === 'delete-cloud-data') { await deleteGoogleCloudData(); return; }
+  if (operation.type === 'reimport-lecture-file') {
+    const record=operation.record;
+    modal=null;render();
+    if(record) await saveReimportedLectureFile(record);
+    return;
+  }
   if (operation.type === 'delete-lecture-file') {
     const namespace=currentLectureNamespace();
     try {
       const deleted=await lectureFileStore.delete(operation.id,namespace);
       await refreshLectureFiles(namespace);
       modal=null;render();
-      toast(deleted?'本機講義原文與概念快取已刪除；卡片與題組仍保留。':'找不到這份本機講義原文。',deleted?'success':'error');
+      toast(quizText(deleted?'quiz-delete-file-toast':'quiz-delete-file-missing',{},uiPreferences.language),deleted?'success':'error');
     } catch(error) {
       console.warn('刪除講義檔案失敗：',error);
       modal=null;render();toast('無法刪除本機講義檔案。','error');
@@ -3014,7 +3073,7 @@ function handleInput(event) {
     searchDebounceTimer = window.setTimeout(() => {
       const results = app.querySelector('#global-search-results');
       if (!results) return;
-      results.innerHTML = renderSearchResults(query, repository.load());
+      results.innerHTML = renderSearchResults(query, repository.load(),uiPreferences.language);
       results.hidden = query.trim().length < 2;
     }, 300);
     return;
@@ -3088,6 +3147,22 @@ function syncActivityVerificationFields(form) {
 async function handleChange(event) {
   const target=event.target;
   if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
+  if (modal?.type==='quiz-settings' && target.closest('form[data-form="quiz-settings"]')) {
+    const form=target.closest('form');
+    const oldSelected=new Set([...form.querySelectorAll('[name="scopeIds"]:checked')].map((item)=>item.value));
+    modal.questionCount=Number(form.elements.questionCount?.value)||10;
+    modal.questionTypes=[...form.querySelectorAll('[name="questionTypes"]:checked')].map((item)=>item.value);
+    modal.difficulty=form.elements.difficulty?.value||'standard';
+    if(target.matches('[data-include-quiz-drafts]')) {
+      modal.includeDrafts=target.checked;
+      const draftIds=(modal.cards||[]).filter((item)=>item.status==='draft').map((item,index)=>String(item.id||item.concept||index));
+      if(target.checked) draftIds.forEach((item)=>oldSelected.add(item));
+      else draftIds.forEach((item)=>oldSelected.delete(item));
+      modal.items=(modal.cards||[]).filter((item)=>['organized','verified'].includes(item.status)||(modal.includeDrafts&&item.status==='draft'));
+    }
+    modal.selectedItemIds=[...oldSelected];
+    render();return;
+  }
   if (modal?.type === 'lecture-concepts' && target.matches('[data-study-skill]')) {
     modal.skillId = target.value;
     return;
@@ -3100,10 +3175,12 @@ async function handleChange(event) {
   if (target.matches('[data-study-file]')) {
     const file = target.files?.[0];
     const origin = target.dataset.origin || lectureImportOrigin;
+    const reimportLectureName=target.dataset.reimportLectureName||'';
     target.value = '';
     target.dataset.origin = '';
+    target.dataset.reimportLectureName = '';
     if (offlineMode) { toast(t('network-required',{},uiPreferences.language), 'error'); return; }
-    if (file) await handleStudyFile(file, origin);
+    if (file) await handleStudyFile(file, origin,reimportLectureName);
     return;
   }
   if (target.matches('[data-import-file]')) {

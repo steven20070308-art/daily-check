@@ -4,7 +4,7 @@ export function buildLectureLibrary({ files = [], analogies = [], quizSets = [] 
     const name = String(value || '').trim();
     if (!name) return null;
     if (!entries.has(name)) entries.set(name, {
-      lectureName:name, file:null, hasOriginal:false, cardCount:0, activeCardCount:0, quizCount:0,
+      lectureName:name, file:null, hasOriginal:false, cardCount:0, activeCardCount:0, draftCardCount:0, quizCount:0,
     });
     return entries.get(name);
   };
@@ -21,7 +21,8 @@ export function buildLectureLibrary({ files = [], analogies = [], quizSets = [] 
     const entry = getEntry(card?.sourceLecture);
     if (entry) {
       entry.cardCount += 1;
-      if (card.status !== 'archived') entry.activeCardCount += 1;
+      if (['organized','verified'].includes(card.status)) entry.activeCardCount += 1;
+      if (card.status === 'draft') entry.draftCardCount += 1;
     }
   }
   for (const quiz of quizSets) {
@@ -35,6 +36,15 @@ export function buildLectureLibrary({ files = [], analogies = [], quizSets = [] 
       sourceLabel:entry.hasOriginal ? '有原文（這台裝置）' : entry.cardCount ? '只有卡片' : '只有測驗題組（無原文）',
     }))
     .sort((a, b) => a.lectureName.localeCompare(b.lectureName, 'zh-TW'));
+}
+
+export function lectureNameFromFileName(fileName = '') {
+  const name=String(fileName||'').split(/[\\/]/).pop()||'';
+  return name.replace(/\.[^.]+$/,'')||name;
+}
+
+export function needsLectureReimportNameConfirmation(fileName, lectureName) {
+  return Boolean(String(lectureName||'').trim()) && lectureNameFromFileName(fileName)!==String(lectureName).trim();
 }
 
 export function getCachedLectureConcepts(file, { force = false } = {}) {

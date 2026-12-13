@@ -9,6 +9,7 @@ export const LECTURE_QUIZ_OVER_CAP_MULTIPLIER = 0.5;
 
 const VALID_TYPES = new Set(['single', 'true-false', 'short']);
 const VALID_DIFFICULTIES = new Set(['basic', 'standard', 'challenge']);
+const QUESTION_TYPE_ORDER = ['single', 'true-false', 'short'];
 export const QUIZ_OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
 function cleanText(value, maxLength) {
@@ -41,6 +42,64 @@ export function normalizeQuizQuestionKey(question) {
   return cleanText(question, 500).normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
 }
 
+export function normalizeQuizConcept(value) {
+  return String(value || '').normalize('NFKC').trim().replace(/\s*([()])\s*/g,'$1').replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+export function findCardForQuizConcept(analogies = [], concept, sourceLecture = '') {
+  const target = normalizeQuizConcept(concept);
+  if (!target) return null;
+  const matches = analogies.filter((item) => item?.status !== 'archived' && normalizeQuizConcept(item.concept) === target);
+  return matches.find((item) => item.sourceLecture === sourceLecture) || matches[0] || null;
+}
+
+export function allocateQuestionTypes(questionCount, types = []) {
+  const count = Math.max(0, Math.floor(Number(questionCount) || 0));
+  const selected = QUESTION_TYPE_ORDER.filter((type) => types.includes(type));
+  const allocation = Object.fromEntries(selected.map((type) => [type, 0]));
+  if (!selected.length || !count) return allocation;
+  const each = Math.floor(count / selected.length);
+  let remainder = count % selected.length;
+  for (const type of selected) {
+    allocation[type] = each + (remainder > 0 ? 1 : 0);
+    if (remainder) remainder -= 1;
+  }
+  return allocation;
+}
+
+export function allocateQuestionTypeBatches(questionCount, types = [], batchSize = 5) {
+  const total = Math.max(0, Math.floor(Number(questionCount) || 0));
+  const capacity = Math.max(1, Math.floor(Number(batchSize) || 5));
+  const overall = allocateQuestionTypes(total, types);
+  const sequence = [];
+  const remaining = { ...overall };
+  const finalBatchSize=total%capacity;
+  const finalBatch=finalBatchSize?allocateQuestionTypes(finalBatchSize,types):null;
+  if(finalBatch) for(const [type,count] of Object.entries(finalBatch)) remaining[type]-=count;
+  const fullBatchQuestionCount=total-finalBatchSize;
+  while (sequence.length < fullBatchQuestionCount) {
+    for (const type of QUESTION_TYPE_ORDER) {
+      if (remaining[type] > 0) {
+        sequence.push(type);
+        remaining[type] -= 1;
+      }
+    }
+  }
+  const batches = [];
+  for (let offset = 0; offset < sequence.length; offset += capacity) {
+    const allocation = Object.fromEntries(Object.keys(overall).map((type) => [type, 0]));
+    for (const type of sequence.slice(offset, offset + capacity)) allocation[type] += 1;
+    batches.push(allocation);
+  }
+  if(finalBatch) batches.push(finalBatch);
+  return batches;
+}
+
+export function missingQuizQuestionTypes(questions = [], allocation = {}) {
+  const present = new Set(questions.map((item) => item.type));
+  return Object.entries(allocation).filter(([, count]) => count > 0).map(([type]) => type).filter((type) => !present.has(type));
+}
+
 export function shuffleSingleChoiceQuestions(questions = [], random = Math.random) {
   return questions.map((question) => {
     if (question?.type !== 'single' || !Array.isArray(question.options) || !Number.isInteger(question.answer)) return question;
@@ -68,6 +127,14 @@ export function formatQuizAnswerResponse(question, response) {
       : '（無效回答）';
   }
   return String(response);
+}
+
+export function markQuizAnswerReviewAdded(quizSet, attemptId, questionId, timestamp = new Date().toISOString()) {
+  const attempt=(quizSet?.attempts||[]).find((item)=>item.id===attemptId);
+  const answer=attempt?.answers?.find((item)=>item.questionId===questionId);
+  if(!answer||answer.reviewAddedAt) return false;
+  answer.reviewAddedAt=timestamp;
+  return true;
 }
 
 export function validateGeneratedLectureQuiz(payload, { questionCount = 10, questionTypes = ['single', 'short'] } = {}) {
@@ -204,7 +271,8 @@ export function validateQuizSetRecord(record) {
       && typeof answer.response === 'string' && answer.response.length <= 500
       && [0,0.5,1,null].includes(answer.score)
       && typeof answer.feedback === 'string' && answer.feedback.length <= 500
-      && typeof answer.selfAssessed === 'boolean');
+      && typeof answer.selfAssessed === 'boolean'
+      && (answer.reviewAddedAt === undefined || (typeof answer.reviewAddedAt === 'string' && answer.reviewAddedAt.length <= 40 && !Number.isNaN(Date.parse(answer.reviewAddedAt)))));
   });
   if (!validAttempts) return false;
   if (typeof TextEncoder !== 'undefined' && new TextEncoder().encode(JSON.stringify(record)).length > 1_000_000) return false;

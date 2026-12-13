@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLectureFileStore, LECTURE_FILE_MAX_BYTES } from '../src/services/lectureFileStore.js';
+import { createLectureFileStore, LECTURE_FILE_MAX_BYTES, reimportLectureFileWithStore } from '../src/services/lectureFileStore.js';
 
 function fakeAdapter() {
   const files = new Map();
@@ -50,6 +50,21 @@ test('upload deduplication hashes the original file bytes, not a normalized text
   const duplicate=await store.save({namespace:'alice',fileName:'copy.md',mimeType:'text/markdown',size:original.size,content:'Queue\r\n',hashContent:original});
   assert.equal(duplicate.reused,true);
   assert.equal((await store.list('alice')).length,1);
+});
+
+test('re-import binds existing identical content to the target lecture name without making a second file', async () => {
+  const adapter=fakeAdapter();
+  const store=createLectureFileStore({adapter,idFactory:()=>`file-${adapter.files.size+1}`});
+  const original=new Blob(['shared lecture text']);
+  const first=await store.save({namespace:'alice',lectureName:'Other chapter',fileName:'other.md',mimeType:'text/markdown',size:original.size,content:await original.text(),hashContent:original});
+  const targetCard={id:'card-1',sourceLecture:'Target chapter'};
+  const rebound=await reimportLectureFileWithStore(store,{namespace:'alice',lectureName:'Target chapter',fileName:'target.pdf',mimeType:'application/pdf',size:original.size,content:original,hashContent:original});
+  assert.equal(rebound.saved,true);
+  assert.equal(rebound.reused,true);
+  assert.equal(rebound.file.id,first.file.id);
+  assert.equal(rebound.file.lectureName,'Target chapter');
+  assert.equal((await store.list('alice')).length,1);
+  assert.equal(targetCard.sourceLecture,'Target chapter');
 });
 
 test('lecture files are isolated by namespace and can be individually or namespace deleted', async () => {

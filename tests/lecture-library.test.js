@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLectureLibrary, getCachedLectureConcepts, renameLectureReferences } from '../src/domain/lectureLibrary.js';
+import { buildLectureLibrary, getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from '../src/domain/lectureLibrary.js';
 
 test('lecture library merges local originals, analogy card sources, and quiz sources by lecture name', () => {
   const library = buildLectureLibrary({
@@ -37,6 +37,12 @@ test('cached concepts are reused by default and explicit re-extraction bypasses 
   assert.deepEqual(getCachedLectureConcepts(file),[{ concept:'Queue' }]);
   assert.equal(getCachedLectureConcepts(file,{force:true}),null);
   assert.equal(getCachedLectureConcepts({conceptCache:{concepts:[]}}),null);
+});
+
+test('lecture re-import asks to confirm only when the uploaded filename differs from the target lecture name', () => {
+  assert.equal(lectureNameFromFileName('folder/Chapter One.pdf'),'Chapter One');
+  assert.equal(needsLectureReimportNameConfirmation('Chapter One.md','Chapter One'),false);
+  assert.equal(needsLectureReimportNameConfirmation('replacement.md','Chapter One'),true);
 });
 
 test('renaming a lecture can update all matching card and quiz source names', () => {

@@ -183,3 +183,14 @@ export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter
 }
 
 export const lectureFileStore = createLectureFileStore();
+
+export async function reimportLectureFileWithStore(store, record) {
+  if (!store || typeof store.save !== 'function' || !record?.namespace || !record?.lectureName) return { saved:false, reason:'invalid' };
+  const result=await store.save(record);
+  if(!result.saved) return result;
+  let file=result.file;
+  if(file?.lectureName!==record.lectureName && typeof store.rename==='function') {
+    file=await store.rename(file.id,record.namespace,record.lectureName)||file;
+  }
+  return {...result,file};
+}
