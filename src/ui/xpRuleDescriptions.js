@@ -52,6 +52,7 @@ export function buildXpRuleDescriptions({
   const bossReward = calculateBossReward(boss.exampleCards, { baseXp: boss.base, xpPerVerifiedCard: boss.perVerifiedCard });
 
   return {
+    rangeNote: t('xp-rule-range-note', {}, lang),
     practiceTitle: t('xp-section-practice-title', {}, lang),
     lectureTitle: t('xp-section-quiz-title', {}, lang),
     bossTitle: t('xp-section-boss-title', {}, lang),

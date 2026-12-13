@@ -1656,4 +1656,9 @@ Object.assign(messageTemplates, {
   'xp-boss-revoke': { zh:'撤退或放棄不會得到獎勵；若擊敗狀態之後被系統撤銷或重設，已發的獎勵會扣回。', en:'Retreating or abandoning grants no reward. If a victory is later revoked or reset by the system, its reward is deducted.' },
   'xp-boss-soft-cap': { zh:'Boss 戰獎勵不受每日 XP 軟上限影響。', en:'Boss battle rewards are not affected by the daily XP soft cap.' },
   'all-xp-rules-link': { zh:'所有 XP 與活躍度規則皆可查看', en:'View all XP and activity rules' },
+  'xp-rule-range-note': { zh:'XP 規則欄位皆設有合理範圍限制。', en:'XP rule fields have reasonable value limits.' },
+  'xp-value-range-validation': { zh:'請輸入 {min}–{max} 之間的數字', en:'Enter a number between {min} and {max}.' },
+  'task-base-xp-legacy-warning': { zh:'此任務的基礎 XP 超過上限，練習時會以 {max} 計算；請調整後保存', en:'This task’s base XP exceeds the limit. Practice will use {max}; adjust it before saving.' },
+  'heatmap-scroll-hint': { zh:'← 左右滑動查看更早的紀錄', en:'← Scroll sideways to see earlier activity' },
+  'task-due-before-today': { zh:'截止日不能早於今天', en:'The due date cannot be before today.' },
 });

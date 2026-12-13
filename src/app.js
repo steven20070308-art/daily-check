@@ -24,6 +24,7 @@ import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { reviewAnswerForGrading } from './domain/reviewAnswer.js';
 import { showFormFieldError } from './ui/formValidation.js';
+import { positionHeatmapScroller } from './ui/heatmapScroll.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -47,6 +48,8 @@ let appUpdateNoticeAnimated = false;
 let appUpdateNoticeVersion = '';
 let activeAiRequestCount = 0;
 let mobileNavOpen = false;
+let historyHeatmapManuallyScrolled = false;
+let historyHeatmapPointerDown = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
 let firebaseUser = null;
@@ -574,6 +577,7 @@ function render() {
   const now = new Date();
   const settingsSection = new URLSearchParams(location.hash.split('?')[1] || '').get('section') || '';
   app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection });
+  positionHistoryHeatmap();
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language, lectureFiles);
@@ -586,6 +590,14 @@ function render() {
   }
   updateModalFocus(previousDialogFocus);
   mountAppUpdateBanner();
+}
+
+function positionHistoryHeatmap() {
+  if (currentPage() !== 'history') return;
+  const scroller = app.querySelector('.heatmap-scroll');
+  if (!scroller) return;
+  const hint = app.querySelector('.heatmap-scroll-hint');
+  positionHeatmapScroller(scroller,hint,historyHeatmapManuallyScrolled);
 }
 
 async function initializeUserSync(user) {
@@ -3204,6 +3216,14 @@ async function handleSubmit(event) {
         : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
+    if (form && error.code === 'XP_VALUE_OUT_OF_RANGE') {
+      showFormFieldError(form, error.field, t('xp-value-range-validation', { min:error.min, max:error.max }, uiPreferences.language));
+      return;
+    }
+    if (form && error.code === 'TASK_DUE_BEFORE_TODAY') {
+      showFormFieldError(form, 'dueAt', t('task-due-before-today', {}, uiPreferences.language));
+      return;
+    }
     if (form && formType === 'settings' && error.code === 'DECAY_SKILL_WARNING_CONFLICT') {
       const conflicts = (error.conflicts || []).slice(0, 3).map((item) => t('decay-warning-skill-item', item, uiPreferences.language));
       if ((error.conflicts || []).length > 3) conflicts.push(t('decay-warning-skills-more', { n: error.conflicts.length - 3 }, uiPreferences.language));
@@ -3442,6 +3462,20 @@ function rerenderKeepingFocus(target) {
 
 app.addEventListener('click',handleClick);
 app.addEventListener('submit',handleSubmit);
+app.addEventListener('invalid',(event)=>{
+  const input=event.target;
+  if (!(input instanceof HTMLInputElement) || input.type!=='number' || !input.name) return;
+  if (!input.closest('.field') || !input.hasAttribute('min') || !input.hasAttribute('max')) return;
+  const form=input.form;
+  if (!form?.matches('[data-form="quest"],[data-form="settings"]')) return;
+  showFormFieldError(form,input.name,t('xp-value-range-validation',{min:input.min,max:input.max},uiPreferences.language));
+},{capture:true});
+app.addEventListener('pointerdown',(event)=>{if(event.target.closest('.heatmap-scroll'))historyHeatmapPointerDown=true;},true);
+app.addEventListener('pointerup',()=>{historyHeatmapPointerDown=false;},true);
+app.addEventListener('pointercancel',()=>{historyHeatmapPointerDown=false;},true);
+app.addEventListener('wheel',(event)=>{if(event.target.closest('.heatmap-scroll'))historyHeatmapManuallyScrolled=true;},{capture:true,passive:true});
+app.addEventListener('touchmove',(event)=>{if(event.target.closest('.heatmap-scroll'))historyHeatmapManuallyScrolled=true;},{capture:true,passive:true});
+app.addEventListener('scroll',(event)=>{if(event.target.matches?.('.heatmap-scroll')&&historyHeatmapPointerDown)historyHeatmapManuallyScrolled=true;},true);
 app.addEventListener('input',handleInput);
 app.addEventListener('change',handleChange);
 document.addEventListener('keydown',handleModalKeydown);
@@ -3451,7 +3485,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();syncAnalogyDueFilterFromLocation();lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();syncAnalogyDueFilterFromLocation();historyHeatmapManuallyScrolled=false;historyHeatmapPointerDown=false;lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
 window.addEventListener('beforeunload',(event)=>{
   if (!lectureBatch?.running || !lectureBatchPendingCount(lectureBatch)) return;
   event.preventDefault();

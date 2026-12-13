@@ -62,7 +62,7 @@ test('changing the display XP step does not persist new level achievement unlock
   repository.transact(()=>{});
   const before=repository.load();
   const beforeLevelIds=new Set(before.profile.achievementUnlockIds.filter((id)=>id.startsWith('player-level-')));
-  updateProfile({xpRules:{...before.profile.xpRules,levelStepXp:1}},repository);
+  updateProfile({xpRules:{...before.profile.xpRules,levelStepXp:10}},repository);
   const after=repository.load();
   assert.deepEqual(after.profile.achievementUnlockIds.filter((id)=>id.startsWith('player-level-')&&!beforeLevelIds.has(id)),[]);
   assert.equal(getAchievementCatalog(after).level.length,16);

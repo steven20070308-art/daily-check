@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
 import { deleteDemoAccount, exportUserData, importSnapshotKey, prepareUserDataImport, resetDemoData, updateProfile, validateDecayDefaults } from '../src/services/profileService.js';
-import { MAX_ACTIVITY_MINUTES } from '../src/domain/xpEngine.js';
+import { MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS } from '../src/domain/xpEngine.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -50,6 +50,36 @@ test('weekly review goal survives JSON backup validation and is trimmed on impor
   const backup=exportUserData(repository.load());
   const imported=prepareUserDataImport(backup,repository.load());
   assert.equal(imported.profile.weeklyReviewGoal,'Finish the queue analogy');
+});
+
+test('updateProfile rejects every XP rule below and above its shared limit', () => {
+  const repository = new MockRepository(new MemoryStorage());
+  for (const [key, range] of Object.entries(XP_RULE_LIMITS)) {
+    if (key === 'taskBaseXp') continue;
+    if (key === 'difficultyBonus') {
+      for (const [difficulty, bounds] of Object.entries(range)) {
+        for (const value of [bounds.min - 1, bounds.max + 1]) {
+          assert.throws(()=>updateProfile({xpRules:{difficultyBonus:{[difficulty]:value}}},repository),/必須介於/,
+            `${difficulty} difficulty should reject ${value}`);
+        }
+      }
+      continue;
+    }
+    for (const value of [range.min - 1, range.max + 1]) {
+      assert.throws(()=>updateProfile({xpRules:{[key]:value}},repository),/必須介於/,
+        `${key} should reject ${value}`);
+    }
+  }
+});
+
+test('backup import rejects task and XP rule values above their shared limits', () => {
+  const repository = new MockRepository(new MemoryStorage());
+  const taskBackup = validBackupData();
+  taskBackup.quests[0].baseXp = XP_RULE_LIMITS.taskBaseXp.max + 1;
+  assert.throws(()=>prepareUserDataImport(exportUserData(taskBackup),repository.load()),/任務基礎 XP 超出允許範圍（0–50）/);
+  const ruleBackup = validBackupData();
+  ruleBackup.profile.xpRules.durationStepXp = XP_RULE_LIMITS.durationStepXp.max + 1;
+  assert.throws(()=>prepareUserDataImport(exportUserData(ruleBackup),repository.load()),/XP 規則「每段時長加成 XP」超出允許範圍（0–10）/);
 });
 
 test('decay warning must be nonnegative and less than the decay threshold on update and import', () => {

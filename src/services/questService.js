@@ -1,5 +1,5 @@
 import { repository } from '../data/mockRepository.js';
-import { getActivityStatus } from '../domain/xpEngine.js';
+import { assertXpValueInRange, getActivityStatus } from '../domain/xpEngine.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
 import { t } from '../domain/localization.js';
 import { getAvailableSkills } from '../domain/skillUnlocks.js';
@@ -48,16 +48,24 @@ export function recommendationReason(quest, now = new Date(), timezone = 'Asia/T
   return t('reason-estimated', { n: quest.estimatedDurationMin || 15 }, language);
 }
 
-export function saveQuest(values) {
-  return repository.transact((state) => {
-    const now = new Date().toISOString();
+export function saveQuest(values, dataRepository = repository, now = new Date()) {
+  return dataRepository.transact((state) => {
+    const timestamp = now.toISOString();
     const existing = state.quests.find((quest) => quest.id === values.id);
     const keepArchivedSkill = Boolean(existing && existing.skillId === values.skillId
       && state.skills.some((skill) => skill.id === values.skillId && skill.archived));
     if (!keepArchivedSkill && !getAvailableSkills(state).some((skill) => skill.id === values.skillId)) throw new Error('請選擇已解鎖的技能。');
-    const payload = { ...values, estimatedDurationMin: Number(values.estimatedDurationMin), baseXp: Number(values.baseXp), priority: Number(values.priority), updatedAt: now };
+    const baseXp = assertXpValueInRange(values.baseXp, 'taskBaseXp', { field:'baseXp', label:'任務基礎 XP' });
+    const today = dateKey(now, state.profile.timezone || 'Asia/Taipei');
+    if (values.dueAt && values.dueAt < today && (!existing || values.dueAt !== existing.dueAt)) {
+      const error = new Error('截止日不能早於今天');
+      error.code = 'TASK_DUE_BEFORE_TODAY';
+      error.field = 'dueAt';
+      throw error;
+    }
+    const payload = { ...values, estimatedDurationMin: Number(values.estimatedDurationMin), baseXp, priority: Number(values.priority), updatedAt: timestamp };
     if (existing) Object.assign(existing, payload);
-    else state.quests.unshift({ ...payload, id: `quest-${globalThis.crypto?.randomUUID?.() || Date.now()}`, status: 'todo', createdAt: now });
+    else state.quests.unshift({ ...payload, id: `quest-${globalThis.crypto?.randomUUID?.() || Date.now()}`, status: 'todo', createdAt: timestamp });
   }).state;
 }
 

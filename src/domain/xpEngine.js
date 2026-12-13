@@ -17,6 +17,61 @@ export const DEFAULT_XP_RULES = Object.freeze({
   sameQuestDailyMultipliers: [1, 0.5, 0.25],
 });
 
+export const XP_RULE_LIMITS = Object.freeze({
+  taskBaseXp: Object.freeze({ min: 0, max: 50 }),
+  baseXp: Object.freeze({ min: 0, max: 50 }),
+  baseXpBlockMinutes: Object.freeze({ min: 5, max: 120 }),
+  baseXpBlockCap: Object.freeze({ min: 1, max: 8 }),
+  durationStepMinutes: Object.freeze({ min: 5, max: 120 }),
+  durationStepXp: Object.freeze({ min: 0, max: 10 }),
+  durationCap: Object.freeze({ min: 0, max: 50 }),
+  dailyXpSoftCap: Object.freeze({ min: 50, max: 1000 }),
+  dailyXpOverCapMultiplier: Object.freeze({ min: 0, max: 1 }),
+  streakBonusPerDay: Object.freeze({ min: 0, max: 10 }),
+  streakBonusCap: Object.freeze({ min: 0, max: 30 }),
+  analogyVerificationXp: Object.freeze({ min: 0, max: 20 }),
+  levelStepXp: Object.freeze({ min: 10, max: 1000 }),
+  difficultyBonus: Object.freeze({
+    easy: Object.freeze({ min: 0, max: 20 }),
+    medium: Object.freeze({ min: 0, max: 20 }),
+    hard: Object.freeze({ min: 0, max: 20 }),
+  }),
+});
+
+const XP_RULE_FIELDS = Object.keys(XP_RULE_LIMITS).filter((key) => !['taskBaseXp', 'difficultyBonus'].includes(key));
+const XP_RULE_FORM_FIELDS = Object.freeze({ easy: 'easyBonus', medium: 'mediumBonus', hard: 'hardBonus' });
+
+export function clampXpValue(value, ruleKey, fallback = 0) {
+  const range = ruleKey.startsWith('difficultyBonus.')
+    ? XP_RULE_LIMITS.difficultyBonus[ruleKey.slice('difficultyBonus.'.length)]
+    : XP_RULE_LIMITS[ruleKey];
+  if (!range) return Number(value) || fallback;
+  const numeric = Number(value);
+  return Math.max(range.min, Math.min(range.max, Number.isFinite(numeric) ? numeric : fallback));
+}
+
+export function assertXpValueInRange(value, ruleKey, { field = ruleKey, label = ruleKey, min, max } = {}) {
+  const range = min !== undefined && max !== undefined ? { min, max } : XP_RULE_LIMITS[ruleKey];
+  const numeric = Number(value);
+  if (!range || !Number.isFinite(numeric) || numeric < range.min || numeric > range.max) {
+    const error = new Error(`${label} 必須介於 ${range?.min ?? 0}–${range?.max ?? 0}。`);
+    error.code = 'XP_VALUE_OUT_OF_RANGE';
+    error.field = field;
+    error.min = range?.min ?? 0;
+    error.max = range?.max ?? 0;
+    error.ruleKey = ruleKey;
+    throw error;
+  }
+  return numeric;
+}
+
+export function validateXpRules(rules) {
+  for (const key of XP_RULE_FIELDS) assertXpValueInRange(rules?.[key], key);
+  for (const [key, range] of Object.entries(XP_RULE_LIMITS.difficultyBonus)) {
+    assertXpValueInRange(rules?.difficultyBonus?.[key], 'difficultyBonus', { field: XP_RULE_FORM_FIELDS[key], label: `difficultyBonus.${key}`, ...range });
+  }
+}
+
 export const MAX_ACTIVITY_MINUTES = 600;
 
 export const DEFAULT_DECAY_RULES = Object.freeze({
@@ -75,14 +130,18 @@ export function calculateXp({
   dailyBonusXp = 0,
 }) {
   const rules = { ...DEFAULT_XP_RULES, ...(preferences.xpRules || {}) };
+  for (const key of XP_RULE_FIELDS) rules[key] = clampXpValue(rules[key], key, DEFAULT_XP_RULES[key]);
   const difficulty = { ...DEFAULT_XP_RULES.difficultyBonus, ...(rules.difficultyBonus || {}) };
+  for (const key of Object.keys(XP_RULE_LIMITS.difficultyBonus)) {
+    difficulty[key] = clampXpValue(difficulty[key], `difficultyBonus.${key}`, DEFAULT_XP_RULES.difficultyBonus[key]);
+  }
   const localDate = dateKey(now, preferences.timezone || 'Asia/Taipei');
   const alreadyPracticedToday = logs.some((log) => (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone)) === localDate);
   const durationBonus = Math.min(
     Math.floor(Math.max(0, Number(durationMinutes) || 0) / rules.durationStepMinutes) * rules.durationStepXp,
     rules.durationCap,
   );
-  const configuredDifficultyBonus = Number(difficulty[quest.difficulty]) || 0;
+  const configuredDifficultyBonus = difficulty[quest.difficulty] ?? 0;
   const sameQuestCount = quest.id
     ? logs.filter((log) => log.questId === quest.id
       && (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate).length
@@ -99,10 +158,10 @@ export function calculateXp({
   const analogyBonus = verificationType && analogy && !analogy.verificationRewardGranted
     ? rules.analogyVerificationXp
     : 0;
-  const requestedBaseXp = Math.max(0, Number(quest.baseXp ?? rules.baseXp) || 0);
-  const blockMinutes = Math.max(1, Number(rules.baseXpBlockMinutes) || 25);
+  const requestedBaseXp = clampXpValue(quest.baseXp ?? rules.baseXp, 'taskBaseXp', rules.baseXp);
+  const blockMinutes = rules.baseXpBlockMinutes;
   const difficultyBonus = Math.max(0, Number(durationMinutes) || 0) >= blockMinutes ? configuredDifficultyBonus : 0;
-  const baseXpBlockCap = Math.max(1, Number(rules.baseXpBlockCap) || DEFAULT_XP_RULES.baseXpBlockCap);
+  const baseXpBlockCap = rules.baseXpBlockCap;
   const baseXpBlocks = Math.min(Math.max(0, Number(durationMinutes) || 0) / blockMinutes, baseXpBlockCap);
   const baseXp = Math.floor(requestedBaseXp * baseXpBlocks);
   const awardedTaskXp = Math.floor((baseXp + difficultyBonus) * taskXpMultiplier);
@@ -122,8 +181,8 @@ export function calculateXp({
   const rawTotalXp = Object.entries(breakdown)
     .filter(([key]) => !['streakDays', 'taskXpMultiplier', 'sameQuestCount'].includes(key))
     .reduce((sum, [, value]) => sum + value, 0);
-  const dailyXpSoftCap = Math.max(0, Number(rules.dailyXpSoftCap ?? DEFAULT_XP_RULES.dailyXpSoftCap));
-  const dailyXpOverCapMultiplier = Math.max(0, Math.min(1, Number(rules.dailyXpOverCapMultiplier ?? DEFAULT_XP_RULES.dailyXpOverCapMultiplier)));
+  const dailyXpSoftCap = rules.dailyXpSoftCap;
+  const dailyXpOverCapMultiplier = rules.dailyXpOverCapMultiplier;
   const dailyXpBefore = logs
     .filter((log) => (log.localDate || dateKey(new Date(log.createdAt), preferences.timezone || 'Asia/Taipei')) === localDate)
     .reduce((sum, log) => sum + Math.max(0, Number(log.xpGained) || 0), 0)

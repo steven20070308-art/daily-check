@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dateKey, dayDifference, shiftDateKey } from '../src/domain/date.js';
-import { calculateXp, getActivityStatus, getDailyStreak, getLevel } from '../src/domain/xpEngine.js';
-import { getRecommendations } from '../src/services/questService.js';
+import { calculateXp, DEFAULT_XP_RULES, getActivityStatus, getDailyStreak, getLevel, XP_RULE_LIMITS } from '../src/domain/xpEngine.js';
+import { getRecommendations, saveQuest } from '../src/services/questService.js';
 import { MOCK_DATA_KEY, MockRepository } from '../src/data/mockRepository.js';
 import { buildStats } from '../src/services/statsService.js';
 import { getAvailableSkills, isSkillUnlocked } from '../src/domain/skillUnlocks.js';
@@ -420,6 +420,50 @@ test('XP formula applies time, difficulty, first-day streak and first analogy ve
   assert.deepEqual(result.breakdown, { baseXp: 12, durationBonus: 4, difficultyBonus: 3, streakBonus: 2, analogyBonus: 5, repeatTaskReduction: 0, taskXpMultiplier: 1, sameQuestCount: 0, streakDays: 1, dailySoftCapReduction: 0, dailyXpBefore: 0, dailyXpSoftCap: 150, dailyXpOverCapMultiplier: 0.5 });
   assert.equal(result.totalXp, 26);
   assert.equal(result.localDate, '2026-12-04');
+});
+
+test('legacy task base XP is clamped before practice XP is calculated', () => {
+  const normal = calculateXp({ quest:{ id:'xp-limit', baseXp:50, difficulty:'easy' }, durationMinutes:20, preferences:{}, now });
+  const legacy = calculateXp({ quest:{ id:'xp-limit', baseXp:100000, difficulty:'easy' }, durationMinutes:20, preferences:{}, now });
+  assert.equal(legacy.totalXp, normal.totalXp);
+  assert.equal(legacy.breakdown.baseXp, normal.breakdown.baseXp);
+  assert.ok(legacy.totalXp <= 50);
+});
+
+test('all XP rules are clamped to their shared ranges before calculation', () => {
+  const aboveLimits=structuredClone(DEFAULT_XP_RULES);
+  const atLimits=structuredClone(DEFAULT_XP_RULES);
+  for(const [key,range] of Object.entries(XP_RULE_LIMITS)) {
+    if(key==='taskBaseXp') continue;
+    if(key==='difficultyBonus') {
+      for(const difficulty of Object.keys(range)) {
+        aboveLimits.difficultyBonus[difficulty]=range[difficulty].max+100;
+        atLimits.difficultyBonus[difficulty]=range[difficulty].max;
+      }
+    } else {
+      aboveLimits[key]=range.max+100;
+      atLimits[key]=range.max;
+    }
+  }
+  const input={quest:{id:'all-rules',baseXp:50,difficulty:'hard'},durationMinutes:600,logs:[],now};
+  const legacy=calculateXp({...input,preferences:{xpRules:aboveLimits}});
+  const maximum=calculateXp({...input,preferences:{xpRules:atLimits}});
+  assert.equal(legacy.totalXp,maximum.totalXp);
+  assert.deepEqual(legacy.xpRuleSnapshot,maximum.xpRuleSnapshot);
+});
+
+test('quest service caps base XP and rejects new due dates before the learner local today', () => {
+  const values = new Map();
+  const storage = { getItem:(key)=>values.get(key)??null, setItem:(key,value)=>values.set(key,value), removeItem:(key)=>values.delete(key) };
+  const repository = new MockRepository(storage, () => now);
+  const skillId = repository.load().skills.find((skill)=>!skill.archived).id;
+  const makeQuest = (patch={}) => ({ title:'Practice', skillId, difficulty:'easy', estimatedDurationMin:20, baseXp:50, priority:3, dueAt:'2026-12-04', ...patch });
+  assert.throws(()=>saveQuest(makeQuest({baseXp:100000}),repository,now),/任務基礎 XP/);
+  assert.doesNotThrow(()=>saveQuest(makeQuest(),repository,now));
+  assert.throws(()=>saveQuest(makeQuest({title:'Yesterday',dueAt:'2026-12-03'}),repository,now),(error)=>error.code==='TASK_DUE_BEFORE_TODAY'&&/截止日不能早於今天/.test(error.message));
+  repository.transact((state)=>state.quests.push({id:'overdue-existing',title:'Old',skillId,difficulty:'easy',estimatedDurationMin:20,baseXp:10,priority:3,dueAt:'2026-12-01',status:'todo'}));
+  assert.doesNotThrow(()=>saveQuest(makeQuest({id:'overdue-existing',title:'Renamed',dueAt:'2026-12-01'}),repository,now));
+  assert.equal(repository.load().quests.find((quest)=>quest.id==='overdue-existing').title,'Renamed');
 });
 
 test('deep practice earns more than dividing the same time into many short distinct tasks', () => {

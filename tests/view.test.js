@@ -878,6 +878,29 @@ test('settings XP soft-cap explanation reflects the current profile cap and mult
   assert.match(englishHtml,/Lecture quizzes and practice share the daily XP soft cap \(currently 300 XP\); XP above it is calculated at 20%\./);
 });
 
+test('task forms constrain base XP and prevent newly created tasks from using past due dates', () => {
+  const modal=renderModal({type:'quest',item:{id:'legacy-task',title:'Legacy',skillId:data.skills[0].id,baseXp:100000,difficulty:'easy'}},data);
+  assert.match(modal,/name="baseXp" required min="0" max="50" step="1" value="50"/);
+  assert.match(modal,/此任務的基礎 XP 超過上限，練習時會以 50 計算；請調整後保存/);
+  const createModal=renderModal({type:'quest',item:null},data);
+  assert.match(createModal,/name="dueAt" value="" min="\d{4}-\d{2}-\d{2}"/);
+});
+
+test('settings apply shared min and max limits to every XP rule input', () => {
+  const html=renderApp({page:'settings',data,now});
+  for(const name of ['baseXp','baseXpBlockMinutes','baseXpBlockCap','durationStepMinutes','durationStepXp','durationCap','dailyXpSoftCap','dailyXpOverCapMultiplier','streakBonusPerDay','streakBonusCap','analogyVerificationXp','levelStepXp','easyBonus','mediumBonus','hardBonus']) {
+    assert.match(html,new RegExp(`name="${name}"[^>]*min="[^"]+"[^>]*max="[^"]+"`),`${name} should have min/max`);
+  }
+  assert.match(html,/XP 規則欄位皆設有合理範圍限制/);
+});
+
+test('history heatmap includes an English scroll hint and comparison panel structure', () => {
+  const html=renderApp({page:'history',data,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(html,/heatmap-scroll-hint/);
+  assert.match(html,/Scroll sideways to see earlier activity/);
+  assert.match(html,/<section class="panel review-comparison">/);
+});
+
 test('English XP rule subsection copy is fully English, with other locales falling back to English', () => {
   for (const language of ['en','ja']) {
     const descriptions = buildXpRuleDescriptions({ language });

@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { renderApp } from '../src/ui/view.js';
+import { MockRepository } from '../src/data/mockRepository.js';
+
+const cssPromise=readFile(new URL('../styles.css',import.meta.url),'utf8');
+const data=new MockRepository({getItem:()=>null,setItem:()=>{},removeItem:()=>{}},()=>new Date('2026-12-04T05:00:00.000Z')).load();
+
+test('small-screen buttons have 44px touch targets and shield actions stay on one line',async()=>{
+  const css=await cssPromise;
+  assert.match(css,/@media\s*\(max-width:\s*640px\)[\s\S]*?\.button\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css,/\.icon-button\s*\{[^}]*width:\s*44px;\s*height:\s*44px;\s*min-width:\s*44px;\s*min-height:\s*44px/);
+  assert.match(css,/\.boss-card-row\.is-shield>\.button\s*\{[^}]*grid-column:\s*2;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*max-content/);
+  assert.match(css,/\.attribute-actions \.icon-button,\.skill-card-menu \.icon-button\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px/);
+  assert.match(css,/\.analogy-title-button\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css,/\.boss-shield-count\s*\{[^}]*min-height:\s*44px/);
+});
+
+test('review comparison panel uses consistent desktop and mobile padding',async()=>{
+  const css=await cssPromise;
+  assert.match(css,/\.review-comparison\s*\{[^}]*padding:\s*18px/);
+  assert.match(css,/@media\s*\(max-width:\s*640px\)[\s\S]*?\.review-comparison\s*\{\s*padding:\s*13px/);
+  const history=renderApp({page:'history',data,now:new Date('2026-12-04T05:00:00.000Z')});
+  assert.match(history,/<section class="panel review-comparison">/);
+});
+
+test('skill icon controls retain accessible labels',()=>{
+  const html=renderApp({page:'skills',data,now:new Date('2026-12-04T05:00:00.000Z')});
+  for(const action of ['move-attribute','edit-attribute','toggle-attribute','edit-skill','toggle-skill']) {
+    const element=html.match(new RegExp(`<button[^>]*data-action="${action}"[^>]*>`));
+    assert.ok(element,`${action} is rendered`);
+    assert.match(element[0],/aria-label="[^"]+"/);
+  }
+});

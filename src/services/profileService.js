@@ -1,6 +1,6 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
-import { DEFAULT_XP_RULES, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
+import { assertXpValueInRange, DEFAULT_XP_RULES, MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS, validateXpRules } from '../domain/xpEngine.js';
 import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 
@@ -88,6 +88,12 @@ export function updateProfile(values, dataRepository = repository) {
       const owned = bossTitleOwned || [...catalog.specialty, ...catalog.level].some((item) => item.id === values.equippedAchievementId && item.unlocked);
       if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的稱號。');
     }
+    const xpRules = {
+      ...state.profile.xpRules,
+      ...(values.xpRules || {}),
+      difficultyBonus: { ...state.profile.xpRules.difficultyBonus, ...(values.xpRules?.difficultyBonus || {}) },
+    };
+    if (Object.hasOwn(values, 'xpRules')) validateXpRules(xpRules);
     const decayDefaults = { ...state.profile.decayDefaults, ...(values.decayDefaults || {}) };
     if (Object.hasOwn(values, 'decayDefaults')) validateDecayDefaults(decayDefaults, state.skills);
     state.profile = {
@@ -98,11 +104,7 @@ export function updateProfile(values, dataRepository = repository) {
       ...(Object.hasOwn(values, 'equippedAchievementId') ? { equippedAchievementId: values.equippedAchievementId || '' } : {}),
       ...(Object.hasOwn(values, 'onboardingDismissedAt') ? { onboardingDismissedAt: values.onboardingDismissedAt || '' } : {}),
       ...(weeklyReviewGoal !== undefined ? { weeklyReviewGoal } : {}),
-      xpRules: {
-        ...state.profile.xpRules,
-        ...(values.xpRules || {}),
-        difficultyBonus: { ...state.profile.xpRules.difficultyBonus, ...(values.xpRules?.difficultyBonus || {}) },
-      },
+      xpRules,
       decayDefaults,
       updatedAt: new Date().toISOString(),
     };
@@ -161,6 +163,21 @@ export function prepareUserDataImport(contents, currentState) {
   if (Number(decay.warningDays) < 0 || Number(decay.decayDays) <= Number(decay.warningDays)
     || findDecayWarningConflicts(decay.warningDays, imported.skills, decay.decayDays).length) {
     throw new Error('備份中的技能衰減設定無效（警告天數必須小於所有技能的衰減天數），未匯入任何資料。');
+  }
+  const importXpRules = {
+    ...DEFAULT_XP_RULES,
+    ...rules,
+    difficultyBonus: { ...DEFAULT_XP_RULES.difficultyBonus, ...(rules.difficultyBonus || {}) },
+  };
+  try { validateXpRules(importXpRules); }
+  catch (error) {
+    const labels = { baseXp:'新任務預設 XP', baseXpBlockMinutes:'基礎 XP 時間段', baseXpBlockCap:'基礎 XP 段數上限', durationStepMinutes:'時長加成時間段', durationStepXp:'每段時長加成 XP', durationCap:'時長加成 XP 上限', dailyXpSoftCap:'每日 XP 軟上限', dailyXpOverCapMultiplier:'超額 XP 比例', streakBonusPerDay:'每日連續練習加成', streakBonusCap:'連續練習加成上限', analogyVerificationXp:'類比驗證 XP', levelStepXp:'每級 XP 步距', easyBonus:'簡單難度加成', mediumBonus:'中等難度加成', hardBonus:'困難難度加成' };
+    throw new Error(`備份中的 XP 規則「${labels[error.field] || error.field}」超出允許範圍（${error.min}–${error.max}），未匯入任何資料。`);
+  }
+  for (const quest of imported.quests) {
+    if (quest.baseXp === undefined) continue;
+    try { assertXpValueInRange(quest.baseXp, 'taskBaseXp'); }
+    catch (error) { throw new Error(`備份中的任務基礎 XP 超出允許範圍（${XP_RULE_LIMITS.taskBaseXp.min}–${XP_RULE_LIMITS.taskBaseXp.max}），未匯入任何資料。`); }
   }
   if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
