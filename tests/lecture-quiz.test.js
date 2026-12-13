@@ -1,14 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
-  allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
+  analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, getDailyQuizXpBefore, gradeObjectiveQuizQuestion,
+  allocateQuestionTypeBatches, allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, shuffleSingleChoiceQuestions, summarizeQuizMastery, validateGeneratedLectureQuiz, validateQuizSetRecord,
 } from '../src/domain/lectureQuiz.js';
 import { generateLectureQuizWithModel, buildLectureQuizPrompt, buildLectureQuizResponseSchema } from '../src/services/firebaseAiService.js';
 
 const question = (overrides = {}) => ({
   id:'q1', type:'single', question:'Queue 的特性是？', options:['FIFO','LIFO','隨機','無順序'], answer:0,
   explanation:'先進先出。', concept:'Queue', evidence:'先進先出', difficulty:'standard', ...overrides,
+});
+
+test('verification entry routes drafts to edit, active cards to verification, and archived cards nowhere', () => {
+  assert.equal(analogyVerificationEntryAction({status:'draft'}),'edit-draft');
+  assert.equal(analogyVerificationEntryAction({status:'organized'}),'verify');
+  assert.equal(analogyVerificationEntryAction({status:'verified'}),'verify');
+  assert.equal(analogyVerificationEntryAction({status:'archived'}),'unavailable');
+  assert.equal(analogyVerificationEntryAction(null),'unavailable');
+  assert.deepEqual(quizResultReturnTarget({type:'quiz-result',quizSetId:'set-1',attempt:{id:'attempt-2'}}),{
+    type:'quiz-result',quizSetId:'set-1',attemptId:'attempt-2',
+  });
+  assert.equal(quizResultReturnTarget({type:'quiz-result',quizSetId:'set-1'}),null);
 });
 
 test('generated quiz filters missing evidence, bad option counts, out-of-range answers and duplicate questions', () => {

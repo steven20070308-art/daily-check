@@ -1,6 +1,6 @@
 import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
-import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch } from './domain/appUpdate.js';
+import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch, parseDeployedAppVersion } from './domain/appUpdate.js';
 import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
@@ -23,9 +23,10 @@ import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
-import { lectureFileStore, reimportLectureFileWithStore } from './services/lectureFileStore.js';
+import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
+import { lectureFileStore, readLectureFileSnapshot, reimportLectureFileWithStore } from './services/lectureFileStore.js';
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
-import { calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
+import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -40,6 +41,7 @@ let modalOpener = null;
 let modalFormDirty = false;
 let appUpdateReady = false;
 let appUpdateNoticeAnimated = false;
+let appUpdateNoticeVersion = '';
 let activeAiRequestCount = 0;
 let mobileNavOpen = false;
 let toastTimer = 0;
@@ -1222,6 +1224,21 @@ function showAppUpdateBanner() {
   mountAppUpdateBanner();
 }
 
+async function checkDeployedAppVersion() {
+  if (APP_BUILD_VERSION === 'dev') return;
+  try {
+    const response = await fetch('./index.html', { cache:'no-store' });
+    if (!response.ok) return;
+    const deployedVersion = parseDeployedAppVersion(await response.text());
+    if (!deployedVersion || !isAppUpdateVersionMismatch(APP_BUILD_VERSION, deployedVersion)) return;
+    if (appUpdateNoticeVersion === deployedVersion) return;
+    appUpdateNoticeVersion = deployedVersion;
+    showAppUpdateBanner();
+  } catch {
+    // Version checks are best effort; offline and restricted browser contexts are expected.
+  }
+}
+
 function getWorkerBuildVersion(worker) {
   if (!worker || typeof MessageChannel === 'undefined') return Promise.resolve('');
   return new Promise((resolve) => {
@@ -1250,7 +1267,11 @@ async function handleControllerChange() {
   const worker = navigator.serviceWorker.controller;
   const workerVersion = await getWorkerBuildVersion(worker);
   if (worker !== navigator.serviceWorker.controller || !workerVersion || workerVersion === 'dev') return;
-  if (isAppUpdateVersionMismatch(APP_BUILD_VERSION, workerVersion)) showAppUpdateBanner();
+  if (isAppUpdateVersionMismatch(APP_BUILD_VERSION, workerVersion)) {
+    if (appUpdateNoticeVersion === workerVersion) return;
+    appUpdateNoticeVersion = workerVersion;
+    showAppUpdateBanner();
+  }
 }
 
 function updateActivityXpPreview(data = null) {
@@ -1302,10 +1323,25 @@ function findItem(collection, id) {
 function openActivity({ questId = '', analogyId = '', markComplete = false, returnTo = null } = {}) {
   const data = repository.load();
   const analogy = data.analogies.find((item) => item.id === analogyId);
+  const entryAction=analogyVerificationEntryAction(analogy);
+  if (analogyId && entryAction === 'unavailable') {
+    toast(t('quiz-card-not-verifiable',{},uiPreferences.language), 'error');
+    return false;
+  }
+  if (entryAction === 'edit-draft') {
+    modal = { type:'analogy', item:analogy, ...(returnTo?{returnTo}: {}) };
+    render();
+    return true;
+  }
+  if (analogyId && analogy.status !== 'organized' && analogy.status !== 'verified') {
+    toast(t('quiz-card-not-verifiable',{},uiPreferences.language), 'error');
+    return false;
+  }
   const skillId = analogy?.skillIds?.find((id) => getAvailableSkills(data).some((skill) => skill.id === id)) || '';
   modal = { type: 'activity', questId, analogyId, skillId, markComplete, ...(returnTo?{returnTo}: {}) };
   render();
   app.querySelector('[name="durationMin"]')?.focus();
+  return true;
 }
 
 function openConfirmation(title, message, operation) {
@@ -1476,7 +1512,7 @@ async function handleClick(event) {
     render();
     return;
   }
-  if (action === 'close-modal' && modal?.type === 'analogy' && modal.item?.origin === 'firebase-ai' && modalFormDirty) {
+  if (action === 'close-modal' && modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || modal.returnTo?.type === 'quiz-result') && modalFormDirty) {
     openAiDraftCloseConfirmation();
     return;
   }
@@ -1484,7 +1520,7 @@ async function handleClick(event) {
     if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
     if (action === 'backdrop-close' && modalFormDirty && app.querySelector('#modal-root form[data-form]')) {
-      if (modal?.type === 'analogy' && modal.item?.origin === 'firebase-ai') {
+      if (modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || modal.returnTo?.type === 'quiz-result')) {
         openAiDraftCloseConfirmation();
         return;
       }
@@ -1492,6 +1528,11 @@ async function handleClick(event) {
       return;
     }
     if (modal?.type === 'activity' && modal.returnTo?.type === 'quiz-result') {
+      const returnTo=modal.returnTo;
+      openQuizResult(returnTo.quizSetId,returnTo.attemptId);
+      return;
+    }
+    if (modal?.type === 'analogy' && modal.returnTo?.type === 'quiz-result') {
       const returnTo=modal.returnTo;
       openQuizResult(returnTo.quizSetId,returnTo.attemptId);
       return;
@@ -1746,10 +1787,16 @@ async function handleClick(event) {
   if (action === 'view-lecture-drafts') { modal = null; filters.analogyStatus = 'draft'; render(); return; }
   if (action === 'new-analogy') { modal = { type: 'analogy', item: null }; render(); return; }
   if (action === 'edit-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
+  if (action === 'quiz-edit-draft') {
+    const item=data.analogies.find((analogy)=>analogy.id===id&&analogy.status==='draft');
+    if(!item) { toast(t('quiz-card-not-verifiable',{},uiPreferences.language),'error'); return; }
+    const returnTo=quizResultReturnTarget(modal);
+    modal={type:'analogy',item,...(returnTo?{returnTo}:{})};render();return;
+  }
   if (action === 'view-analogy') { modal = { type: 'analogy-view', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'confirm-analogy') { modal = { type: 'analogy', item: data.analogies.find((item) => item.id === id) }; render(); return; }
   if (action === 'verify-analogy') {
-    const returnTo=modal?.type==='quiz-result'?{type:'quiz-result',quizSetId:modal.quizSetId,attemptId:modal.attempt?.id}:null;
+    const returnTo=quizResultReturnTarget(modal);
     openActivity({ analogyId:id, returnTo }); return;
   }
   if (action === 'start-analogy-review') {
@@ -2000,7 +2047,7 @@ function currentLectureNamespace() {
 
 async function refreshLectureFiles(namespace = currentLectureNamespace()) {
   if (!namespace) return;
-  const [items, estimate] = await Promise.all([lectureFileStore.list(namespace), lectureFileStore.estimate()]);
+  const { files:items, estimate } = await readLectureFileSnapshot(lectureFileStore,namespace);
   if (lectureFilesNamespace !== namespace) return;
   lectureFiles = items;
   lectureStorageEstimate = estimate;
@@ -2189,6 +2236,7 @@ async function saveReimportedLectureFile(record) {
     toast(result.reason==='capacity'?'本機儲存空間不足，無法保存講義原文。':'無法保存講義原文。','error');return false;
   }
   await refreshLectureFiles(record.namespace);
+  render();
   toast(quizText('quiz-reimport-success',{lecture:record.lectureName},uiPreferences.language),'success');
   return true;
 }
@@ -2605,6 +2653,12 @@ async function deleteGoogleCloudData() {
 async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
+  if (operation.type === 'close-ai-draft') {
+    const returnTo=modal?.returnModal?.returnTo;
+    if (returnTo?.type === 'quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
+    else { modal=null;render(); }
+    return;
+  }
   if (operation.type === 'confirm-empty-sync-choice') {
     await resolveSyncConflict(operation.choice, { confirmedEmptyChoice:true });
     return;
@@ -3006,12 +3060,15 @@ async function handleSubmit(event) {
       return;
     }
     if (formType === 'analogy') {
+      const returnTo=modal?.returnTo||null;
       const mapping = parseAnalogyMapping(values.mappingText || '');
       const confirm = event.submitter?.value === 'confirm';
       const before = repository.load();
       saveAnalogy({ ...values, mapping, limitations:String(values.limitationsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), confusionPoints:String(values.confusionPointsText||'').split('\n').map((v)=>v.trim()).filter(Boolean), tags:String(values.tagsText||'').split(/[，,]/).map((v)=>v.trim()).filter(Boolean), skillIds:formData.getAll('skillIds'), status:values.status||'draft', origin:values.origin||'manual' },{confirm});
       const after = repository.load();
-      modal = null; render(); toast(`${confirm?'類比卡已確認並保存。':'草稿已保存。'}${achievementToast(before,after)}`); return;
+      if(returnTo?.type==='quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
+      else { modal = null; render(); }
+      toast(`${confirm?'類比卡已確認並保存。':'草稿已保存。'}${achievementToast(before,after)}`); return;
     }
     if (formType === 'activity') {
       const returnTo=modal?.returnTo||null;
@@ -3114,19 +3171,6 @@ function handleInput(event) {
   }
 }
 
-function setFieldRequired(input, required) {
-  if (!input) return;
-  input.required = required;
-  const title = input.closest('.field')?.querySelector('span');
-  let marker = title?.querySelector('.required-mark');
-  if (required && title && !marker) {
-    marker = document.createElement('b');
-    marker.className = 'required-mark';
-    marker.textContent = '*';
-    title.append(marker);
-  } else if (!required) marker?.remove();
-}
-
 function syncActivityVerificationFields(form) {
   const data = repository.load();
   const questId = form.elements.questId?.value || '';
@@ -3154,10 +3198,9 @@ function syncActivityVerificationFields(form) {
   const verificationType = form.elements.verificationType;
   const evidence = form.elements.verificationEvidence;
   const analogySelect = form.elements.analogyId;
-  const questSelect = form.elements.questId;
   const directAnalogyOption = form.querySelector('[data-direct-analogy-option]');
   if (directAnalogyOption) directAnalogyOption.hidden = !(analogyToggle?.checked && analogyId);
-  setFieldRequired(questSelect, !questId && !directAnalogy);
+  syncActivityQuestRequired(form, setFieldRequired);
   setFieldRequired(analogySelect, Boolean(analogyToggle?.checked));
   setFieldRequired(verificationType, Boolean(analogyId));
   setFieldRequired(evidence, Boolean(analogyId));
@@ -3323,6 +3366,12 @@ window.setInterval(() => {
 }, 60_000);
 
 repository.setSaveListener(handleRepositorySave);
+if (APP_BUILD_VERSION !== 'dev') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkDeployedAppVersion();
+  });
+  window.setInterval(() => { void checkDeployedAppVersion(); }, 30 * 60 * 1000);
+}
 if ('serviceWorker' in navigator) {
   let hasController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {

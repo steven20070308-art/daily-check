@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLectureFileStore, LECTURE_FILE_MAX_BYTES, reimportLectureFileWithStore } from '../src/services/lectureFileStore.js';
+import { createLectureFileStore, LECTURE_FILE_MAX_BYTES, readLectureFileSnapshot, reimportLectureFileWithStore } from '../src/services/lectureFileStore.js';
+import { renderQuizPage } from '../src/ui/view.js';
 
 function fakeAdapter() {
   const files = new Map();
@@ -109,6 +110,20 @@ test('lecture files are isolated by namespace and can be individually or namespa
   assert.equal(await store.delete('file-1','alice'), true);
   await store.deleteNamespace('bob');
   assert.equal(adapter.files.size, 0);
+});
+
+test('re-import refresh snapshot immediately renders the lecture as available on this device', async () => {
+  const adapter=fakeAdapter();
+  let id=0;
+  const store=createLectureFileStore({adapter,idFactory:()=>`file-${++id}`});
+  await store.save({namespace:'demo',lectureName:'Chapter B',fileName:'chapter-b.md',mimeType:'text/markdown',size:3,content:'abc'});
+  const saved=await reimportLectureFileWithStore(store,{namespace:'demo',lectureName:'Chapter A',fileName:'chapter-a.md',mimeType:'text/markdown',size:3,content:'abc'});
+  assert.equal(saved.saved,true);
+  const {files}=await readLectureFileSnapshot(store,'demo');
+  const html=renderQuizPage({quizSets:[],analogies:[]},new Date('2026-12-13T00:00:00Z'),files,'zh-TW');
+  assert.match(html,/Chapter A/);
+  assert.match(html,/有原文（這台裝置）/);
+  assert.match(html,/data-action="quiz-library-original" data-id="file-2"/);
 });
 
 test('lecture concept cache and editable lecture name persist on the shared local file record', async () => {

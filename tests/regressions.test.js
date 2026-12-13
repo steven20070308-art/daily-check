@@ -13,6 +13,7 @@ import { isLocalStateNewer } from '../src/services/firestoreSyncService.js';
 import { buildAnswerGradingBasis } from '../src/services/firebaseAiService.js';
 import { exportUserData, importUserData, prepareUserDataImport, readImportSnapshotInfo, restoreImportSnapshot, saveImportSnapshot } from '../src/services/profileService.js';
 import { renderApp, renderModal } from '../src/ui/view.js';
+import { analogyVerificationEntryAction } from '../src/domain/lectureQuiz.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -180,6 +181,18 @@ test('confirming edits to an already verified analogy preserves its status and c
   const saved = repository.load().analogies.find((item) => item.id === verified.id);
   assert.equal(saved.status, 'verified');
   assert.equal(saved.verifiedCount, 7);
+});
+
+test('confirming a draft from the quiz flow promotes it to organized for the next verification step', () => {
+  const repository=new MockRepository(new MemoryStorage(),()=>now);
+  const seed=repository.load().analogies.find((item)=>item.status==='verified');
+  saveAnalogy({...seed,id:'quiz-draft',status:'draft',verifiedCount:0},{dataRepository:repository});
+  assert.equal(analogyVerificationEntryAction(repository.load().analogies.find((item)=>item.id==='quiz-draft')),'edit-draft');
+  const draft=repository.load().analogies.find((item)=>item.id==='quiz-draft');
+  saveAnalogy({...draft,summary:'Reviewed definition'},{confirm:true,dataRepository:repository});
+  const saved=repository.load().analogies.find((item)=>item.id==='quiz-draft');
+  assert.equal(saved.status,'organized');
+  assert.equal(analogyVerificationEntryAction(saved),'verify');
 });
 
 test('editing a lecture-generated analogy retains its lecture group metadata', () => {

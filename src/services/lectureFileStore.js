@@ -184,6 +184,12 @@ export function createLectureFileStore({ adapter = createIndexedDbLectureAdapter
 
 export const lectureFileStore = createLectureFileStore();
 
+export async function readLectureFileSnapshot(store, namespace) {
+  if (!store || !namespace) return { files:[], estimate:null };
+  const [files, estimate] = await Promise.all([store.list(namespace), store.estimate()]);
+  return { files, estimate };
+}
+
 export async function reimportLectureFileWithStore(store, record) {
   if (!store || typeof store.save !== 'function' || !record?.namespace || !record?.lectureName) return { saved:false, reason:'invalid' };
   const result=await store.save(record,{allowReuseAcrossLectures:false});

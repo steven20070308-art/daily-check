@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch } from '../src/domain/appUpdate.js';
+import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch, parseDeployedAppVersion } from '../src/domain/appUpdate.js';
 
 test('app update reload waits for unsaved forms, lecture batches, and active AI work', () => {
   assert.equal(getAppUpdateReloadBlocker({ hasUnsavedForm:true, lectureBatchRunning:true, aiWorkRunning:true }), 'unsaved');
@@ -16,4 +16,13 @@ test('app update notice only appears when page and service worker versions diffe
   assert.equal(isAppUpdateVersionMismatch('fdb6071', ''), false);
   assert.equal(isAppUpdateVersionMismatch('dev', 'fdb6071'), false);
   assert.equal(isAppUpdateVersionMismatch('fdb6071', 'dev'), false);
+});
+
+test('deployed app version parser finds the bundled script version and ignores absent or matching versions', () => {
+  assert.equal(parseDeployedAppVersion('<script type="module" src="./src/app.js?v=abc123"></script>'), 'abc123');
+  assert.equal(parseDeployedAppVersion('<script src="./src/main.js"></script>'), '');
+  const pageVersion='abc123';
+  const deployedVersion=parseDeployedAppVersion('<script type="module" src="./src/app.js?v=abc123"></script>');
+  assert.equal(isAppUpdateVersionMismatch(pageVersion,deployedVersion),false);
+  assert.equal(isAppUpdateVersionMismatch(pageVersion,'def456'),true);
 });

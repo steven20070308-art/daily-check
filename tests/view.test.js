@@ -4,6 +4,7 @@ import { MockRepository } from '../src/data/mockRepository.js';
 import { renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderQuizPage, renderSearchResults, SYNC_CONFLICT_FIELD_NAMES } from '../src/ui/view.js';
 import { createAnalogyDraft } from '../src/domain/analogyDraft.js';
 import { getAvailableSkills } from '../src/domain/skillUnlocks.js';
+import { setFieldRequired, syncActivityQuestRequired } from '../src/ui/activityForm.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -213,7 +214,13 @@ test('quiz result review suggestions target only the matching concept and respec
   assert.match(unrelated,/data-action="quiz-create-card"/);
   assert.doesNotMatch(unrelated,/data-action="quiz-add-review"/);
   const draft=render([{...data.analogies[0],id:'graph-draft',concept:'Graph (graph)',sourceLecture:'Chapter',status:'draft'}]);
-  assert.match(draft,/data-action="verify-analogy" data-id="graph-draft"/);
+  assert.match(draft,/data-action="quiz-edit-draft" data-id="graph-draft"/);
+  assert.match(draft,/草稿確認後，才能驗證並加入複習/);
+  const draftEnglish=render([{...data.analogies[0],id:'graph-draft',concept:'Graph (GRAPH)',sourceLecture:'Chapter',status:'draft'}],undefined,'en');
+  assert.match(draftEnglish,/Review draft/);
+  assert.match(draftEnglish,/Confirm the draft before verifying it and adding it to review/);
+  const organized=render([{...data.analogies[0],id:'graph-organized',concept:'Graph (graph)',sourceLecture:'Chapter',status:'organized'}]);
+  assert.match(organized,/data-action="verify-analogy" data-id="graph-organized"/);
   assert.doesNotMatch(draft,/data-action="quiz-add-review"/);
   const verified=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}]);
   assert.match(verified,/data-action="quiz-add-review" data-id="graph-verified" data-question-id="q-graph"/);
@@ -221,6 +228,40 @@ test('quiz result review suggestions target only the matching concept and respec
   assert.match(added,/disabled>今天已加入複習/);
   const addedEnglish=render([{...data.analogies[0],id:'graph-verified',concept:'Graph (graph)',sourceLecture:'Chapter',status:'verified'}],new Date().toISOString(),'en');
   assert.match(addedEnglish,/disabled>Added to review today/);
+});
+
+test('activity verification quest remains optional after the dynamic field sync runs', () => {
+  const card=data.analogies.find((item)=>item.status==='verified');
+  const verificationHtml=renderModal({type:'activity',analogyId:card.id},data);
+  assert.match(verificationHtml,/data-form="activity" data-verifying="true"/);
+
+  const makeField=({required=false,hasMarker=false}={})=>{
+    const fieldState={marker:hasMarker};
+    const span={
+      querySelector:(selector)=>selector==='.required-mark'&&fieldState.marker?{remove:()=>{fieldState.marker=false;}}:null,
+      append:()=>{fieldState.marker=true;},
+    };
+    const field={querySelector:(selector)=>selector==='span'?span:null};
+    return { input:{value:'',required,closest:(selector)=>selector==='.field'?field:null}, fieldState };
+  };
+  const originalDocument=globalThis.document;
+  globalThis.document={createElement:()=>({className:'',textContent:''})};
+  try {
+    const verifyingQuest=makeField({required:true,hasMarker:true});
+    const verifyingForm={dataset:{verifying:'true'},elements:{questId:verifyingQuest.input,directAnalogy:{checked:true},analogyId:{value:card.id}}};
+    syncActivityQuestRequired(verifyingForm,setFieldRequired);
+    assert.equal(verifyingQuest.input.required,false);
+    assert.equal(verifyingQuest.fieldState.marker,false);
+
+    const regularQuest=makeField();
+    const regularForm={dataset:{verifying:'false'},elements:{questId:regularQuest.input,directAnalogy:{checked:false},analogyId:{value:''}}};
+    syncActivityQuestRequired(regularForm,setFieldRequired);
+    assert.equal(regularQuest.input.required,true);
+    assert.equal(regularQuest.fieldState.marker,true);
+  } finally {
+    if(originalDocument===undefined) delete globalThis.document;
+    else globalThis.document=originalDocument;
+  }
 });
 
 test('Boss cards render locked armor, last-day warnings, date editing, and abandonment actions', () => {

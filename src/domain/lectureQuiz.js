@@ -12,6 +12,18 @@ const VALID_DIFFICULTIES = new Set(['basic', 'standard', 'challenge']);
 const QUESTION_TYPE_ORDER = ['single', 'true-false', 'short'];
 export const QUIZ_OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
+export function analogyVerificationEntryAction(analogy) {
+  if (analogy?.status === 'draft') return 'edit-draft';
+  if (analogy && ['organized','verified'].includes(analogy.status)) return 'verify';
+  return 'unavailable';
+}
+
+export function quizResultReturnTarget(modal) {
+  return modal?.type === 'quiz-result' && modal.quizSetId && modal.attempt?.id
+    ? { type:'quiz-result', quizSetId:modal.quizSetId, attemptId:modal.attempt.id }
+    : null;
+}
+
 function cleanText(value, maxLength) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
 }
