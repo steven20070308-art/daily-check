@@ -1459,3 +1459,4 @@ html[data-theme="dark"] .quiz-result-item blockquote{background:#3b3528;color:#e
   .lecture-file-list li{align-items:stretch;flex-direction:column}
   .lecture-file-list .inline-actions{display:grid;grid-template-columns:1fr 1fr}
 }
+.field-validation-error{display:block;color:var(--danger,#a83232);font-weight:600;margin-top:.35rem}

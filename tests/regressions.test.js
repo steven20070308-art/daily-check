@@ -37,7 +37,7 @@ test('achievement migration removes stale tightened-rule unlocks once and earned
   const repository = new MockRepository(storage, () => now);
   const migrated = repository.load();
   assert.equal(MOCK_DATA_KEY, 'analogy-rpg.mock-data.v1');
-  assert.equal(migrated.profile.achievementRulesVersion, 1);
+  assert.equal(migrated.profile.achievementRulesVersion, 2);
   assert.equal(migrated.profile.achievementUnlockIds.includes('skills_5'), false);
   assert.equal(migrated.profile.achievementUnlockIds.includes('analogy_created_10'), false);
   assert.equal(migrated.profile.equippedAchievementId, '');

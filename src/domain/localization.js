@@ -1511,6 +1511,11 @@ Object.assign(additionalPhrases, {
   '目前沒有同步備份。': { en:'No sync backups are available.', de:'Keine Synchronisierungssicherungen verfügbar.', ja:'同期バックアップはありません。', ko:'사용 가능한 동기화 백업이 없습니다.', fr:'Aucune sauvegarde de synchronisation disponible.', id:'Tidak ada cadangan sinkronisasi.', es:'No hay copias de sincronización disponibles.', 'pt-BR':'Nenhum backup de sincronização disponível.' },
 });
 
+Object.assign(additionalPhrases, {
+  'RPG 主角': { en:'RPG protagonist' },
+  '擊敗 20 場考前 Boss': { en:'Defeat 20 exam bosses' },
+});
+
 const phraseSources = new Set([...Object.keys(phrases), ...Object.keys(additionalPhrases)]);
 const sortedPhrases = [...phraseSources].sort((a, b) => b.length - a.length).map((source) => [source, phrases[source] || []]);
 
@@ -1539,6 +1544,21 @@ function translateAchievementCondition(source, language) {
   }
   return '';
 }
+
+Object.assign(messageTemplates, {
+  'today-due-review-count': { zh:'今日類比複習 · 共 {n} 張到期', en:'Analogy reviews today · {n} due' },
+  'today-due-review-all': { zh:'查看全部 {n} 張到期卡', en:'View all {n} due cards' },
+  'analogy-due-filter-label': { zh:'到期篩選', en:'Due filter' },
+  'analogy-due-all': { zh:'全部卡片', en:'All cards' },
+  'analogy-due-only': { zh:'只看已到期', en:'Only due cards' },
+  'start-review': { zh:'開始複習', en:'Start review' },
+  'decay-warning-validation': { zh:'警告天數必須小於衰減天數（目前衰減天數為 {days} 天）', en:'Warning days must be less than decay days (currently {days} days).' },
+  'skill-decay-validation': { zh:'技能衰減天數必須大於警告天數（目前警告天數為 {days} 天）', en:'Skill decay days must be greater than warning days (currently {days} days).' },
+  'review-boss-hit-single': { zh:'也對 Boss「{name}」造成 {damage} 點傷害（剩 {hp} / {maxHp} 護甲）。', en:'Also dealt {damage} damage to Boss “{name}” ({hp} / {maxHp} armor left).' },
+  'review-boss-hit-multiple': { zh:'也對 {count} 場 Boss 造成傷害：{details}。', en:'Also damaged {count} Boss battles: {details}.' },
+  'review-boss-hit-detail': { zh:'{name}（剩 {hp} / {maxHp} 護甲）', en:'{name} ({hp} / {maxHp} armor left)' },
+  'review-boss-card-broken': { zh:'也擊破「{concept}」的最後一格護甲。', en:'Also broke the final armor point on “{concept}”.' },
+});
 
 export function translateText(value, language = 'zh-TW') {
   const index = localeIndex[language];

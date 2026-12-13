@@ -1,6 +1,6 @@
-import { repository, DEMO_SESSION_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
+import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from '../data/mockRepository.js';
 import { isValidTimeZone } from '../domain/date.js';
-import { DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+import { DEFAULT_XP_RULES, MAX_ACTIVITY_MINUTES } from '../domain/xpEngine.js';
 import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 
@@ -44,6 +44,14 @@ export function clearImportSnapshot(storageKey, storage = globalThis.localStorag
   try { storage?.removeItem(importSnapshotKey(storageKey)); } catch { /* Snapshot cleanup is best effort. */ }
 }
 
+export function validateDecayDefaults(decayDefaults) {
+  const warningDays = Number(decayDefaults?.warningDays);
+  const decayDays = Number(decayDefaults?.decayDays);
+  if (!Number.isFinite(warningDays) || !Number.isFinite(decayDays) || warningDays < 0 || decayDays <= warningDays) {
+    throw new Error(`警告天數必須小於衰減天數（目前衰減天數為 ${Number.isFinite(decayDays) ? decayDays : 0} 天）`);
+  }
+}
+
 export function updateProfile(values, dataRepository = repository) {
   if (Object.hasOwn(values, 'weeklyReviewGoal') && typeof values.weeklyReviewGoal !== 'string') {
     throw new Error('下週目標必須是文字。');
@@ -63,6 +71,8 @@ export function updateProfile(values, dataRepository = repository) {
       const owned = bossTitleOwned || [...catalog.specialty, ...catalog.level].some((item) => item.id === values.equippedAchievementId && item.unlocked);
       if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的稱號。');
     }
+    const decayDefaults = { ...state.profile.decayDefaults, ...(values.decayDefaults || {}) };
+    if (Object.hasOwn(values, 'decayDefaults')) validateDecayDefaults(decayDefaults);
     state.profile = {
       ...state.profile,
       timezone: values.timezone || state.profile.timezone,
@@ -76,7 +86,7 @@ export function updateProfile(values, dataRepository = repository) {
         ...(values.xpRules || {}),
         difficultyBonus: { ...state.profile.xpRules.difficultyBonus, ...(values.xpRules?.difficultyBonus || {}) },
       },
-      decayDefaults: { ...state.profile.decayDefaults, ...(values.decayDefaults || {}) },
+      decayDefaults,
       updatedAt: new Date().toISOString(),
     };
   }).state;
@@ -131,6 +141,9 @@ export function prepareUserDataImport(contents, currentState) {
   if (Number(rules.durationStepMinutes) <= 0 || Number(rules.levelStepXp) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
+  if (Number(decay.warningDays) < 0 || Number(decay.decayDays) <= Number(decay.warningDays)) {
+    throw new Error('備份中的技能衰減設定無效（警告天數必須小於衰減天數），未匯入任何資料。');
+  }
   if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
@@ -149,8 +162,29 @@ export function prepareUserDataImport(contents, currentState) {
   const identity = currentState?.profile || {};
   const safeData = structuredClone(imported);
   safeData.quizSets = Array.isArray(imported.quizSets) ? imported.quizSets : [];
+  const validNonnegativeNumber = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (safeData.skills.some((skill) => !validNonnegativeNumber(skill.totalXp))) {
+    throw new Error('備份中的技能 XP 數值無效（不可為負數），未匯入任何資料。');
+  }
+  if (safeData.activityLogs.some((log) => !validNonnegativeNumber(log.xpGained))) {
+    throw new Error('備份中的練習紀錄 XP 數值無效（不可為負數），未匯入任何資料。');
+  }
+  if (safeData.activityLogs.some((log) => !validNonnegativeNumber(log.durationMin) || log.durationMin > MAX_ACTIVITY_MINUTES)) {
+    throw new Error(`備份中的練習紀錄時間無效（須為 0 到 ${MAX_ACTIVITY_MINUTES} 分鐘），未匯入任何資料。`);
+  }
+  if (safeData.quizSets.some((quizSet) => (quizSet?.attempts || []).some((attempt) => !validNonnegativeNumber(attempt?.xpGained)))) {
+    throw new Error('備份中的講義測驗 XP 數值無效（不可為負數），未匯入任何資料。');
+  }
   if (safeData.quizSets.some((quizSet) => !validateQuizSetRecord(quizSet))) {
     throw new Error('備份中的講義測驗資料格式不正確，未匯入任何資料。');
+  }
+  if ((Array.isArray(imported.bossBattles) ? imported.bossBattles : []).some((boss) => !validNonnegativeNumber(boss?.rewardXp))) {
+    throw new Error('備份中的 Boss 獎勵 XP 數值無效（不可為負數），未匯入任何資料。');
+  }
+  for (const [field, label] of [['bossBonusXp', 'Boss'], ['quizBonusXp', '講義測驗']]) {
+    if (safeData.profile[field] !== undefined && !validNonnegativeNumber(safeData.profile[field])) {
+      throw new Error(`備份中的${label} XP 數值無效（不可為負數），未匯入任何資料。`);
+    }
   }
   safeData.profile.xpRules = {
     ...DEFAULT_XP_RULES,
@@ -171,6 +205,10 @@ export function prepareUserDataImport(contents, currentState) {
       Number(safeData.profile.bossBattleRepairVersion) || 0,
     ),
   };
+  if (safeData.profile.equippedAchievementId === 'level_100') safeData.profile.equippedAchievementId = 'boss_defeated_20';
+  if (Array.isArray(safeData.profile.achievementUnlockIds) && safeData.profile.achievementUnlockIds.includes('level_100')) {
+    safeData.profile.achievementUnlockIds = [...new Set(safeData.profile.achievementUnlockIds.filter((id) => id !== 'level_100').concat('boss_defeated_20'))];
+  }
   safeData.dailyProgress ||= {};
   safeData.bossBattles = Array.isArray(safeData.bossBattles) ? safeData.bossBattles : [];
   if (safeData.bossBattles.some((boss) => !boss || typeof boss !== 'object' || Array.isArray(boss)
@@ -222,11 +260,13 @@ export function restoreImportSnapshot(storageKey, dataRepository = repository, s
   return restored;
 }
 
-export function deleteDemoAccount(storage = globalThis.localStorage) {
-  repository.clear();
+export function deleteDemoAccount(storage = globalThis.localStorage, dataRepository = repository) {
+  clearImportSnapshot(MOCK_DATA_KEY, storage);
+  dataRepository.clear();
   try { storage?.removeItem(DEMO_SESSION_KEY); } catch { /* mock session fallback */ }
 }
 
-export function resetDemoData() {
-  return repository.reset();
+export function resetDemoData(storage = globalThis.localStorage, dataRepository = repository) {
+  clearImportSnapshot(MOCK_DATA_KEY, storage);
+  return dataRepository.reset();
 }

@@ -5,7 +5,7 @@ import { calculateXp, getLevel } from './domain/xpEngine.js';
 import { getAchievementCatalog, getUnlockedAchievements } from './domain/achievements.js';
 import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
-import { completeAnalogyReview } from './services/reviewService.js';
+import { buildBossReviewFeedback, completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
@@ -23,6 +23,7 @@ import { findExistingConceptCard } from './domain/lectureConcepts.js';
 import { getAvailableSkills } from './domain/skillUnlocks.js';
 import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { reviewAnswerForGrading } from './domain/reviewAnswer.js';
+import { showFormFieldError } from './ui/formValidation.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -36,7 +37,7 @@ import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionM
 
 const app = document.querySelector('#app');
 const APP_BUILD_VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
-const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', searchQuery: '', showArchivedSkills: false };
+const filters = { taskScope: 'open', taskQuery: '', taskSkill: '', historyFrom: '', historyTo: '', historySkill: '', historyQuest: '', analogyQuery: '', analogyStatus: '', analogySkill: '', analogyTag: '', analogyLecture: '', analogyDueOnly: false, searchQuery: '', showArchivedSkills: false };
 let modal = null;
 let mountedModal = null;
 let modalOpener = null;
@@ -418,6 +419,18 @@ function writeSession(active) {
 function currentPage() {
   const page = location.hash.replace(/^#\/?/, '').split(/[/?#]/)[0];
   return ['today','skills','analogies','tasks','bosses','history','achievements','quizzes','settings'].includes(page) ? page : 'today';
+}
+
+function syncAnalogyDueFilterFromLocation() {
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  filters.analogyDueOnly = params.get('due') === '1';
+  if (filters.analogyDueOnly) {
+    filters.analogyStatus = '';
+    filters.analogySkill = '';
+    filters.analogyTag = '';
+    filters.analogyLecture = '';
+    filters.analogyQuery = '';
+  }
 }
 
 function ensureLectureFilesLoaded() {
@@ -2849,7 +2862,7 @@ async function runConfirmation() {
       return;
     }
     discardLectureBatch(repository.storageKey);
-    clearImportSnapshot(repository.storageKey);
+    clearImportSnapshot(MOCK_DATA_KEY);
     if (operation.type === 'reset-data') resetDemoData();
     else { deleteDemoAccount(); writeSession(false); }
     clearDemoAiUsageAfterDataReset(localStorage, true);
@@ -2937,7 +2950,7 @@ async function handleSubmit(event) {
       const beforeBoss = beforeData?.bossBattles.find((boss) => boss.id === reviewSession.bossId);
       const beforeHp = beforeBoss ? getBossState(beforeBoss,beforeData.analogies,dateKey(new Date(),beforeData.profile.timezone)).hp : 0;
       const beforeCardHits = beforeBoss ? new Set(beforeBoss.hits?.[values.id] || []).size : 0;
-      completeAnalogyReview(values.id, { rating, answer:values.answer || '', advanceOnlyWhenDue:Boolean(lectureReviewSession) });
+      const reviewResult = completeAnalogyReview(values.id, { rating, answer:values.answer || '', advanceOnlyWhenDue:Boolean(lectureReviewSession) });
       if (lectureReviewSession) {
         const session = lectureReviewSession;
         session[rating] += 1;
@@ -2990,9 +3003,18 @@ async function handleSubmit(event) {
         }
         render(); return;
       }
+      const defeatedBoss = (reviewResult.bossOutcomes || []).find((item) => item.status === 'defeated');
+      if (defeatedBoss) {
+        modal = { type:'boss-attack-summary', bossId:defeatedBoss.bossId, bossName:defeatedBoss.bossName, status:'defeated', rewardXp:defeatedBoss.rewardXp };
+        render();
+        return;
+      }
       modal = null; render();
-      const interval = repository.load().analogies.find((item) => item.id === values.id)?.reviewIntervalDays || 1;
-      toast(`複習已記錄；下次複習安排在 ${interval} 天後。`); return;
+      const afterReview = repository.load();
+      const interval = afterReview.analogies.find((item) => item.id === values.id)?.reviewIntervalDays || 1;
+      const concept = afterReview.analogies.find((item) => item.id === values.id)?.concept || '';
+      const bossFeedback = buildBossReviewFeedback(reviewResult.bossOutcomes, concept, uiPreferences.language);
+      toast(`複習已記錄；下次複習安排在 ${interval} 天後。${bossFeedback ? ` ${bossFeedback}` : ''}`); return;
     }
     if (formType === 'weekly-review') {
       updateProfile({ weeklyReviewGoal: values.weeklyReviewGoal || '' });
@@ -3170,6 +3192,16 @@ async function handleSubmit(event) {
         : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
+    if (form && formType === 'settings' && String(error.message || '').startsWith('警告天數必須小於衰減天數')) {
+      const days = String(error.message).match(/為 (\d+) 天/)?.[1] || '0';
+      showFormFieldError(form, 'warningDays', t('decay-warning-validation',{days},uiPreferences.language));
+      return;
+    }
+    if (form && formType === 'skill' && String(error.message || '').startsWith('技能衰減天數必須大於警告天數')) {
+      const days = String(error.message).match(/為 (\d+) 天/)?.[1] || '0';
+      showFormFieldError(form, 'decayDays', t('skill-decay-validation',{days},uiPreferences.language));
+      return;
+    }
     toast(error.message || '操作失敗，請檢查輸入內容。','error');
   }
 }
@@ -3371,6 +3403,11 @@ async function handleChange(event) {
   }
   if(['taskSkill','historySkill','historyQuest','historyFrom','historyTo'].includes(target.name)) { filters[target.name]=target.value; render(); return; }
   if(target.dataset.setting==='showArchivedSkills') { filters.showArchivedSkills=target.checked; render(); return; }
+  if(target.name==='analogyDueOnly'&&currentPage()==='analogies') {
+    filters.analogyDueOnly=target.value==='1';
+    location.hash=filters.analogyDueOnly?'#/analogies?due=1':'#/analogies';
+    render();return;
+  }
   if(target.name==='status'&&currentPage()==='analogies') { filters.analogyStatus=target.value; render(); return; }
   if(target.name==='skill'&&currentPage()==='analogies') { filters.analogySkill=target.value; render(); }
   if(target.name==='tag'&&currentPage()==='analogies') { filters.analogyTag=target.value; render(); }
@@ -3396,7 +3433,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();syncAnalogyDueFilterFromLocation();lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
 window.addEventListener('beforeunload',(event)=>{
   if (!lectureBatch?.running || !lectureBatchPendingCount(lectureBatch)) return;
   event.preventDefault();
@@ -3453,6 +3490,7 @@ window.addEventListener('appinstalled', () => {
 });
 
 if (!location.hash) location.hash = '#/today';
+syncAnalogyDueFilterFromLocation();
 const lastGoogleUser = readLastGoogleUser(localStorage);
 const startupSession = chooseStartupSession({
   demoMode:readDemoSession(),

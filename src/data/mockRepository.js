@@ -8,7 +8,7 @@ import { persistSkillUnlocks } from '../domain/skillUnlocks.js';
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
 const XP_RULES_VERSION = 3;
-const ACHIEVEMENT_RULES_VERSION = 1;
+const ACHIEVEMENT_RULES_VERSION = 2;
 export const USER_SEED_CLEANUP_VERSION = 2;
 const SEEDED_ATTRIBUTE_IDS = new Set(['attr-programming', 'attr-analysis', 'attr-communication', 'attr-fitness']);
 const SEEDED_SKILL_XP = new Map([
@@ -458,6 +458,7 @@ export class MockRepository {
         if (migrateXpRules(state.profile)) changed = true;
         if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
           const previousUnlocks = new Set(state.profile.achievementUnlockIds || []);
+          if (state.profile.equippedAchievementId === 'level_100') state.profile.equippedAchievementId = 'boss_defeated_20';
           state.profile.achievementUnlockIds = migrateAchievementUnlocks(state, this.now());
           const retainedUnlocks = new Set(state.profile.achievementUnlockIds);
           if (state.profile.equippedAchievementId && previousUnlocks.has(state.profile.equippedAchievementId) && !retainedUnlocks.has(state.profile.equippedAchievementId)) {
@@ -524,6 +525,7 @@ export class MockRepository {
     state.profile.achievementUnlockIds = Array.isArray(state.profile.achievementUnlockIds) ? state.profile.achievementUnlockIds : [];
     if ((Number(state.profile.achievementRulesVersion) || 0) < ACHIEVEMENT_RULES_VERSION) {
       const previousUnlocks = new Set(state.profile.achievementUnlockIds);
+      if (state.profile.equippedAchievementId === 'level_100') state.profile.equippedAchievementId = 'boss_defeated_20';
       state.profile.achievementUnlockIds = migrateAchievementUnlocks(state, this.now());
       const retainedUnlocks = new Set(state.profile.achievementUnlockIds);
       if (state.profile.equippedAchievementId && previousUnlocks.has(state.profile.equippedAchievementId) && !retainedUnlocks.has(state.profile.equippedAchievementId)) {

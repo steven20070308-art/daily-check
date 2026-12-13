@@ -81,6 +81,30 @@ test('signed-out view and all nine application routes render complete shells', (
   assert.match(settingsApp, /完整使用說明/);
 });
 
+test('today shows the due-card total and links to an analogies due filter with review actions', () => {
+  const dueCards=Array.from({length:6},(_,index)=>({id:`due-${index}`,concept:`Due concept ${index}`,status:'verified',nextReviewAt:'2026-12-03',mapping:[],skillIds:[],reviewIntervalDays:1}));
+  const dueData={...data,analogies:[...data.analogies.map((item)=>({...item,status:'draft',nextReviewAt:''})),...dueCards,{id:'not-due',concept:'Future concept',status:'verified',nextReviewAt:'2026-12-10',mapping:[],skillIds:[]}]};
+  const today=renderApp({page:'today',data:dueData,now});
+  assert.match(today,/今日類比複習 · 共 6 張到期/);
+  assert.match(today,/查看全部 6 張到期卡/);
+  assert.match(today,/#\/analogies\?due=1/);
+  assert.equal((today.match(/data-action="start-analogy-review"/g)||[]).length,3);
+
+  const analogies=renderApp({page:'analogies',data:dueData,now,filters:{analogyDueOnly:true}});
+  assert.match(analogies,/6 張類比卡/);
+  assert.equal((analogies.match(/data-action="start-analogy-review"/g)||[]).length,6);
+  assert.match(analogies,/只看已到期/);
+  assert.match(analogies,/開始複習/);
+});
+
+test('English achievement page shows the boss goal progress and keeps its unlocked title text translated', () => {
+  const bossBattles=Array.from({length:0},(_,index)=>({id:`boss-${index}`,name:`Exam ${index}`,status:'defeated',cardIds:[],hits:{},deadline:'2026-12-10'}));
+  const html=renderApp({page:'achievements',data:{...data,bossBattles},now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(html,/RPG protagonist/);
+  assert.match(html,/Defeat 20 exam bosses/);
+  assert.match(html,/0 \/ 20/);
+});
+
 test('AI generation shows the demo reminder or the signed-in shared account count', () => {
   const demoModal = renderModal({ type:'ai', isGoogleUser:false }, data, 'zh-TW');
   const accountModal = renderModal({ type:'ai', isGoogleUser:true, aiUsageCount:23 }, data, 'zh-TW');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements, migrateAchievementUnlocks } from '../src/domain/achievements.js';
+import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
 
 test('player level titles use the supplied fixed milestones without cycling', () => {
   assert.equal(getPlayerAchievement(1).title, '見習冒險者');
@@ -55,6 +56,40 @@ test('the equipped title can be a level title and all title names are unique', (
   const catalog = getAchievementCatalog(data);
   const names = [...catalog.level, ...catalog.specialty].map((item) => item.title);
   assert.equal(new Set(names).size, names.length);
+});
+
+test('RPG protagonist achievement tracks defeated exam bosses and preserves the 61 achievement count', () => {
+  const data = {
+    profile:{timezone:'Asia/Taipei',xpRules:{levelStepXp:100},achievementUnlockIds:[]},
+    skills:[],analogies:[],quests:[],activityLogs:[],
+    bossBattles:Array.from({length:19},(_,index)=>({id:`boss-${index}`,name:`Exam ${index}`,status:'defeated',cardIds:[],hits:{},deadline:'2026-12-20'})),
+  };
+  let catalog=getAchievementCatalog(data,new Date('2026-12-13T12:00:00.000Z'));
+  let bossAchievement=catalog.specialty.find((item)=>item.id==='boss_defeated_20');
+  assert.equal(bossAchievement.current,19);
+  assert.equal(bossAchievement.target,20);
+  assert.equal(bossAchievement.unlocked,false);
+  data.bossBattles.push({id:'boss-20',name:'Exam 20',status:'defeated',cardIds:[],hits:{},deadline:'2026-12-20'});
+  catalog=getAchievementCatalog(data,new Date('2026-12-13T12:00:00.000Z'));
+  bossAchievement=catalog.specialty.find((item)=>item.id==='boss_defeated_20');
+  assert.equal(bossAchievement.unlocked,true);
+  assert.equal(catalog.specialty.length+catalog.level.length,61);
+  assert.equal(catalog.specialty.find((item)=>item.id==='all_achievements').target,60);
+});
+
+test('legacy RPG protagonist unlock and equipped title migrate to the new Boss achievement', () => {
+  const values=new Map();
+  const storage={getItem:(key)=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:(key)=>values.delete(key)};
+  const seedRepository=new MockRepository(storage,()=>new Date('2026-12-13T12:00:00.000Z'));
+  const state=seedRepository.load();
+  state.profile.achievementRulesVersion=1;
+  state.profile.achievementUnlockIds=['level_100'];
+  state.profile.equippedAchievementId='level_100';
+  storage.setItem(MOCK_DATA_KEY,JSON.stringify(state));
+  const migrated=new MockRepository(storage,()=>new Date('2026-12-13T12:00:00.000Z')).load();
+  assert.equal(migrated.profile.equippedAchievementId,'boss_defeated_20');
+  assert.ok(migrated.profile.achievementUnlockIds.includes('boss_defeated_20'));
+  assert.equal(getEquippedAchievement(migrated).title,'RPG 主角');
 });
 
 test('card creation and skill count achievements ignore drafts, archived cards, empty skills, and low XP skills', () => {

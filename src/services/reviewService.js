@@ -1,8 +1,26 @@
 import { repository } from '../data/mockRepository.js';
 import { dateKey, shiftDateKey } from '../domain/date.js';
 import { recordBossBattleReviewInState } from './bossBattleService.js';
+import { t } from '../domain/localization.js';
 
 export const REVIEW_INTERVALS = [1, 3, 7, 14, 30, 60, 120];
+
+export function buildBossReviewFeedback(outcomes = [], concept = '', language = 'zh-TW') {
+  const damaged = outcomes.filter((item) => Number(item.damage) > 0);
+  if (!damaged.length) return '';
+  const details = damaged.map((item) => t('review-boss-hit-detail', { name:item.bossName, hp:item.hp, maxHp:item.maxHp }, language)).join(language === 'en' ? ', ' : '、');
+  if (damaged.some((item) => item.cardBroken)) {
+    const damageSummary = damaged.length === 1
+      ? t('review-boss-hit-single', { name:damaged[0].bossName, damage:damaged[0].damage, hp:damaged[0].hp, maxHp:damaged[0].maxHp }, language)
+      : t('review-boss-hit-multiple', { count:damaged.length, details }, language);
+    return `${t('review-boss-card-broken', { concept }, language)} ${damageSummary}`;
+  }
+  if (damaged.length === 1) {
+    const [item] = damaged;
+    return t('review-boss-hit-single', { name:item.bossName, damage:item.damage, hp:item.hp, maxHp:item.maxHp }, language);
+  }
+  return t('review-boss-hit-multiple', { count:damaged.length, details }, language);
+}
 
 export function getDueAnalogyReviews(data, now = new Date()) {
   const today = dateKey(now, data.profile.timezone);
@@ -126,8 +144,10 @@ export function completeAnalogyReview(id, { rating, answer = '', advanceOnlyWhen
       analogy.lastPracticeRating = rating;
       analogy.lastPracticeAnswer = String(answer).trim().slice(0, 4000);
     }
-    recordBossBattleReviewInState(state, id, rating, now);
+    const bossOutcomes = recordBossBattleReviewInState(state, id, rating, now);
     analogy.updatedAt = now.toISOString();
-    return structuredClone(analogy);
+    const result = structuredClone(analogy);
+    Object.defineProperty(result, 'bossOutcomes', { value:bossOutcomes });
+    return result;
   }).result;
 }

@@ -1,6 +1,7 @@
-import { dayDifference } from './date.js';
+import { dateKey, dayDifference } from './date.js';
 import { getDailyStreak, getLevel } from './xpEngine.js';
 import { getAvailableSkills } from './skillUnlocks.js';
+import { getBossState } from '../services/bossBattleService.js';
 
 const levelTitles = [
   [1, '見習冒險者'], [5, '初階探索者'], [10, '技能追尋者'], [15, '成長旅行家'],
@@ -48,7 +49,7 @@ const specialtyDefinitions = [
   ['return_after_30', '復活者', 'hidden', '中斷練習 30 天後再次回歸', 'history', 1, 'returnedAfterBreak', true],
   ['cross_skill_5', '時空旅人', 'hidden', '同一天完成跨技能任務 5 次', 'tasks', 5, 'crossSkillDays', true],
   ['overdue_completed_50', '永不放棄', 'hidden', '延期後最終完成 50 次', 'trophy', 50, 'overdueCompleted', true],
-  ['level_100', 'RPG 主角', 'legendary', '玩家達到 Lv. 100', 'trophy', 100, 'playerLevel'],
+  ['boss_defeated_20', 'RPG 主角', 'legendary', '擊敗 20 場考前 Boss', 'trophy', 20, 'bossDefeated'],
   ['analogy_500', '第二大腦', 'legendary', '建立 500 張類比卡', 'book', 500, 'analogyCreated'],
   ['logs_1000', '人形圖書館', 'legendary', '累積 1000 次學習紀錄', 'history', 1000, 'logCount'],
   ['skills_50', '世界樹守護者', 'legendary', '擁有 50 項未封存且至少累積 50 XP 的技能', 'skills', 50, 'skillCount'],
@@ -86,6 +87,9 @@ function currentMeasures(data, now) {
   const skillCount = practicedSkills.length;
   const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), (Number(profile.bossBonusXp) || 0) + (Number(profile.quizBonusXp) || 0));
   const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
+  const today = dateKey(now, profile.timezone || 'Asia/Taipei');
+  const bossDefeated = (data.bossBattles || []).filter((boss) => /^\d{4}-\d{2}-\d{2}$/.test(boss?.deadline || '')
+    && getBossState(boss, analogies, today).status === 'defeated').length;
   const byDay = new Map();
   for (const log of logs.filter((item) => item.taskCompleted && item.skillId)) {
     const ids = byDay.get(log.localDate) || new Set();
@@ -127,6 +131,7 @@ function currentMeasures(data, now) {
     crossSkillDays: Math.max(0, ...[...byDay.values()].map((ids) => ids.size)),
     overdueCompleted: completedOverdue,
     playerLevel: getLevel(totalXp, levelStep),
+    bossDefeated,
     logCount: logs.length,
   };
   measures.analogyBoth = verifiedCreatedIds.size;
@@ -150,6 +155,7 @@ function currentMeasures(data, now) {
 export function migrateAchievementUnlocks(data, now = new Date()) {
   const profile = data.profile || {};
   const previouslyUnlocked = new Set(Array.isArray(profile.achievementUnlockIds) ? profile.achievementUnlockIds : []);
+  if (previouslyUnlocked.delete('level_100')) previouslyUnlocked.add('boss_defeated_20');
   const { earned } = currentMeasures(data, now);
   const currentlyEligible = new Set(specialtyDefinitions.filter((definition) => earned(definition)).map(([id]) => id));
   const levelStep = Number(profile.xpRules?.levelStepXp) || 100;

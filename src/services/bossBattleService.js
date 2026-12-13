@@ -204,7 +204,7 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
       boss.status = 'retreated';
       boss.retreatedAt ||= now.toISOString();
       boss.updatedAt = now.toISOString();
-      outcomes.push({ bossId: boss.id, status: 'retreated', damage: 0, rewardXp: 0 });
+      outcomes.push({ bossId: boss.id, bossName:boss.name, status: 'retreated', damage: 0, rewardXp: 0 });
       continue;
     }
     const card = state.analogies.find((item) => item.id === analogyId && item.status === 'verified');
@@ -256,7 +256,8 @@ export function recordBossBattleReviewInState(state, analogyId, rating, now = ne
       rewardXp = boss.rewardXp;
       after = getBossState(boss, state.analogies, today);
     }
-    outcomes.push({ bossId: boss.id, status: after.status, damage, rewardXp });
+    const cardBroken = rememberedDates(boss, analogyId).length >= BOSS_CARD_REQUIRED_REVIEW_DAYS;
+    outcomes.push({ bossId: boss.id, bossName:boss.name, status: after.status, damage, rewardXp, hp:after.hp, maxHp:after.maxHp, cardBroken });
   }
   return outcomes;
 }

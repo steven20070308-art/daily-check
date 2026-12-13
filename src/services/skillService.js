@@ -42,6 +42,11 @@ export function saveSkill(values, dataRepository = repository) {
     if (!values.name?.trim()) throw new Error('請輸入技能名稱。');
     if (!state.attributes.some((item) => item.id === values.attributeId && !item.archived)) throw new Error('請選擇有效的領域。');
     const existing = state.skills.find((item) => item.id === values.id);
+    const decayDays = Number(values.decayDays ?? existing?.decayDays ?? state.profile.decayDefaults.decayDays);
+    const warningDays = Number(state.profile.decayDefaults.warningDays);
+    if (!Number.isFinite(decayDays) || decayDays <= warningDays) {
+      throw new Error(`技能衰減天數必須大於警告天數（目前警告天數為 ${warningDays} 天）`);
+    }
     const prerequisiteSkillId = String(values.prerequisiteSkillId || '').trim();
     let unlockRequiredLevel = 0;
     if (prerequisiteSkillId) {
@@ -74,7 +79,7 @@ export function saveSkill(values, dataRepository = repository) {
       attributeId: values.attributeId,
       name: values.name.trim(),
       description: String(values.description || '').trim(),
-      decayDays: Math.max(1, Number(values.decayDays) || state.profile.decayDefaults.decayDays),
+      decayDays,
       prerequisiteSkillId,
       unlockRequiredLevel,
       updatedAt: new Date().toISOString(),

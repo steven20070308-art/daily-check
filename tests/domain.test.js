@@ -69,6 +69,16 @@ test('advanced skills stay locked until the prerequisite reaches its required le
   assert.equal(getAvailableSkills(state).some((skill) => skill.id === react.id), true);
 });
 
+test('skill decay thresholds must remain above the global warning period', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem:(key)=>values.get(key)??null, setItem:(key,value)=>values.set(key,value), removeItem:(key)=>values.delete(key) },()=>now);
+  const state = repo.load();
+  const attrId = state.attributes.find((item)=>!item.archived).id;
+  assert.throws(() => saveSkill({ name:'Too soon', attributeId:attrId, decayDays:3 },repo), /技能衰減天數必須大於警告天數/);
+  saveSkill({ name:'Valid decay', attributeId:attrId, decayDays:4 },repo);
+  assert.equal(repo.load().skills.find((item)=>item.name==='Valid decay').decayDays,4);
+});
+
 test('skill prerequisites reject circular dependencies', () => {
   const values = new Map();
   const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);
