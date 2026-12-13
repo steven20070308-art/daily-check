@@ -410,7 +410,7 @@ test('activity forms hide draft analogies, leave unrelated quest unselected, and
   assert.match(settings, /匯出 JSON/);
   assert.match(settings, /匯入 JSON/);
   assert.match(settings, /尚未同步到 Firestore/);
-  assert.match(settings, /所有技能與玩家等級會依新步距重新計算/);
+  assert.match(settings, /只影響畫面上的等級顯示；等級成就與稱號依標準等級計算/);
   assert.match(settings, /本機資料使用量估算/);
   assert.match(settings, /<progress value="[0-9.]+" max="100"/);
   assert.match(settings, /data-action="test-notification"/);

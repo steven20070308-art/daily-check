@@ -1615,7 +1615,12 @@ async function handleClick(event) {
   if (action === 'new-quest') { modal = { type: 'quest', item: null, attributeId: actionButton.dataset.attributeId || '' }; render(); return; }
   if (action === 'create-required-skill') { modal = { type:'skill', item:null, returnToQuest:true }; render(); return; }
   if (action === 'edit-quest') { modal = { type: 'quest', item: data.quests.find((item) => item.id === id) }; render(); return; }
-  if (action === 'reactivate-task-skill') { setSkillArchived(id,false); render(); toast(uiPreferences.language==='en'?'Skill reactivated.':'技能已重新啟用。'); return; }
+  if (action === 'reactivate-task-skill') {
+    setSkillArchived(id,false);
+    const state=repository.load();const skill=state.skills.find((item)=>item.id===id);const warningDays=Number(state.profile.decayDefaults.warningDays);
+    const advisory=skill&&Number(skill.decayDays??state.profile.decayDefaults.decayDays)<=warningDays?` ${t('skill-decay-advisory',{days:warningDays},uiPreferences.language)}`:'';
+    render(); toast(`${uiPreferences.language==='en'?'Skill reactivated.':'技能已重新啟用。'}${advisory}`); return;
+  }
   if (action === 'start-quest') { openActivity({ questId: id }); return; }
   if (action === 'complete-quest') { openActivity({ questId: id, markComplete: true }); return; }
   if (action === 'log-quest') { openActivity({ questId: id }); return; }
@@ -1626,7 +1631,12 @@ async function handleClick(event) {
   if (action === 'skill-details') { modal = { type: 'skill-detail', item: data.skills.find((item) => item.id === id) }; render(); return; }
   if (action === 'toggle-skill') {
     const archived = actionButton.dataset.archived === 'true';
-    if (archived) { setSkillArchived(id,false); render(); toast('技能已恢復。'); }
+    if (archived) {
+      setSkillArchived(id,false);
+      const state=repository.load();const skill=state.skills.find((item)=>item.id===id);const warningDays=Number(state.profile.decayDefaults.warningDays);
+      const advisory=skill&&Number(skill.decayDays??state.profile.decayDefaults.decayDays)<=warningDays?` ${t('skill-decay-advisory',{days:warningDays},uiPreferences.language)}`:'';
+      render(); toast(`${uiPreferences.language==='en'?'Skill restored.':'技能已恢復。'}${advisory}`);
+    }
     else {
       const current=repository.load();
       const today=dateKey(new Date(),current.profile.timezone);
@@ -3149,11 +3159,13 @@ async function handleSubmit(event) {
       delete values.verificationTypeOther;
       const before = repository.load();
       const previousLevel = buildStats(before).playerLevel;
+      const previousStandardLevel = getAchievementCatalog(before).measures.playerLevel;
       const previousSkillLevels = new Map(before.skills.map((skill) => [skill.id, getSkillLevel(skill, before.profile.xpRules.levelStepXp)]));
       const previousAvailableSkillIds = new Set(getAvailableSkills(before).map((skill) => skill.id));
       const log = createActivity({ ...values, markComplete:form.elements.markComplete?.checked === true });
       const after = repository.load();
       const nextLevel = buildStats(after).playerLevel;
+      const nextStandardLevel = getAchievementCatalog(after).measures.playerLevel;
       const skillUpgrades = after.skills.filter((skill) => previousSkillLevels.has(skill.id) && getSkillLevel(skill, after.profile.xpRules.levelStepXp) > previousSkillLevels.get(skill.id));
       const newlyUnlockedSkills = getAvailableSkills(after).filter((skill) => !previousAvailableSkillIds.has(skill.id));
       if(returnTo?.type==='quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
@@ -3164,7 +3176,7 @@ async function handleSubmit(event) {
       const specialtyMessage = achievementToast(before,after);
       const newBranchMessage = newlyUnlockedSkills.length ? ` · ${t('skill-new-branch',{skills:newlyUnlockedSkills.map((skill) => skill.name).join('、')},uiPreferences.language)}` : '';
       if (nextLevel > previousLevel) {
-        const newlyUnlocked = getUnlockedAchievements(nextLevel).filter((achievement) => achievement.level > previousLevel);
+        const newlyUnlocked = getUnlockedAchievements(nextStandardLevel).filter((achievement) => achievement.level > previousStandardLevel);
         const unlockMessage = newlyUnlocked.length
           ? ` · ${translateText('解鎖新封號', uiPreferences.language)}：${newlyUnlocked.map((achievement) => `${translateText(achievement.title, uiPreferences.language)} (Lv. ${achievement.level})`).join('、')}`
           : '';
@@ -3192,6 +3204,12 @@ async function handleSubmit(event) {
         : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
+    if (form && formType === 'settings' && error.code === 'DECAY_SKILL_WARNING_CONFLICT') {
+      const conflicts = (error.conflicts || []).slice(0, 3).map((item) => t('decay-warning-skill-item', item, uiPreferences.language));
+      if ((error.conflicts || []).length > 3) conflicts.push(t('decay-warning-skills-more', { n: error.conflicts.length - 3 }, uiPreferences.language));
+      showFormFieldError(form, 'warningDays', t('decay-warning-skills-validation', { skills: conflicts.join(uiPreferences.language === 'en' ? '; ' : '；') }, uiPreferences.language));
+      return;
+    }
     if (form && formType === 'settings' && String(error.message || '').startsWith('警告天數必須小於衰減天數')) {
       const days = String(error.message).match(/為 (\d+) 天/)?.[1] || '0';
       showFormFieldError(form, 'warningDays', t('decay-warning-validation',{days},uiPreferences.language));

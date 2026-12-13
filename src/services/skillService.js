@@ -44,7 +44,8 @@ export function saveSkill(values, dataRepository = repository) {
     const existing = state.skills.find((item) => item.id === values.id);
     const decayDays = Number(values.decayDays ?? existing?.decayDays ?? state.profile.decayDefaults.decayDays);
     const warningDays = Number(state.profile.decayDefaults.warningDays);
-    if (!Number.isFinite(decayDays) || decayDays <= warningDays) {
+    const decayWasChanged = !existing || decayDays !== Number(existing.decayDays ?? state.profile.decayDefaults.decayDays);
+    if (!Number.isFinite(decayDays) || (decayWasChanged && decayDays <= warningDays)) {
       throw new Error(`技能衰減天數必須大於警告天數（目前警告天數為 ${warningDays} 天）`);
     }
     const prerequisiteSkillId = String(values.prerequisiteSkillId || '').trim();

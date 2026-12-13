@@ -105,6 +105,29 @@ test('English achievement page shows the boss goal progress and keeps its unlock
   assert.match(html,/0 \/ 20/);
 });
 
+test('English achievement and settings views explain the standard level scale while display levels remain personal', () => {
+  const customData=structuredClone(data);
+  customData.profile.xpRules.levelStepXp=1;
+  customData.profile.achievementUnlockIds=[];
+  customData.profile.bossBonusXp=0;
+  customData.profile.quizBonusXp=0;
+  customData.skills=[{id:'skill-standard',name:'JavaScript',attributeId:customData.attributes[0].id,totalXp:50,archived:false,decayDays:14,lastActiveAt:'',activityScore:100}];
+  const achievements=renderApp({page:'achievements',data:customData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(achievements,/Your displayed level is Lv\. 10; your standard level is Lv\. 1\./);
+  assert.match(achievements,/Level achievements use the standard level scale \(100 XP per level\)/);
+  const today=renderApp({page:'today',data:customData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(today,/class="player-level-badge"><span>Lv\.<\/span><strong>10<\/strong>/);
+
+  const settings=renderApp({page:'settings',data:customData,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(settings,/This only affects level displays\. Level achievements and titles use the standard level scale\./);
+
+  customData.profile.decayDefaults.warningDays=6;
+  customData.skills[0].decayDays=5;
+  const skillModal=renderModal({type:'skill',item:{...customData.skills[0],archived:true}},customData,'en');
+  assert.match(skillModal,/The current decay threshold is at or below the warning period/);
+  assert.match(skillModal,/Consider setting it above 6 days/);
+});
+
 test('AI generation shows the demo reminder or the signed-in shared account count', () => {
   const demoModal = renderModal({ type:'ai', isGoogleUser:false }, data, 'zh-TW');
   const accountModal = renderModal({ type:'ai', isGoogleUser:true, aiUsageCount:23 }, data, 'zh-TW');

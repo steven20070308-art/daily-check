@@ -44,11 +44,28 @@ export function clearImportSnapshot(storageKey, storage = globalThis.localStorag
   try { storage?.removeItem(importSnapshotKey(storageKey)); } catch { /* Snapshot cleanup is best effort. */ }
 }
 
-export function validateDecayDefaults(decayDefaults) {
+export function findDecayWarningConflicts(warningDays, skills = [], globalDecayDays = Infinity) {
+  const warning = Number(warningDays);
+  return (Array.isArray(skills) ? skills : [])
+    .filter((skill) => skill && !skill.archived)
+    .map((skill) => ({ name: String(skill.name || '未命名技能'), days: Number(skill.decayDays ?? globalDecayDays) }))
+    .filter((skill) => Number.isFinite(skill.days) && skill.days <= warning);
+}
+
+export function validateDecayDefaults(decayDefaults, skills = []) {
   const warningDays = Number(decayDefaults?.warningDays);
   const decayDays = Number(decayDefaults?.decayDays);
   if (!Number.isFinite(warningDays) || !Number.isFinite(decayDays) || warningDays < 0 || decayDays <= warningDays) {
     throw new Error(`警告天數必須小於衰減天數（目前衰減天數為 ${Number.isFinite(decayDays) ? decayDays : 0} 天）`);
+  }
+  const conflicts = findDecayWarningConflicts(warningDays, skills, decayDays);
+  if (conflicts.length) {
+    const shown = conflicts.slice(0, 3).map(({ name, days }) => `「${name}」目前為 ${days} 天`);
+    if (conflicts.length > 3) shown.push(`等 ${conflicts.length - 3} 項`);
+    const error = new Error(`警告天數必須小於所有技能的衰減天數；${shown.join('；')}。`);
+    error.code = 'DECAY_SKILL_WARNING_CONFLICT';
+    error.conflicts = conflicts;
+    throw error;
   }
 }
 
@@ -72,7 +89,7 @@ export function updateProfile(values, dataRepository = repository) {
       if (values.equippedAchievementId && !owned) throw new Error('只能裝備已解鎖的稱號。');
     }
     const decayDefaults = { ...state.profile.decayDefaults, ...(values.decayDefaults || {}) };
-    if (Object.hasOwn(values, 'decayDefaults')) validateDecayDefaults(decayDefaults);
+    if (Object.hasOwn(values, 'decayDefaults')) validateDecayDefaults(decayDefaults, state.skills);
     state.profile = {
       ...state.profile,
       timezone: values.timezone || state.profile.timezone,
@@ -141,8 +158,9 @@ export function prepareUserDataImport(contents, currentState) {
   if (Number(rules.durationStepMinutes) <= 0 || Number(rules.levelStepXp) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');
   }
-  if (Number(decay.warningDays) < 0 || Number(decay.decayDays) <= Number(decay.warningDays)) {
-    throw new Error('備份中的技能衰減設定無效（警告天數必須小於衰減天數），未匯入任何資料。');
+  if (Number(decay.warningDays) < 0 || Number(decay.decayDays) <= Number(decay.warningDays)
+    || findDecayWarningConflicts(decay.warningDays, imported.skills, decay.decayDays).length) {
+    throw new Error('備份中的技能衰減設定無效（警告天數必須小於所有技能的衰減天數），未匯入任何資料。');
   }
   if (rules.baseXpBlockMinutes !== undefined && Number(rules.baseXpBlockMinutes) <= 0) {
     throw new Error('備份中的 XP 規則數值無效，未匯入任何資料。');

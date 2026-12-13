@@ -60,7 +60,54 @@ test('decay warning must be nonnegative and less than the decay threshold on upd
 
   const state = repository.load();
   state.profile.decayDefaults = { ...state.profile.decayDefaults, warningDays:20, decayDays:14 };
-  assert.throws(() => prepareUserDataImport(exportUserData(state), repository.load()), /備份中的技能衰減設定無效（警告天數必須小於衰減天數），未匯入任何資料/);
+  assert.throws(() => prepareUserDataImport(exportUserData(state), repository.load()), /備份中的技能衰減設定無效（警告天數必須小於所有技能的衰減天數），未匯入任何資料/);
+});
+
+test('global warning days must stay below every active skill decay threshold', () => {
+  const repository = new MockRepository(new MemoryStorage());
+  repository.transact((state) => {
+    const skill = state.skills.find((item) => item.id === 'skill-js');
+    skill.name = 'JavaScript';
+    skill.decayDays = 5;
+  });
+  for (const warningDays of [5, 6]) {
+    assert.throws(() => updateProfile({ decayDefaults:{ warningDays, decayDays:14 } }, repository), (error) => {
+      assert.match(error.message, /警告天數必須小於所有技能的衰減天數/);
+      assert.match(error.message, /「JavaScript」目前為 5 天/);
+      return true;
+    });
+  }
+  assert.equal(updateProfile({ decayDefaults:{ warningDays:4, decayDays:14 } }, repository).profile.decayDefaults.warningDays, 4);
+});
+
+test('archived skills do not block the global warning period', () => {
+  const repository = new MockRepository(new MemoryStorage());
+  repository.transact((state) => {
+    const skill = state.skills.find((item) => item.id === 'skill-js');
+    skill.decayDays = 2;
+    skill.archived = true;
+  });
+  assert.equal(updateProfile({ decayDefaults:{ warningDays:3, decayDays:14 } }, repository).profile.decayDefaults.warningDays, 3);
+});
+
+test('global decay conflicts report at most three active skills and count the rest', () => {
+  const skills=Array.from({length:5},(_,index)=>({name:`Skill ${index+1}`,decayDays:4}));
+  assert.throws(()=>validateDecayDefaults({warningDays:5,decayDays:14},skills),(error)=>{
+    assert.match(error.message,/「Skill 1」目前為 4 天/);
+    assert.match(error.message,/「Skill 3」目前為 4 天/);
+    assert.match(error.message,/等 2 項/);
+    assert.doesNotMatch(error.message,/Skill 4|Skill 5/);
+    return true;
+  });
+});
+
+test('backup import rejects a warning period that conflicts with an active skill threshold', () => {
+  const data = validBackupData();
+  data.profile.decayDefaults = { ...data.profile.decayDefaults, warningDays:6, decayDays:14 };
+  const skill = data.skills.find((item) => !item.archived);
+  skill.name = 'JavaScript';
+  skill.decayDays = 5;
+  assert.throws(() => prepareUserDataImport(exportUserData(data), data), /備份中的技能衰減設定無效（警告天數必須小於所有技能的衰減天數），未匯入任何資料/);
 });
 
 function validBackupData() {

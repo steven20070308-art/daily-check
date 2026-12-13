@@ -79,6 +79,20 @@ test('skill decay thresholds must remain above the global warning period', () =>
   assert.equal(repo.load().skills.find((item)=>item.name==='Valid decay').decayDays,4);
 });
 
+test('an existing skill with an old decay conflict can be edited except when its decay value changes', () => {
+  const values = new Map();
+  const repo = new MockRepository({ getItem:(key)=>values.get(key)??null, setItem:(key,value)=>values.set(key,value), removeItem:(key)=>values.delete(key) },()=>now);
+  repo.transact((state) => {
+    state.profile.decayDefaults.warningDays = 6;
+    state.skills.find((skill) => skill.id === 'skill-js').decayDays = 5;
+  });
+  const current = repo.load().skills.find((skill) => skill.id === 'skill-js');
+  saveSkill({ id:current.id, name:'JavaScript renamed', attributeId:current.attributeId, decayDays:5 },repo);
+  assert.equal(repo.load().skills.find((skill) => skill.id === current.id).name,'JavaScript renamed');
+  assert.throws(() => saveSkill({ id:current.id, name:'JavaScript renamed', attributeId:current.attributeId, decayDays:6 },repo), /技能衰減天數必須大於警告天數/);
+});
+
+
 test('skill prerequisites reject circular dependencies', () => {
   const values = new Map();
   const repo = new MockRepository({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) }, () => now);

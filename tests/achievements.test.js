@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAchievementCatalog, getEquippedAchievement, getNextPlayerAchievement, getPlayerAchievement, getUnlockedAchievements, migrateAchievementUnlocks } from '../src/domain/achievements.js';
 import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
+import { updateProfile } from '../src/services/profileService.js';
 
 test('player level titles use the supplied fixed milestones without cycling', () => {
   assert.equal(getPlayerAchievement(1).title, '見習冒險者');
@@ -13,6 +14,58 @@ test('player level titles use the supplied fixed milestones without cycling', ()
   assert.equal(getNextPlayerAchievement(55).level, 60);
   assert.equal(getNextPlayerAchievement(100), null);
   assert.deepEqual(getUnlockedAchievements(12).map(({ level }) => level), [1, 5, 10]);
+});
+
+test('achievement eligibility and progress use the standard level scale regardless of personal XP step', () => {
+  const data = {
+    profile:{timezone:'Asia/Taipei',xpRules:{levelStepXp:1},achievementUnlockIds:[]},
+    skills:[{id:'skill-one',name:'JavaScript',totalXp:50}],analogies:[],quests:[],activityLogs:[],bossBattles:[],
+  };
+  const catalog = getAchievementCatalog(data,new Date('2026-12-13T12:00:00.000Z'));
+  assert.equal(catalog.measures.playerLevel,1);
+  assert.equal(catalog.measures.maxSkillLevel,1);
+  assert.equal(catalog.level.find((item)=>item.id==='player-level-5').unlocked,false);
+  assert.equal(catalog.level.find((item)=>item.id==='player-level-10').unlocked,false);
+  assert.equal(catalog.level.find((item)=>item.id==='player-level-5').progress,10);
+  assert.equal(catalog.specialty.find((item)=>item.id==='skill_level_10').unlocked,false);
+  assert.equal(catalog.specialty.length+catalog.level.length,61);
+});
+
+test('standard level achievements and knowledge god stay earned with a larger personal XP step', () => {
+  const data = {
+    profile:{timezone:'Asia/Taipei',xpRules:{levelStepXp:1000},achievementUnlockIds:[]},
+    skills:[{id:'skill-one',name:'JavaScript',totalXp:495000}],
+    analogies:Array.from({length:300},(_,index)=>({id:`verified-${index}`,status:'verified'})),
+    quests:[],activityLogs:[],bossBattles:[],
+  };
+  const catalog = getAchievementCatalog(data,new Date('2026-12-13T12:00:00.000Z'));
+  assert.equal(catalog.measures.playerLevel,100);
+  assert.equal(catalog.level.find((item)=>item.id==='player-level-10').unlocked,true);
+  assert.equal(catalog.specialty.find((item)=>item.id==='skill_level_10').unlocked,true);
+  assert.equal(catalog.specialty.find((item)=>item.id==='knowledge_god').unlocked,true);
+});
+
+test('previously unlocked level achievements remain permanent after switching to standard calculations', () => {
+  const data={
+    profile:{timezone:'Asia/Taipei',xpRules:{levelStepXp:1},achievementUnlockIds:['player-level-10','skill_level_10']},
+    skills:[{id:'skill-one',name:'JavaScript',totalXp:0}],analogies:[],quests:[],activityLogs:[],bossBattles:[],
+  };
+  const catalog=getAchievementCatalog(data,new Date('2026-12-13T12:00:00.000Z'));
+  assert.equal(catalog.level.find((item)=>item.id==='player-level-10').unlocked,true);
+  assert.equal(catalog.specialty.find((item)=>item.id==='skill_level_10').unlocked,true);
+});
+
+test('changing the display XP step does not persist new level achievement unlocks', () => {
+  const values=new Map();
+  const storage={getItem:(key)=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:(key)=>values.delete(key)};
+  const repository=new MockRepository(storage,()=>new Date('2026-12-13T12:00:00.000Z'));
+  repository.transact(()=>{});
+  const before=repository.load();
+  const beforeLevelIds=new Set(before.profile.achievementUnlockIds.filter((id)=>id.startsWith('player-level-')));
+  updateProfile({xpRules:{...before.profile.xpRules,levelStepXp:1}},repository);
+  const after=repository.load();
+  assert.deepEqual(after.profile.achievementUnlockIds.filter((id)=>id.startsWith('player-level-')&&!beforeLevelIds.has(id)),[]);
+  assert.equal(getAchievementCatalog(after).level.length,16);
 });
 
 test('specialty achievements count distinct verified analogy cards and expose unlock progress', () => {

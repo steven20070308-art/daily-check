@@ -1,5 +1,5 @@
 import { dateKey, dayDifference } from './date.js';
-import { getDailyStreak, getLevel } from './xpEngine.js';
+import { DEFAULT_XP_RULES, getDailyStreak, getLevel } from './xpEngine.js';
 import { getAvailableSkills } from './skillUnlocks.js';
 import { getBossState } from '../services/bossBattleService.js';
 
@@ -9,6 +9,8 @@ const levelTitles = [
   [40, '傳奇學者'], [45, '傳承守護者'], [50, '知識賢者'], [60, '星界導師'],
   [70, '創世智者'], [80, '神話紀錄者'], [90, '世界觀察者'], [100, '全知冒險王'],
 ];
+
+export const ACHIEVEMENT_LEVEL_STEP_XP = DEFAULT_XP_RULES.levelStepXp;
 
 const specialtyDefinitions = [
   ['first_skill', '覺醒者', 'beginner', '建立第一個技能', 'spark', 1, 'skillCreatedCount'],
@@ -86,7 +88,7 @@ function currentMeasures(data, now) {
   const completedTasks = quests.reduce((sum, quest) => sum + Math.max(Number(quest.completionCount) || 0, quest.status === 'completed' && !quest.completionCount ? 1 : 0), 0);
   const skillCount = practicedSkills.length;
   const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), (Number(profile.bossBonusXp) || 0) + (Number(profile.quizBonusXp) || 0));
-  const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
+  const levelStep = ACHIEVEMENT_LEVEL_STEP_XP;
   const today = dateKey(now, profile.timezone || 'Asia/Taipei');
   const bossDefeated = (data.bossBattles || []).filter((boss) => /^\d{4}-\d{2}-\d{2}$/.test(boss?.deadline || '')
     && getBossState(boss, analogies, today).status === 'defeated').length;
@@ -158,7 +160,7 @@ export function migrateAchievementUnlocks(data, now = new Date()) {
   if (previouslyUnlocked.delete('level_100')) previouslyUnlocked.add('boss_defeated_20');
   const { earned } = currentMeasures(data, now);
   const currentlyEligible = new Set(specialtyDefinitions.filter((definition) => earned(definition)).map(([id]) => id));
-  const levelStep = Number(profile.xpRules?.levelStepXp) || 100;
+  const levelStep = ACHIEVEMENT_LEVEL_STEP_XP;
   const totalXp = (data.skills || []).reduce((sum, skill) => sum + (Number(skill.totalXp) || 0), (Number(profile.bossBonusXp) || 0) + (Number(profile.quizBonusXp) || 0));
   levelTitles.forEach(([threshold]) => {
     if (getLevel(totalXp, levelStep) >= threshold) currentlyEligible.add(`player-level-${threshold}`);
@@ -212,7 +214,7 @@ export function getAchievementCatalog(data, now = new Date()) {
   const level = levelTitles.map(([threshold, title]) => ({
     id: `player-level-${threshold}`, level: threshold, title, category: 'level', condition: `玩家達到 Lv. ${threshold}`,
     icon: 'trophy', hidden: false, unlocked: measures.playerLevel >= threshold || previouslyUnlocked.has(`player-level-${threshold}`),
-    progress: Math.min(100, Math.round(measures.totalXp / (threshold * (Number(data.profile?.xpRules?.levelStepXp) || 100)) * 100)),
+    progress: Math.min(100, Math.round(measures.totalXp / (threshold * ACHIEVEMENT_LEVEL_STEP_XP) * 100)),
     current: measures.playerLevel, target: threshold,
   }));
   for (const item of specialty.filter((row) => row.id === 'all_achievements')) {
