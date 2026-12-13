@@ -132,6 +132,27 @@ test('a failed quiz batch rejects the full generation instead of returning parti
   assert.equal(calls,2);
 });
 
+test('quiz overload retries report their wait seconds through the full batch flow', async () => {
+  const originalWindow=globalThis.window;
+  globalThis.window={setInterval,clearInterval};
+  const waits=[];
+  let calls=0;
+  const model={generateContent:async()=>{
+    calls+=1;
+    if (calls===1) { const error=new Error('overloaded'); error.status=429; throw error; }
+    return {response:{text:()=>JSON.stringify({questions:[question()]})}};
+  }};
+  try {
+    const result=await generateLectureQuizWithModel(model,{type:'cards',cards:[{concept:'Queue'}]},{questionCount:1,questionTypes:['single']},{onRetryWait:(seconds)=>waits.push(seconds)});
+    assert.equal(result.length,1);
+    assert.equal(calls,2);
+    assert.deepEqual(waits,[1,2,3,4]);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window=originalWindow;
+  }
+});
+
 test('single choice shuffle keeps the original correct option and answer rendering handles 0 and invalid values', () => {
   const original=question({answer:2});
   const [shuffled]=shuffleSingleChoiceQuestions([original],()=>0);

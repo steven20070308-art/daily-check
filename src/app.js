@@ -301,11 +301,14 @@ function createLectureQuizWaitReporter(getStatus, initialBatchCount) {
   const startedAt = Date.now();
   let batchIndex = 1;
   let batchCount = initialBatchCount;
+  let retrying = false;
   const update = () => {
     const status = getStatus?.();
     if (!status?.isConnected) return;
     const seconds = Math.floor((Date.now() - startedAt) / 1000);
-    status.textContent = t('lecture-quiz-progress', { batch:batchIndex, total:batchCount, seconds }, uiPreferences.language);
+    status.textContent = retrying
+      ? t('ai-retrying-seconds', { seconds }, uiPreferences.language)
+      : t('lecture-quiz-progress', { batch:batchIndex, total:batchCount, seconds }, uiPreferences.language);
   };
   const intervalId = window.setInterval(update, 1000);
   update();
@@ -313,8 +316,10 @@ function createLectureQuizWaitReporter(getStatus, initialBatchCount) {
     onProgress:({ batchIndex:nextBatch = 1, batchCount:nextCount = initialBatchCount } = {}) => {
       batchIndex = nextBatch;
       batchCount = nextCount;
+      retrying = false;
       update();
     },
+    onRetryWait:() => { retrying = true; update(); },
     stop:() => window.clearInterval(intervalId),
   };
 }
@@ -2182,7 +2187,7 @@ async function generateQuizFromSettings(form) {
   const timeoutId = window.setTimeout(() => { timedOut=true;controller.abort(); }, timeoutMs);
   let finished = false;
   try {
-    const questions = await generateLectureQuiz(source, settings, { signal:controller.signal, onProgress:waitReporter.onProgress });
+    const questions = await generateLectureQuiz(source, settings, { signal:controller.signal, onProgress:waitReporter.onProgress, onRetryWait:waitReporter.onRetryWait });
     if(controller.signal.aborted) throw new DOMException('Quiz generation cancelled.','AbortError');
     finished = true;
     await finishAiRequest(aiRequest, 'success');
