@@ -1627,6 +1627,16 @@ html[data-theme="dark"] .weekly-review-columns li b { color: #a7dfbd; }
 html[data-theme="dark"] .skill-tree-leaf.is-locked,
 html[data-theme="dark"] .skill-tree-leaf.is-locked small { color: #c0cecc; }
 
+/* Keep form controls readable and prevent iOS Safari's automatic page zoom. */
+:is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]), select, textarea, [contenteditable]:not([contenteditable="false"])) { font-size:13px; }
+
+@media(max-width:640px) {
+  .field,
+  .history-filter-bar .field,
+  .lecture-concept-option .field { font-size:12px; }
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]), select, textarea, [contenteditable]:not([contenteditable="false"])) { font-size:16px; }
+}
+
 .direction-answer-field { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 14px; margin:0; padding:13px 0; border:0; border-bottom:1px solid var(--line); }
 .direction-answer-field legend { grid-column:1; padding:0; font-weight:700; }
 .direction-answer-field > :not(legend):not(.direction-share) { grid-column:1 / -1; }

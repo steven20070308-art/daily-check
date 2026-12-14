@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 import { DEFAULT_UI_PREFERENCES, normalizeUiPreferences, resolveUiTheme } from '../src/domain/uiPreferences.js';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { renderApp } from '../src/ui/view.js';
@@ -102,4 +103,21 @@ test('theme bootstrap runs before styles and honors first-visit system color sch
   assert.match(html, /name="color-scheme" content="light dark"/);
   assert.match(html, /matchMedia\('\(prefers-color-scheme: dark\)'\)/);
   assert.match(html, /meta\[name="theme-color"\]/);
+  assert.match(html, /name="theme-color" content="#f4f6f4" media="\(prefers-color-scheme: light\)"/);
+  assert.match(html, /name="theme-color" content="#172121" media="\(prefers-color-scheme: dark\)"/);
+});
+
+test('manifest uses the light theme surface and bootstrap honors a manual light choice on dark system',async()=>{
+  const manifest=JSON.parse(await readFile(new URL('../manifest.webmanifest',import.meta.url),'utf8'));
+  assert.equal(manifest.theme_color,'#f4f6f4');
+  assert.equal(manifest.background_color,'#f4f6f4');
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const script=html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script,'early theme bootstrap script should exist');
+  const themeTags=[{content:'#f4f6f4'},{content:'#f4f6f4'},{content:'#172121'}];
+  const document={documentElement:{dataset:{}},querySelectorAll:()=>themeTags};
+  const localStorage={getItem:()=>JSON.stringify({theme:'light'})};
+  vm.runInNewContext(script,{document,localStorage,matchMedia:()=>({matches:true})});
+  assert.equal(document.documentElement.dataset.theme,'light');
+  assert.deepEqual(themeTags.map((tag)=>tag.content),['#f4f6f4','#f4f6f4','#f4f6f4']);
 });

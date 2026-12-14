@@ -36,6 +36,7 @@ import { lectureFileStore, readLectureFileSnapshot, reimportLectureFileWithStore
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
 import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, getQuizXpCapSettings, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
+import { requestTestNotification } from './services/testNotificationService.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
 import { buildDirectionInput, buildDirectionPrivacyCheck, cleanLearnerProfile, parseDirectionSuggestion, parseLearnerProfile, redactDirectionProfilePersonalInfo } from './domain/directionSuggestion.js';
@@ -684,8 +685,8 @@ function render() {
 function applyUiTheme() {
   const theme = resolveUiTheme(uiPreferences.theme, Boolean(systemColorScheme?.matches));
   document.documentElement.dataset.theme = theme;
-  const themeColor = document.querySelector('meta[name="theme-color"]');
-  if (themeColor) themeColor.content = theme === 'dark' ? '#172121' : '#f4f6f4';
+  const themeColor = theme === 'dark' ? '#172121' : '#f4f6f4';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => { meta.content = themeColor; });
 }
 
 function positionHistoryHeatmap() {
@@ -2273,12 +2274,9 @@ async function handleClick(event) {
     return;
   }
   if (action === 'test-notification') {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast('這個瀏覽器不支援網站通知。', 'error'); return; }
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') { toast('通知權限尚未開啟。', 'error'); return; }
-    const registration = await navigator.serviceWorker.ready;
-    await registration.showNotification('喻見通知測試', { body:'這是一則測試通知。網站關閉後的排程推播尚未設定。', icon:'./icons/app-icon-192.png' });
-    toast('測試通知已送出；網站關閉後的推播尚未啟用。');
+    const result=await requestTestNotification({onError:(error)=>console.warn('測試通知失敗：',error)});
+    if(result.status==='sent')toast(t('test-notification-sent',{},uiPreferences.language));
+    else toast(t(`test-notification-error-${result.status}`,{},uiPreferences.language),'error');
     return;
   }
   if (action === 'restore-analogy') { restoreAnalogy(id); filters.analogyStatus = ''; render(); toast('類比卡已恢復。'); return; }

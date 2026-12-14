@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f4f6f4" />
+    <meta name="theme-color" content="#f4f6f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#172121" media="(prefers-color-scheme: dark)" />
     <script>
       (() => {
         let preference = 'system';
@@ -17,7 +19,8 @@
         } catch { /* Use the system preference when browser storage is unavailable. */ }
         const dark = preference === 'dark' || (preference === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#172121' : '#f4f6f4';
+        const themeColor = dark ? '#172121' : '#f4f6f4';
+        document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => { meta.content = themeColor; });
       })();
     </script>
     <link rel="manifest" href="./manifest.webmanifest" />

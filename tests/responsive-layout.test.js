@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { renderApp, renderModal } from '../src/ui/view.js';
 import { MockRepository } from '../src/data/mockRepository.js';
 
@@ -52,4 +55,37 @@ test('direction finder questionnaire and result use scrollable mobile layouts an
   const result=renderModal({type:'direction-result',suggestion:{content:{summary:'Start small.',areas:[{name:'Math',reason:'Interest fit.',skills:[{name:'Algebra',description:'Practice.',reason:'Build basics.',tasks:[{title:'Solve five problems',description:'Start simply.',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['Review before bed.']},usedFields:[]}},data);
   assert.match(result,/class="direction-tree-scroll"/);
   assert.match(result,/data-direction-create-submit/);
+});
+
+test('Playwright measures all rendered form controls at iPhone and desktop text sizes',async(t)=>{
+  const css=await cssPromise;
+  const surfaces=['analogies','history','tasks','skills','bosses','settings','lectures'].map((page)=>renderApp({page,data,now:new Date('2026-12-04T05:00:00.000Z')}));
+  const modalTypes=['quest','analogy','skill','attribute','boss-create','direction-finder','lecture-concepts','quiz-settings','activity'];
+  const modals=modalTypes.map((type)=>renderModal({type,aiAvailable:true,aiDailyLimit:15,aiUsageCount:0,concepts:[],questions:[],lectureGroups:[]},data));
+  const content=`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/><style>${css}</style></head><body>${[...surfaces,...modals].map((html)=>`<section>${html}</section>`).join('')}<div contenteditable="true">Editable text</div></body></html>`;
+  const configuredPath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  const systemChrome=process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined;
+  const executablePath=configuredPath||(systemChrome&&existsSync(systemChrome)?systemChrome:undefined);
+  let browser;
+  try { browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})}); }
+  catch(error) { t.skip(`No Playwright Chromium executable is installed: ${error.message.split('\n')[0]}`); return; }
+  try {
+    const page=await browser.newPage({viewport:{width:375,height:664},isMobile:true,deviceScaleFactor:3,hasTouch:true});
+    await page.setContent(content);
+    const controls=await page.locator('input,select,textarea,[contenteditable]:not([contenteditable="false"])').evaluateAll((elements)=>elements.filter((element)=>{
+      const type=(element.getAttribute('type')||'').toLowerCase();
+      return !['checkbox','radio','range','file','color','hidden'].includes(type)&&element.getClientRects().length>0;
+    }).map((element)=>({tag:element.tagName,type:element.getAttribute('type')||'',fontSize:Number.parseFloat(getComputedStyle(element).fontSize)})));
+    assert.ok(controls.length>=100,`expected broad coverage across rendered forms, saw ${controls.length} controls`);
+    assert.ok(controls.every((control)=>control.fontSize>=16),JSON.stringify(controls.filter((control)=>control.fontSize<16)));
+    const labels=await page.locator('.field').evaluateAll((elements)=>elements.filter((element)=>element.getClientRects().length>0).map((element)=>Number.parseFloat(getComputedStyle(element).fontSize)));
+    assert.ok(labels.every((size)=>size>=12),`field label sizes: ${labels.filter((size)=>size<12)}`);
+
+    await page.setViewportSize({width:1280,height:800});
+    const desktopControls=await page.locator('input,select,textarea,[contenteditable]:not([contenteditable="false"])').evaluateAll((elements)=>elements.filter((element)=>{
+      const type=(element.getAttribute('type')||'').toLowerCase();
+      return !['checkbox','radio','range','file','color','hidden'].includes(type)&&element.getClientRects().length>0;
+    }).map((element)=>Number.parseFloat(getComputedStyle(element).fontSize)));
+    assert.ok(desktopControls.every((size)=>size>=13),`desktop input sizes: ${desktopControls.filter((size)=>size<13)}`);
+  } finally { await browser.close(); }
 });

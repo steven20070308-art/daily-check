@@ -1827,4 +1827,9 @@ Object.assign(messageTemplates, {
   'getting-started-add-skill': { zh:'新增第一項技能', en:'Add your first skill' },
   'daily-reminder-description': { zh:'每天 {time} 起，打開喻見的今日頁時會顯示站內提醒；網頁沒開時不會通知。', en:'From {time} each day, an in-app reminder appears when you open Yujian’s Today page. There is no notification while the site is closed.' },
   'test-notification-description': { zh:'「測試通知」會在允許通知權限後立即送出瀏覽器通知；每日提醒不會在網站關閉時推播。', en:'“Test notification” requests permission and immediately sends a browser notification. Daily reminders are not pushed while the site is closed.' },
+  'test-notification-sent': { zh:'測試通知已送出；網站關閉後的推播尚未啟用。', en:'Test notification sent. Scheduled push while the site is closed is not enabled.' },
+  'test-notification-error-unsupported': { zh:'這個瀏覽器不支援網站通知。', en:'This browser does not support website notifications.' },
+  'test-notification-error-permission': { zh:'通知權限尚未開啟。請在瀏覽器的網站設定中允許喻見顯示通知。', en:'Notification permission is not enabled. Allow Yujian to show notifications in your browser’s site settings.' },
+  'test-notification-error-show-failed': { zh:'瀏覽器沒有顯示通知。請確認瀏覽器與系統的通知設定都已開啟；部分 App 內建瀏覽器不支援網站通知。', en:'The browser did not show a notification. Check the browser and system notification settings; some in-app browsers do not support website notifications.' },
+  'test-notification-error-not-ready': { zh:'通知功能還在準備中，請重新整理後再試一次。', en:'Notifications are still getting ready. Refresh the page and try again.' },
 });
