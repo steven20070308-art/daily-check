@@ -580,7 +580,9 @@ test('empty account today page gives a short setup path and restores the regular
   };
   const noArea=renderApp({page:'today',data:empty,now,reminderVisible:true});
   assert.equal((noArea.match(/class="[^"]*start-using-card/g)||[]).length,1);
+  assert.match(noArea,/class="panel start-using-card"[\s\S]*?<h2>開始使用<\/h2>[\s\S]*?完成以下三步，就能開始安排練習。/);
   assert.match(noArea,/data-action="start-setup-area"[^>]*>.*?從建立第一個領域開始/s);
+  assert.match(noArea,/<button class="button button-primary"[^>]*data-action="start-setup-area"/);
   assert.match(noArea,/class="player-level-card"/);
   assert.match(noArea,/連續練習/);
   for(const hidden of ['alternative-grid','recent-panel','skill-overview','analogy-spotlight','boss-dashboard']) assert.doesNotMatch(noArea,new RegExp(`class="[^"]*${hidden}`));
@@ -618,19 +620,27 @@ test('archived skills keep due reviews and active Boss visible while the recomme
   assert.match(html,/考前頭目/);
   assert.match(html,/今日類比複習 · 共 6 張到期/);
   assert.match(html,/class="panel start-using-card"/);
+  assert.match(html,/<h2>追蹤練習與 XP（選用）<\/h2>/);
+  assert.match(html,/你已經可以用類比卡、講義測驗和 Boss 準備考試。想記錄練習時數、累積技能 XP 和等級，可以再建立技能與任務。/);
   assert.match(html,/你的技能都已封存，可以到技能樹重新啟用，或新增一項技能。/);
   assert.match(html,/<a href="#\/skills">前往技能樹<\/a>/);
+  assert.match(html,/<button class="button button-secondary"[^>]*data-action="start-setup-skill"/);
   assert.match(html,/class="panel recent-panel"/);
   assert.doesNotMatch(html,/class="alternative-grid"/);
 
   const english=renderApp({page:'today',data:archivedSkills,now,uiPreferences:{theme:'light',language:'en'}});
+  assert.match(english,/<h2>Track practice and XP \(optional\)<\/h2>/);
+  assert.match(english,/You can already study with analogy cards, lecture quizzes and Bosses\. Create a skill and tasks if you also want to log practice time and earn skill XP and levels\./);
   assert.match(english,/All your skills are archived\. Re-enable one from the skill tree or add a new skill\./);
-  assert.match(english,/Get started/);
+  assert.match(english,/<button class="button button-secondary"[^>]*data-action="start-setup-skill"/);
 
-  const onlyCard={...structuredClone(data),skills:[],bossBattles:[],activityLogs:[],quizSets:[]};
+  const onlyCard={...structuredClone(data),attributes:[],skills:[],bossBattles:[],activityLogs:[],quizSets:[]};
   const cardOnlyHtml=renderApp({page:'today',data:onlyCard,now});
   assert.match(cardOnlyHtml,/今日類比複習/);
   assert.match(cardOnlyHtml,/class="panel start-using-card"/);
+  assert.match(cardOnlyHtml,/<h2>追蹤練習與 XP（選用）<\/h2>/);
+  assert.match(cardOnlyHtml,/你已經可以用類比卡/);
+  assert.match(cardOnlyHtml,/<button class="button button-secondary"[^>]*data-action="start-setup-area"/);
   assert.doesNotMatch(cardOnlyHtml,/class="alternative-grid"/);
 });
 

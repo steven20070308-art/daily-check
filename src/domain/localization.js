@@ -1687,6 +1687,8 @@ Object.assign(messageTemplates, {
   'weekly-no-inactive-previous': { zh:'所有技能上週都有活動。', en:'All skills were active last week.' },
   'getting-started-title': { zh:'開始使用', en:'Get started' },
   'getting-started-intro': { zh:'完成以下三步，就能開始安排練習。', en:'Complete these three steps to start planning your practice.' },
+  'getting-started-optional-title': { zh:'追蹤練習與 XP（選用）', en:'Track practice and XP (optional)' },
+  'getting-started-optional-intro': { zh:'你已經可以用類比卡、講義測驗和 Boss 準備考試。想記錄練習時數、累積技能 XP 和等級，可以再建立技能與任務。', en:'You can already study with analogy cards, lecture quizzes and Bosses. Create a skill and tasks if you also want to log practice time and earn skill XP and levels.' },
   'getting-started-archived-skills': { zh:'你的技能都已封存，可以到技能樹重新啟用，或新增一項技能。', en:'All your skills are archived. Re-enable one from the skill tree or add a new skill.' },
   'getting-started-area': { zh:'建立一個領域（例如「程式設計」「數學」）', en:'Create a subject area (for example, “Programming” or “Math”).' },
   'getting-started-skill': { zh:'在領域下新增一項技能', en:'Add a skill under the subject area.' },
