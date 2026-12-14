@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "perf-check": "node scripts/perf-check.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-yujian-rules \"node --test tests/firestore-rules.spec.js\"",
     "test:ci": "npm test && npm run test:rules",
     "generate:icons": "node scripts/generate-icons.mjs"

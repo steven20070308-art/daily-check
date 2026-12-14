@@ -52,8 +52,20 @@ export function getAnalogyReviewStats(data) {
   };
   const verifiedCards=cards.filter((item)=>item.status==='verified');
   const timeZone=data.profile?.timezone||'Asia/Taipei';
-  const dateFrom=(value)=>{try{return value?dateKey(new Date(value),timeZone):'';}catch{return '';}};
-  const atLeastTwoWeeks=(start,end)=>Boolean(/^\d{4}-\d{2}-\d{2}$/.test(start||'')&&/^\d{4}-\d{2}-\d{2}$/.test(end||'')&&shiftDateKey(start,14)<=end);
+  const dateCache=new Map();
+  const dateFrom=(value)=>{
+    if(!value)return '';
+    if(dateCache.has(value))return dateCache.get(value);
+    let result='';try{result=dateKey(new Date(value),timeZone);}catch{/* invalid date */}
+    dateCache.set(value,result);return result;
+  };
+  const intervalCache=new Map();
+  const atLeastTwoWeeks=(start,end)=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(start||'')||!/^\d{4}-\d{2}-\d{2}$/.test(end||''))return false;
+    const key=`${start}:${end}`;
+    if(!intervalCache.has(key))intervalCache.set(key,shiftDateKey(start,14)<=end);
+    return intervalCache.get(key);
+  };
   const tracked=(item)=>item.spacingStudy||{};
   const spacedCards=verifiedCards.filter((item)=>{
     const study=tracked(item);

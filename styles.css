@@ -568,6 +568,18 @@ html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: 
   .app-update-banner { transition: none; }
 }
 
+.storage-full-backdrop{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:1rem;background:rgb(15 23 42 / .66)}
+.storage-full-dialog{width:min(100%,34rem);padding:1.5rem;border:1px solid var(--line,#d9e2ec);border-radius:1rem;background:var(--surface,#fff);box-shadow:0 24px 90px rgb(0 0 0 / .28)}
+.storage-full-dialog h2{margin:0 0 .75rem;color:var(--danger,#a62d2d)}
+.storage-full-dialog p{line-height:1.6}
+.storage-full-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.2rem}
+.storage-usage-breakdown{display:grid;gap:.35rem;margin:.75rem 0;padding:0;list-style:none}
+.storage-usage-breakdown li{display:flex;justify-content:space-between;gap:1rem}
+.storage-pressure-banner{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:0 0 1rem;padding:.85rem 1rem;border:1px solid #edc878;border-radius:.8rem;background:#fff5d9;color:#624615}
+.list-pagination{display:flex;justify-content:center;padding:1rem}
+.list-pagination .button{min-height:44px}
+.storage-warning-banner a{font-weight:700}
+
 /* Login */
 .login-screen { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(350px,.85fr) minmax(400px,1.15fr); align-items: center; gap: 30px; overflow: hidden; padding: clamp(28px,7vw,90px); background: radial-gradient(circle at 82% 28%, #e4f0ea 0, transparent 34%), #f4f6f4; }
 .login-decoration { position: absolute; border-radius: 50%; pointer-events: none; }

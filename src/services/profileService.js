@@ -4,6 +4,8 @@ import { clampXpRules, clampXpValue, DEFAULT_XP_RULES, getXpRuleAdjustments, MAX
 import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 import { t } from '../domain/localization.js';
+import { cleanupStorage, invalidateStorageUsage, writeStorageBackup } from './storageMaintenance.js';
+import { isQuotaExceededError, StorageFullError } from '../data/mockRepository.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
 
@@ -30,19 +32,29 @@ export function readImportSnapshotInfo(storageKey, storage = globalThis.localSto
 export function saveImportSnapshot(storageKey, state, storage = globalThis.localStorage) {
   if (!storageKey || !state || typeof state !== 'object' || !storage?.setItem) throw new Error('無法建立匯入前快照，匯入已取消。');
   try {
-    storage?.setItem(importSnapshotKey(storageKey), JSON.stringify({
+    writeStorageBackup(storage,importSnapshotKey(storageKey),{
       version: 1,
       storageKey,
-      savedAt: new Date().toISOString(),
       data: state,
-    }));
-  } catch {
+    });
+  } catch (error) {
+    if (isQuotaExceededError(error)) {
+      cleanupStorage({storage,aggressive:true});
+      try {
+        writeStorageBackup(storage,importSnapshotKey(storageKey),{version:1,storageKey,data:state});
+        return;
+      } catch (retryError) {
+        if (isQuotaExceededError(retryError)) throw new StorageFullError(retryError);
+        throw new Error('無法在瀏覽器保存匯入前快照，請先匯出目前資料後再試。',{cause:retryError});
+      }
+    }
     throw new Error('無法在瀏覽器保存匯入前快照，請先匯出目前資料後再試。');
   }
 }
 
 export function clearImportSnapshot(storageKey, storage = globalThis.localStorage) {
   try { storage?.removeItem(importSnapshotKey(storageKey)); } catch { /* Snapshot cleanup is best effort. */ }
+  invalidateStorageUsage(storage);
 }
 
 export function findDecayWarningConflicts(warningDays, skills = [], globalDecayDays = Infinity) {

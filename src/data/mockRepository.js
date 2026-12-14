@@ -4,6 +4,7 @@ import { getAchievementCatalog, migrateAchievementUnlocks } from '../domain/achi
 import { localizeDemoData } from '../domain/localization.js';
 import { sortByCreatedAtDescending } from '../services/syncState.js';
 import { persistSkillUnlocks } from '../domain/skillUnlocks.js';
+import { cleanupStorage, getBrowserStorage, invalidateStorageUsage } from '../services/storageMaintenance.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -24,6 +25,18 @@ const SEEDED_ANALOGY_IDS = new Set([
 ]);
 const SEEDED_QUEST_IDS = new Set(['quest-login-model', 'quest-queue-card', 'quest-speaking-weekly', 'quest-js-example', 'quest-strength']);
 const DEMO_BOSS_SHOWCASE_VERSION = 2;
+
+export function isQuotaExceededError(error) {
+  return Boolean(error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' || error.code === 22 || error.code === 1014));
+}
+
+export class StorageFullError extends Error {
+  constructor(cause) {
+    super('瀏覽器儲存空間已滿，這次變更沒有保存。', { cause });
+    this.name = 'StorageFullError';
+    this.code = 'STORAGE_FULL';
+  }
+}
 
 function createProfile(now, identity = {}) {
   const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Taipei';
@@ -398,6 +411,11 @@ export class MockRepository {
     this.storage = storage;
     this.now = now;
     this.memory = null;
+    this.revision = 0;
+    this.persistenceMode = 'local';
+    this.protectedStorageKeys = [];
+    this.persistedRaw = undefined;
+    this.lastLoadedDate = '';
     this.storageKey = STORAGE_KEY;
     this.saveListener = null;
   }
@@ -411,6 +429,8 @@ export class MockRepository {
     if (nextKey !== this.storageKey) {
       this.storageKey = nextKey;
       this.memory = null;
+      this.persistedRaw = undefined;
+      this.lastLoadedDate = '';
     }
   }
 
@@ -428,6 +448,21 @@ export class MockRepository {
     const isDemoNamespace = this.storageKey === STORAGE_KEY;
     let saved = null;
     try { saved = this.storage?.getItem(this.storageKey); } catch { /* use the in-memory adapter when storage is blocked */ }
+    const cachedToday = this.memory ? dateKey(this.now(),this.memory.profile?.timezone||'Asia/Taipei') : '';
+    if (this.memory && saved === this.persistedRaw && this.lastLoadedDate === cachedToday) return structuredClone(this.memory);
+    if (this.memory && this.persistenceMode === 'memory') {
+      const state = structuredClone(this.memory);
+      if (isDemoNamespace && refreshExpiredDemoBoss(state, this.now())) {
+        this.memory = structuredClone(state);
+        try { this.writeLocalState(state, { throwOnQuota: false }); } catch (error) { if (error instanceof StorageFullError) throw error; }
+        this.revision += 1;
+      }
+      migrateAnalogyReviewSchedule(state);
+      this.memory = structuredClone(state);
+      this.lastLoadedDate = dateKey(this.now(),state.profile?.timezone||'Asia/Taipei');
+      return structuredClone(state);
+    }
+    if (this.memory && saved !== this.persistedRaw) this.revision += 1;
     if (saved) {
       try {
         const state = JSON.parse(saved);
@@ -475,18 +510,52 @@ export class MockRepository {
           }
         });
         if (migrateAnalogyReviewSchedule(state)) changed = true;
-        if (changed) {
-          try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* keep the cleaned account data in memory */ }
-        }
+        if (changed) { this.writeLocalState(state, { throwOnQuota: false }); this.revision += 1; }
         this.memory = structuredClone(state);
+        if (!changed) this.persistedRaw = saved;
+        this.lastLoadedDate = dateKey(this.now(),state.profile?.timezone||'Asia/Taipei');
         return state;
-      } catch {
+      } catch (error) {
+        if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') throw error;
         // Fall through to a fresh namespace if saved data is invalid.
       }
     }
     if (!this.memory) this.memory = isDemoNamespace ? createSeedData(this.now()) : createEmptyUserData(this.now());
+    this.persistedRaw = saved;
     migrateAnalogyReviewSchedule(this.memory);
+    this.lastLoadedDate = dateKey(this.now(),this.memory.profile?.timezone||'Asia/Taipei');
     return structuredClone(this.memory);
+  }
+
+  writeLocalState(state, { throwOnQuota = true } = {}) {
+    if (!this.storage?.setItem) { this.persistenceMode = 'memory'; return false; }
+    try {
+      const raw = JSON.stringify(state);
+      this.storage.setItem(this.storageKey, raw);
+      this.persistedRaw = raw;
+      this.persistenceMode = 'local';
+      invalidateStorageUsage(this.storage);
+      return true;
+    } catch (error) {
+      if (!isQuotaExceededError(error)) {
+        this.persistenceMode = 'memory';
+        if (throwOnQuota) return false;
+        return false;
+      }
+      cleanupStorage({ storage: this.storage, aggressive: true, now: this.now(), protectedKeys: this.protectedStorageKeys });
+      try {
+        const raw = JSON.stringify(state);
+        this.storage.setItem(this.storageKey, raw);
+        this.persistedRaw = raw;
+        this.persistenceMode = 'local';
+        invalidateStorageUsage(this.storage);
+        return true;
+      } catch (retryError) {
+        if (isQuotaExceededError(retryError) && throwOnQuota) throw new StorageFullError(retryError);
+        if (!isQuotaExceededError(retryError)) { this.persistenceMode = 'memory'; return false; }
+        throw new StorageFullError(retryError);
+      }
+    }
   }
 
   save(state, options = {}) {
@@ -538,8 +607,11 @@ export class MockRepository {
     [...catalog.level, ...catalog.specialty].filter((item) => item.unlocked).forEach((item) => unlockedIds.add(item.id));
     state.profile.achievementUnlockIds = [...unlockedIds];
     if (source !== 'remote' && JSON.stringify(previousState.profile) !== JSON.stringify(state.profile)) state.profile.updatedAt = this.now().toISOString();
+    const persisted = this.writeLocalState(state);
     this.memory = structuredClone(state);
-    try { this.storage?.setItem(this.storageKey, JSON.stringify(state)); } catch { /* memory fallback */ }
+    if (!persisted) this.persistenceMode = 'memory';
+    this.lastLoadedDate = dateKey(this.now(),state.profile?.timezone||'Asia/Taipei');
+    this.revision += 1;
     try { this.saveListener?.(structuredClone(state), this.storageKey, previousState, source); } catch { /* local storage remains authoritative when remote sync is unavailable */ }
     return this.load();
   }
@@ -553,13 +625,19 @@ export class MockRepository {
 
   reset() {
     try { this.storage?.removeItem(this.storageKey); } catch { /* memory fallback */ }
+    invalidateStorageUsage(this.storage);
     this.memory = this.storageKey === STORAGE_KEY ? createSeedData(this.now()) : createEmptyUserData(this.now());
+    this.persistedRaw = undefined;
+    this.lastLoadedDate = '';
     return this.load();
   }
 
   clear() {
     try { this.storage?.removeItem(this.storageKey); } catch { /* memory fallback */ }
+    invalidateStorageUsage(this.storage);
     this.memory = null;
+    this.persistedRaw = undefined;
+    this.lastLoadedDate = '';
   }
 }
 

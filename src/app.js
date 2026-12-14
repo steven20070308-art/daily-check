@@ -1,4 +1,4 @@
-import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION } from './data/mockRepository.js';
+import { repository, DEMO_SESSION_KEY, MOCK_DATA_KEY, USER_SEED_CLEANUP_VERSION, StorageFullError } from './data/mockRepository.js';
 import { dateKey, shiftDateKey } from './domain/date.js';
 import { canRestartOnboarding } from './domain/onboarding.js';
 import { getAppUpdateReloadBlocker, isAppUpdateVersionMismatch, parseDeployedAppVersion } from './domain/appUpdate.js';
@@ -14,7 +14,7 @@ import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSy
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
-import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults } from './ui/view.js';
+import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults, renderStorageFullDialog } from './ui/view.js';
 import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
 import { quizText, t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
@@ -26,6 +26,7 @@ import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { reviewAnswerForGrading } from './domain/reviewAnswer.js';
 import { showFormFieldError } from './ui/formValidation.js';
 import { positionHeatmapScroller } from './ui/heatmapScroll.js';
+import { cleanupStorage, ESTIMATED_LOCAL_STORAGE_LIMIT, formatStorageBytes, getBrowserStorage, invalidateStorageUsage, storageUsage, writeStorageBackup } from './services/storageMaintenance.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -96,9 +97,13 @@ let lectureFiles = [];
 let lectureFilesNamespace = '';
 let lectureStorageEstimate = null;
 let lectureImportOrigin = 'analogies';
+let memoryWarningShown = false;
+let storageDialogOpen = false;
+let lastStorageWarningDate = '';
 
 const SYNC_META_PREFIX = 'analogy-rpg.firestore-sync.v1.';
 const SYNC_BACKUP_PREFIX = 'analogy-rpg.firestore-backup.v1.';
+const SYNC_CONFLICT_PREFIX = 'analogy-rpg.firestore-sync-conflict.v1.';
 
 function reminderDismissalKey() {
   const namespace = firebaseUser?.uid || 'demo';
@@ -113,6 +118,12 @@ function getDismissedReminderDate() {
 
 function syncMetaKey(uid) { return `${SYNC_META_PREFIX}${encodeURIComponent(uid)}`; }
 function syncBackupKey(uid, side) { return `${SYNC_BACKUP_PREFIX}${encodeURIComponent(uid)}.${side}`; }
+function syncConflictKey(uid) { return `${SYNC_CONFLICT_PREFIX}${encodeURIComponent(uid)}`; }
+function clearSyncConflictMarker(uid = firebaseUser?.uid) {
+  if (uid) { try { localStorage.removeItem(syncConflictKey(uid)); } catch { /* best effort */ } }
+  repository.protectedStorageKeys = [];
+  invalidateStorageUsage(getBrowserStorage());
+}
 
 function clearLocalAccountData(uid) {
   const lectureFileCleanup = clearLectureFilesNamespace(uid);
@@ -155,7 +166,7 @@ function writeSyncMeta(uid, changes) {
 
 function storeSyncBackup(uid, side, state) {
   try {
-    localStorage.setItem(syncBackupKey(uid, side), JSON.stringify({ savedAt: new Date().toISOString(), state }));
+    writeStorageBackup(localStorage, syncBackupKey(uid, side), { state }, new Date());
     return true;
   } catch {
     return false;
@@ -366,8 +377,10 @@ function ensureLocalProfileIdentity(user, state) {
 function setSyncConflict(localState, remotePayload) {
   if (!firebaseUser || !remotePayload?.state) return;
   syncConflict = { localState: structuredClone(localState), remotePayload: structuredClone(remotePayload) };
+  repository.protectedStorageKeys = [syncBackupKey(firebaseUser.uid, 'device'), syncBackupKey(firebaseUser.uid, 'cloud')];
   const localBackupSaved = storeSyncBackup(firebaseUser.uid, 'device', localState);
   const cloudBackupSaved = storeSyncBackup(firebaseUser.uid, 'cloud', remotePayload.state);
+  try { writeStorageBackup(localStorage, syncConflictKey(firebaseUser.uid), { status:'unresolved', backupKeys:[syncBackupKey(firebaseUser.uid,'device'),syncBackupKey(firebaseUser.uid,'cloud')] }); } catch { /* In-memory protection remains active for this session. */ }
   cloudSyncActive = false;
   cloudSyncStatus = 'conflict';
   cloudSyncMessage = localBackupSaved && cloudBackupSaved
@@ -566,10 +579,23 @@ function render() {
     mountAppUpdateBanner();
     return;
   }
-  if (!firebaseUser && readDemoSession()) repository.setDemoLanguage(uiPreferences.language);
+  if (!firebaseUser && readDemoSession()) {
+    try { repository.setDemoLanguage(uiPreferences.language); }
+    catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; } throw error; }
+  }
   ensureLectureFilesLoaded();
-  settleBossBattles(new Date());
-  const data = repository.load();
+  try { settleBossBattles(new Date()); }
+  catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; } throw error; }
+  let data;
+  try { data = repository.load(); }
+  catch (error) {
+    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') {
+      if (!app.querySelector('#modal-root')) app.innerHTML = '<div id="modal-root"></div>';
+      showStorageFullDialog();
+      return;
+    }
+    throw error;
+  }
   if (lectureBatch && lectureBatch.storageKey !== repository.storageKey) {
     lectureBatchController?.abort();
     lectureBatchController = null;
@@ -578,11 +604,24 @@ function render() {
   if (!lectureBatch) lectureBatch = readLectureBatch(localStorage, repository.storageKey);
   const now = new Date();
   const settingsSection = new URLSearchParams(location.hash.split('?')[1] || '').get('section') || '';
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection });
+  const localStorageArea = getBrowserStorage();
+  const usageSummary = storageUsage(localStorageArea, repository.storageKey);
+  const storagePercent = Math.round(usageSummary.totalBytes / ESTIMATED_LOCAL_STORAGE_LIMIT * 100);
+  let storageWarning = false;
+  if (currentPage() === 'today' && storagePercent >= 80) {
+    const warningKey = 'analogy-rpg.storage-warning-date.v1';
+    const todayKey = dateKey(now, data.profile.timezone);
+    let alreadyShown=false;
+    try { alreadyShown=localStorageArea?.getItem(warningKey)===todayKey; } catch { /* Use the in-memory once-per-day guard. */ }
+    storageWarning=!alreadyShown&&lastStorageWarningDate!==todayKey;
+    if(storageWarning){lastStorageWarningDate=todayKey;try{localStorageArea?.setItem(warningKey,todayKey);invalidateStorageUsage(localStorageArea);}catch{/* The in-memory guard still prevents repeats. */}}
+  }
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), storageWarning, storagePercent, storageUsageSummary:usageSummary, uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection, revision:repository.revision, cacheNamespace:repository.storageKey });
   positionHistoryHeatmap();
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language, lectureFiles);
+  if (modalRoot && storageDialogOpen) modalRoot.insertAdjacentHTML('beforeend', renderStorageFullDialog(storageUsage(localStorageArea, repository.storageKey), uiPreferences.language, repository.storageKey === MOCK_DATA_KEY));
   translateRenderedApp(app, uiPreferences.language);
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
@@ -591,6 +630,10 @@ function render() {
     requestAnimationFrame(() => app.querySelector('#xp-rules')?.scrollIntoView?.({ block: 'start' }));
   }
   updateModalFocus(previousDialogFocus);
+  if (repository.persistenceMode === 'memory' && !memoryWarningShown) {
+    memoryWarningShown = true;
+    app.insertAdjacentHTML('afterbegin', `<aside class="memory-storage-warning" role="alert">${escapeHtml(t('storage-memory-warning',{},uiPreferences.language))}</aside>`);
+  }
   mountAppUpdateBanner();
 }
 
@@ -791,6 +834,7 @@ function applyRemotePayload(user, payload) {
   cloudRevision = payload.revision || null;
   cloudBaseState = structuredClone(nextState);
   syncConflict = null;
+  clearSyncConflictMarker(user.uid);
   writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: payload.updatedAt || new Date().toISOString() });
   cloudSyncStatus = 'synced';
   cloudSyncMessage = '';
@@ -956,6 +1000,7 @@ async function resolveSyncConflict(choice, { confirmedEmptyChoice = false } = {}
     cloudBaseState = structuredClone(localState);
     writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });
     syncConflict = null;
+    clearSyncConflictMarker(uid);
     cloudSyncStatus = 'synced';
     cloudSyncMessage = '';
     cloudSyncActive = true;
@@ -1034,6 +1079,7 @@ async function handleAuthUser(user) {
   }
   if (firebaseUser?.uid !== user?.uid) {
     syncConflict = null;
+    clearSyncConflictMarker(firebaseUser?.uid);
     cloudRevision = null;
     cloudBaseState = null;
     cloudWriteInFlight = false;
@@ -1209,6 +1255,19 @@ function toast(message, tone = 'success') {
   region.innerHTML = `<div class="toast toast-${tone}">${escapeHtml(message)}</div>`;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
+}
+
+function showStorageFullDialog() {
+  storageDialogOpen = true;
+  const root = app?.querySelector('#modal-root');
+  if (!root || root.querySelector('.storage-full-backdrop')) return;
+  root.insertAdjacentHTML('beforeend', renderStorageFullDialog(storageUsage(getBrowserStorage(), repository.storageKey), uiPreferences.language, repository.storageKey === MOCK_DATA_KEY));
+  root.querySelector('.storage-full-dialog h2')?.focus?.();
+}
+
+function closeStorageFullDialog() {
+  storageDialogOpen = false;
+  app?.querySelector('.storage-full-backdrop')?.remove();
 }
 
 function mountAppUpdateBanner() {
@@ -1422,6 +1481,20 @@ async function handleClick(event) {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
+  if (action === 'storage-export') { downloadExport(); return; }
+  if (action === 'storage-clean') {
+    repository.protectedStorageKeys = syncConflict && firebaseUser
+      ? [syncBackupKey(firebaseUser.uid,'device'),syncBackupKey(firebaseUser.uid,'cloud')]
+      : [];
+    const result = cleanupStorage({ storage:getBrowserStorage(), aggressive:true, protectedKeys:repository.protectedStorageKeys });
+    closeStorageFullDialog();
+    toast(t('storage-cleaned',{released:formatStorageBytes(result.releasedBytes)},uiPreferences.language));
+    return;
+  }
+  if (action === 'storage-reset-demo') {
+    if (repository.storageKey === MOCK_DATA_KEY) { resetDemoData(); modal = null; closeStorageFullDialog(); render(); }
+    return;
+  }
   if (offlineMode && isOfflineNetworkAction(action)) {
     toast(t('network-required',{},uiPreferences.language), 'error');
     return;
@@ -2087,8 +2160,14 @@ async function handleClick(event) {
   }
   if (action === 'show-log') { modal = { type: 'log-detail', item: data.activityLogs.find((item) => item.id === id) }; render(); return; }
   if (action === 'undo-log') { openConfirmation('撤銷這筆練習紀錄？','這會退回 XP，並還原技能活躍時間、類比驗證次數、每日進度與任務完成狀態。只能撤銷最新一筆紀錄。',{type:'undo-activity',id}); return; }
-  if (action === 'task-scope') { filters.taskScope = actionButton.dataset.scope; render(); return; }
-  if (action === 'clear-history-filters') { filters.historyFrom = ''; filters.historyTo = ''; filters.historySkill = ''; filters.historyQuest = ''; render(); return; }
+  if (action === 'task-scope') { filters.taskScope = actionButton.dataset.scope; filters.taskLimit=50; render(); return; }
+  if (action === 'clear-history-filters') { filters.historyFrom = ''; filters.historyTo = ''; filters.historySkill = ''; filters.historyQuest = ''; filters.historyLimit=50; render(); return; }
+  if (action === 'show-more') {
+    const page = actionButton.dataset.page;
+    const key = page === 'analogies' ? 'analogyLimit' : page === 'tasks' ? 'taskLimit' : 'historyLimit';
+    filters[key] = Math.max(50, Number(filters[key]) || 50) + 50;
+    render(); return;
+  }
   if (action === 'export-data') { downloadExport(); return; }
   if (action === 'import-data') { app.querySelector('[data-import-file]')?.click(); return; }
   if (action === 'restore-import-snapshot') {
@@ -2726,6 +2805,7 @@ async function deleteGoogleCloudData() {
     cloudRevision = null;
     cloudBaseState = null;
     syncConflict = null;
+    clearSyncConflictMarker(uid);
     modal = null;
     loginError = '';
     loginNotice = `${t('delete-cloud-success',{},uiPreferences.language)}${lectureFilesCleared?'':' 本機講義檔案未能清除，請到設定重試後再離開這台裝置。'}`;
@@ -3231,6 +3311,7 @@ async function handleSubmit(event) {
         : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
+    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; }
     if (form && error.code === 'XP_VALUE_OUT_OF_RANGE') {
       showFormFieldError(form, error.field, t('xp-value-range-validation', { min:error.min, max:error.max }, uiPreferences.language));
       return;
@@ -3302,6 +3383,8 @@ function handleInput(event) {
   }
   const filterKey = target.dataset.filter;
   if (filterKey && filterKey !== 'showArchivedSkills') {
+    if (filterKey === 'analogyQuery') filters.analogyLimit = 50;
+    if (filterKey === 'taskQuery') filters.taskLimit = 50;
     filters[filterKey] = target.value;
     rerenderKeepingFocus(target);
   }
@@ -3357,6 +3440,9 @@ function syncActivityVerificationFields(form) {
 async function handleChange(event) {
   const target=event.target;
   if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
+  if (['historyFrom','historyTo','historySkill','historyQuest'].includes(target.name)) filters.historyLimit = 50;
+  if (['status','analogyDueOnly','skill','tag','lecture'].includes(target.name) && currentPage()==='analogies') filters.analogyLimit = 50;
+  if (target.name==='taskSkill' && currentPage()==='tasks') filters.taskLimit = 50;
   if (modal?.type==='quiz-settings' && target.closest('form[data-form="quiz-settings"]')) {
     const form=target.closest('form');
     const oldSelected=new Set([...form.querySelectorAll('[name="scopeIds"]:checked')].map((item)=>item.value));
@@ -3482,7 +3568,12 @@ function rerenderKeepingFocus(target) {
   if(replacement){replacement.focus(); if(start!==null&&end!==null)replacement.setSelectionRange(start,end);}
 }
 
-app.addEventListener('click',handleClick);
+app.addEventListener('click',(event)=>{
+  Promise.resolve(handleClick(event)).catch((error)=>{
+    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') showStorageFullDialog();
+    else { console.error(error); toast(error.message || '操作失敗。','error'); }
+  });
+});
 app.addEventListener('submit',handleSubmit);
 app.addEventListener('invalid',(event)=>{
   const input=event.target;
@@ -3586,6 +3677,7 @@ if (startupSession.mode === 'offline') {
   repository.setNamespace('demo');
   authReady = readDemoSession();
 }
+cleanupStorage({ storage:getBrowserStorage(), aggressive:false });
 render();
 if (startupSession.mode === 'checking') {
   authConfirmationTimer = window.setTimeout(() => {

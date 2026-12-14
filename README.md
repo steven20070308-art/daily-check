@@ -29,6 +29,14 @@ npm test
 npm run generate:icons
 ```
 
+大量資料的前端 render 效能檢查：
+
+```sh
+npm run perf-check
+```
+
+腳本使用 1,000 張類比卡、2,000 筆練習紀錄和 100 個任務，列出類比卡庫、紀錄、技能、成就、Boss 與任務頁的 5 次初次／重複 render 中位數，以及最慢的五個計算區段。若環境有安裝 Playwright，會以 Chromium 量測；否則會使用 Node 測量 render 字串，不能當成瀏覽器 DOM 更新時間。此 checkout 沒有 Playwright；最近一次 Node 測量中分頁後初次 render：類比卡庫 244 ms、紀錄 335 ms、技能 190 ms、成就 134 ms、Boss 145 ms、任務 122 ms；同 revision 重複 render 約 0.4–1.1 ms。最慢區段為類比卡頁 599 ms、統計計算 446 ms、紀錄頁 330 ms、週回顧 314 ms、成就目錄 101 ms。歷史 Chromium 基準（類比卡庫 1,521 ms、紀錄 1,061 ms、技能 1,062 ms、成就 789 ms、Boss 820 ms）與 Node 測量環境不同，僅供參考，不能視為同條件前後對照。
+
 ## Firebase 部署狀態
 
 Firestore 同步程式、安全規則原型與 Firebase 設定已放入專案。雲端資料庫是否已建立、規則是否部署，仍須完成 Firebase CLI 登入後核實；使用 Google 登入並不代表 Firestore 已自動啟用。登入期間遇到環境的 npm 網路存取錯誤，因此尚未能查驗或部署雲端資料庫。

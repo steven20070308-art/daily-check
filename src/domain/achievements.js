@@ -101,12 +101,14 @@ function currentMeasures(data, now) {
   const completedOverdue = logs.filter((log) => log.taskCompleted && log.completedOverdue).length;
   const breakDateKeys = logs.map((log) => log.localDate || '').filter(Boolean);
   const returnedAfterBreak = breakDateKeys.some((key, index) => index > 0 && dayDifference(breakDateKeys[index - 1], key) >= 30);
+  let hourFormatter = null;
+  try { hourFormatter = new Intl.DateTimeFormat('en', { timeZone:profile.timezone||'Asia/Taipei', hour:'2-digit', hourCycle:'h23' }); } catch { /* Use the runtime's local clock below. */ }
   const hourFor = (log) => {
     const instant = new Date(log.createdAt);
     if (Number.isNaN(instant.getTime())) return -1;
-    try {
-      return Number(new Intl.DateTimeFormat('en', { timeZone: profile.timezone || 'Asia/Taipei', hour: '2-digit', hourCycle: 'h23' }).format(instant));
-    } catch { return instant.getHours(); }
+    if (!hourFormatter) return instant.getHours();
+    const hour = hourFormatter.format(instant);
+    return Number.parseInt(hour,10);
   };
   const nightLogs = logs.filter((log) => hourFor(log) >= 1 && hourFor(log) < 5).length;
   const dawnLogs = logs.filter((log) => hourFor(log) >= 5 && hourFor(log) < 8).length;
@@ -227,8 +229,8 @@ export function getAchievementCatalog(data, now = new Date()) {
   return { level, specialty, measures };
 }
 
-export function getEquippedAchievement(data, now = new Date()) {
-  const catalog = getAchievementCatalog(data, now);
+export function getEquippedAchievement(data, now = new Date(), existingCatalog = null) {
+  const catalog = existingCatalog || getAchievementCatalog(data, now);
   const unlocked = catalog.specialty.filter((item) => item.unlocked);
   const selectedId = data.profile?.equippedAchievementId;
   const bossTitle = (data.bossBattles || []).find((boss) => boss.status === 'defeated' && `boss-title:${boss.id}` === selectedId);
