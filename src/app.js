@@ -26,7 +26,8 @@ import { getAnalogyVerificationSkills } from './domain/analogySkills.js';
 import { reviewAnswerForGrading } from './domain/reviewAnswer.js';
 import { showFormFieldError } from './ui/formValidation.js';
 import { positionHeatmapScroller } from './ui/heatmapScroll.js';
-import { cleanupStorage, ESTIMATED_LOCAL_STORAGE_LIMIT, formatStorageBytes, getBrowserStorage, invalidateStorageUsage, storageUsage, writeStorageBackup } from './services/storageMaintenance.js';
+import { cleanupStorage, cleanupStorageForRetry, formatStorageChars, getBrowserStorage, getStorageUsagePercent, invalidateStorageUsage, storageUsage, writeStorageBackup } from './services/storageMaintenance.js';
+import { focusStorageDialog, handleStorageDialogKeydown, restoreStorageDialogFocus } from './ui/storageDialog.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -99,6 +100,10 @@ let lectureStorageEstimate = null;
 let lectureImportOrigin = 'analogies';
 let memoryWarningShown = false;
 let storageDialogOpen = false;
+let storageDialogTrigger = null;
+let storageDialogTriggerInfo = null;
+let storageDialogRequiredChars = 0;
+let storageCleanupAttempted = false;
 let lastStorageWarningDate = '';
 
 const SYNC_META_PREFIX = 'analogy-rpg.firestore-sync.v1.';
@@ -516,6 +521,10 @@ function updateModalFocus(previousDialogFocus = null) {
 
 function handleModalKeydown(event) {
   if (event.isComposing) return;
+  if (storageDialogOpen) {
+    handleStorageDialogKeydown(event, app.querySelector('.storage-full-dialog'), closeStorageFullDialog);
+    return;
+  }
   if (!modal) return;
   const dialog = app.querySelector('[role="dialog"][aria-modal="true"]');
   if (!dialog) return;
@@ -581,17 +590,17 @@ function render() {
   }
   if (!firebaseUser && readDemoSession()) {
     try { repository.setDemoLanguage(uiPreferences.language); }
-    catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; } throw error; }
+    catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(error); return; } throw error; }
   }
   ensureLectureFilesLoaded();
   try { settleBossBattles(new Date()); }
-  catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; } throw error; }
+  catch (error) { if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(error); return; } throw error; }
   let data;
   try { data = repository.load(); }
   catch (error) {
     if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') {
       if (!app.querySelector('#modal-root')) app.innerHTML = '<div id="modal-root"></div>';
-      showStorageFullDialog();
+      showStorageFullDialog(error);
       return;
     }
     throw error;
@@ -605,8 +614,8 @@ function render() {
   const now = new Date();
   const settingsSection = new URLSearchParams(location.hash.split('?')[1] || '').get('section') || '';
   const localStorageArea = getBrowserStorage();
-  const usageSummary = storageUsage(localStorageArea, repository.storageKey);
-  const storagePercent = Math.round(usageSummary.totalBytes / ESTIMATED_LOCAL_STORAGE_LIMIT * 100);
+  const usageSummary = storageUsage(localStorageArea, repository.storageKey, { fresh:true });
+  const storagePercent = getStorageUsagePercent(usageSummary.totalChars);
   let storageWarning = false;
   if (currentPage() === 'today' && storagePercent >= 80) {
     const warningKey = 'analogy-rpg.storage-warning-date.v1';
@@ -621,7 +630,7 @@ function render() {
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
   if (modalRoot) modalRoot.innerHTML = renderModal(modal, data, uiPreferences.language, lectureFiles);
-  if (modalRoot && storageDialogOpen) modalRoot.insertAdjacentHTML('beforeend', renderStorageFullDialog(storageUsage(localStorageArea, repository.storageKey), uiPreferences.language, repository.storageKey === MOCK_DATA_KEY));
+  if (modalRoot && storageDialogOpen) modalRoot.insertAdjacentHTML('beforeend', renderStorageFullDialog(usageSummary, uiPreferences.language, repository.storageKey === MOCK_DATA_KEY, { cleanupAttempted:storageCleanupAttempted }));
   translateRenderedApp(app, uiPreferences.language);
   const activityForm = app.querySelector('form[data-form="activity"]');
   if (activityForm) syncActivityVerificationFields(activityForm);
@@ -630,6 +639,10 @@ function render() {
     requestAnimationFrame(() => app.querySelector('#xp-rules')?.scrollIntoView?.({ block: 'start' }));
   }
   updateModalFocus(previousDialogFocus);
+  if (storageDialogOpen) {
+    const storageDialog = app.querySelector('.storage-full-dialog');
+    if (storageDialog && !storageDialog.contains(document.activeElement)) focusStorageDialog(storageDialog);
+  }
   if (repository.persistenceMode === 'memory' && !memoryWarningShown) {
     memoryWarningShown = true;
     app.insertAdjacentHTML('afterbegin', `<aside class="memory-storage-warning" role="alert">${escapeHtml(t('storage-memory-warning',{},uiPreferences.language))}</aside>`);
@@ -1257,17 +1270,35 @@ function toast(message, tone = 'success') {
   toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
 }
 
-function showStorageFullDialog() {
+function showStorageFullDialog(error = null, trigger = document.activeElement) {
+  if (!storageDialogOpen) {
+    storageDialogTrigger = trigger || document.activeElement;
+    const form = storageDialogTrigger?.closest?.('form[data-form]') || storageDialogTrigger?.form;
+    storageDialogTriggerInfo = { focus:describeFocusTarget(storageDialogTrigger), formType:form?.dataset?.form || '' };
+  }
+  if (Number(error?.requiredChars) > 0) storageDialogRequiredChars = Number(error.requiredChars);
   storageDialogOpen = true;
   const root = app?.querySelector('#modal-root');
   if (!root || root.querySelector('.storage-full-backdrop')) return;
-  root.insertAdjacentHTML('beforeend', renderStorageFullDialog(storageUsage(getBrowserStorage(), repository.storageKey), uiPreferences.language, repository.storageKey === MOCK_DATA_KEY));
-  root.querySelector('.storage-full-dialog h2')?.focus?.();
+  invalidateStorageUsage(getBrowserStorage());
+  root.insertAdjacentHTML('beforeend', renderStorageFullDialog(storageUsage(getBrowserStorage(), repository.storageKey, { fresh:true }), uiPreferences.language, repository.storageKey === MOCK_DATA_KEY, { cleanupAttempted:storageCleanupAttempted }));
+  focusStorageDialog(root.querySelector('.storage-full-dialog'));
 }
 
 function closeStorageFullDialog() {
   storageDialogOpen = false;
   app?.querySelector('.storage-full-backdrop')?.remove();
+  const trigger = storageDialogTrigger;
+  const triggerInfo = storageDialogTriggerInfo;
+  storageDialogTrigger = null;
+  storageDialogTriggerInfo = null;
+  storageDialogRequiredChars = 0;
+  storageCleanupAttempted = false;
+  const replacement = trigger?.isConnected ? trigger : triggerInfo?.focus ? findFocusTarget(app,triggerInfo.focus) : null;
+  const formSubmitter = !replacement && triggerInfo?.formType
+    ? app?.querySelector(`form[data-form="${CSS.escape(triggerInfo.formType)}"] button[type="submit"]`)
+    : null;
+  restoreStorageDialogFocus(replacement || formSubmitter);
 }
 
 function mountAppUpdateBanner() {
@@ -1482,13 +1513,22 @@ async function handleClick(event) {
   if (!actionButton) return;
   const action = actionButton.dataset.action;
   if (action === 'storage-export') { downloadExport(); return; }
+  if (action === 'storage-later') { closeStorageFullDialog(); return; }
   if (action === 'storage-clean') {
     repository.protectedStorageKeys = syncConflict && firebaseUser
       ? [syncBackupKey(firebaseUser.uid,'device'),syncBackupKey(firebaseUser.uid,'cloud')]
       : [];
-    const result = cleanupStorage({ storage:getBrowserStorage(), aggressive:true, protectedKeys:repository.protectedStorageKeys });
-    closeStorageFullDialog();
-    toast(t('storage-cleaned',{released:formatStorageBytes(result.releasedBytes)},uiPreferences.language));
+    const result = cleanupStorageForRetry({ storage:getBrowserStorage(), primaryKey:repository.storageKey, requiredChars:storageDialogRequiredChars, protectedKeys:repository.protectedStorageKeys });
+    storageCleanupAttempted = true;
+    if (result.enoughSpace) {
+      closeStorageFullDialog();
+      toast(t('storage-cleaned-ready',{released:formatStorageChars(result.releasedChars)},uiPreferences.language));
+    } else {
+      const root = app?.querySelector('#modal-root');
+      const backdrop = root?.querySelector('.storage-full-backdrop');
+      if (backdrop) backdrop.outerHTML = renderStorageFullDialog(result.usage, uiPreferences.language, repository.storageKey === MOCK_DATA_KEY, { cleanupAttempted:true });
+      focusStorageDialog(root?.querySelector('.storage-full-dialog'));
+    }
     return;
   }
   if (action === 'storage-reset-demo') {
@@ -3311,7 +3351,7 @@ async function handleSubmit(event) {
         : '設定已保存；已完成的練習 XP 不會重新計算。'); return;
     }
   } catch (error) {
-    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(); return; }
+    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') { showStorageFullDialog(error, event.submitter || document.activeElement); return; }
     if (form && error.code === 'XP_VALUE_OUT_OF_RANGE') {
       showFormFieldError(form, error.field, t('xp-value-range-validation', { min:error.min, max:error.max }, uiPreferences.language));
       return;
@@ -3570,7 +3610,7 @@ function rerenderKeepingFocus(target) {
 
 app.addEventListener('click',(event)=>{
   Promise.resolve(handleClick(event)).catch((error)=>{
-    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') showStorageFullDialog();
+    if (error instanceof StorageFullError || error?.code === 'STORAGE_FULL') showStorageFullDialog(error, event.target.closest('[data-action]'));
     else { console.error(error); toast(error.message || '操作失敗。','error'); }
   });
 });

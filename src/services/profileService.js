@@ -4,7 +4,7 @@ import { clampXpRules, clampXpValue, DEFAULT_XP_RULES, getXpRuleAdjustments, MAX
 import { validateQuizSetRecord } from '../domain/lectureQuiz.js';
 import { getAchievementCatalog } from '../domain/achievements.js';
 import { t } from '../domain/localization.js';
-import { cleanupStorage, invalidateStorageUsage, writeStorageBackup } from './storageMaintenance.js';
+import { cleanupStorage, estimateAdditionalStorageChars, invalidateStorageUsage, writeStorageBackup } from './storageMaintenance.js';
 import { isQuotaExceededError, StorageFullError } from '../data/mockRepository.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
@@ -44,7 +44,10 @@ export function saveImportSnapshot(storageKey, state, storage = globalThis.local
         writeStorageBackup(storage,importSnapshotKey(storageKey),{version:1,storageKey,data:state});
         return;
       } catch (retryError) {
-        if (isQuotaExceededError(retryError)) throw new StorageFullError(retryError);
+        if (isQuotaExceededError(retryError)) {
+          const requiredChars = retryError.requiredChars || estimateAdditionalStorageChars(storage, importSnapshotKey(storageKey), { version:1, storageKey, data:state, savedAt:new Date().toISOString() });
+          throw new StorageFullError(retryError, requiredChars);
+        }
         throw new Error('無法在瀏覽器保存匯入前快照，請先匯出目前資料後再試。',{cause:retryError});
       }
     }

@@ -569,7 +569,7 @@ html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: 
 }
 
 .storage-full-backdrop{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:1rem;background:rgb(15 23 42 / .66)}
-.storage-full-dialog{width:min(100%,34rem);padding:1.5rem;border:1px solid var(--line,#d9e2ec);border-radius:1rem;background:var(--surface,#fff);box-shadow:0 24px 90px rgb(0 0 0 / .28)}
+.storage-full-dialog{width:min(100%,34rem);max-height:calc(100dvh - 2rem);overflow-y:auto;padding:1.5rem;border:1px solid var(--line,#d9e2ec);border-radius:1rem;background:var(--surface,#fff);box-shadow:0 24px 90px rgb(0 0 0 / .28)}
 .storage-full-dialog h2{margin:0 0 .75rem;color:var(--danger,#a62d2d)}
 .storage-full-dialog p{line-height:1.6}
 .storage-full-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.2rem}

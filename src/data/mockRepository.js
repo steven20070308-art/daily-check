@@ -31,11 +31,21 @@ export function isQuotaExceededError(error) {
 }
 
 export class StorageFullError extends Error {
-  constructor(cause) {
+  constructor(cause, requiredChars = 0) {
     super('瀏覽器儲存空間已滿，這次變更沒有保存。', { cause });
     this.name = 'StorageFullError';
     this.code = 'STORAGE_FULL';
+    this.requiredChars = Math.max(0, Number(requiredChars) || 0);
   }
+}
+
+function estimateAdditionalStorageChars(storage, key, raw) {
+  let existingChars = 0;
+  try {
+    const existing = storage?.getItem(key);
+    if (existing !== null && existing !== undefined) existingChars = key.length + String(existing).length;
+  } catch { /* Use the conservative full-entry estimate when storage cannot be read. */ }
+  return Math.max(1, key.length + raw.length - existingChars);
 }
 
 function createProfile(now, identity = {}) {
@@ -542,6 +552,8 @@ export class MockRepository {
         if (throwOnQuota) return false;
         return false;
       }
+      invalidateStorageUsage(this.storage);
+      const requiredChars = estimateAdditionalStorageChars(this.storage, this.storageKey, JSON.stringify(state));
       cleanupStorage({ storage: this.storage, aggressive: true, now: this.now(), protectedKeys: this.protectedStorageKeys });
       try {
         const raw = JSON.stringify(state);
@@ -551,9 +563,10 @@ export class MockRepository {
         invalidateStorageUsage(this.storage);
         return true;
       } catch (retryError) {
-        if (isQuotaExceededError(retryError) && throwOnQuota) throw new StorageFullError(retryError);
+        invalidateStorageUsage(this.storage);
+        if (isQuotaExceededError(retryError) && throwOnQuota) throw new StorageFullError(retryError, requiredChars);
         if (!isQuotaExceededError(retryError)) { this.persistenceMode = 'memory'; return false; }
-        throw new StorageFullError(retryError);
+        throw new StorageFullError(retryError, requiredChars);
       }
     }
   }

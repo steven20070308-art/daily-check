@@ -17,6 +17,7 @@ import { buildLectureLibrary } from '../domain/lectureLibrary.js';
 import { allocateQuestionTypes, findCardForQuizConcept, formatQuizAnswerResponse, hasQuizReviewForCardToday, missingQuizQuestionTypes, QUIZ_OPTION_LETTERS } from '../domain/lectureQuiz.js';
 import { buildXpRuleDescriptions } from './xpRuleDescriptions.js';
 import { getTodaySetupState } from '../domain/onboarding.js';
+import { ESTIMATED_LOCAL_STORAGE_LIMIT_CHARS, formatStorageChars, getStorageUsagePercent } from '../services/storageMaintenance.js';
 
 export function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -733,15 +734,28 @@ function renderSyncBackups(backups = [], language = 'zh-TW') {
   return `<article class="panel data-card sync-backups-card"><h2>${escapeHtml(translateText('同步備份',language))}</h2><p>${escapeHtml(translateText('衝突處理時保存的本機與雲端版本，也會保留最近一次還原前的資料。可下載檢查或還原，還原會取代目前進度。',language))}</p>${entries || `<div class="local-data-notice">${escapeHtml(translateText('目前沒有同步備份。',language))}</div>`}</article>`;
 }
 
+function renderStorageUsageBreakdown(usage = {}, language = 'zh-TW') {
+  const rows = [
+    ['storage-primary-data', usage.primaryChars],
+    ['storage-sync-backups', usage.syncBackupChars],
+    ['storage-import-snapshots', usage.importSnapshotChars],
+    ['storage-yujian-other-data', usage.yujianOtherChars],
+    ['storage-other-site-data', usage.otherSiteChars],
+  ];
+  const outsideShare = (Number(usage.otherSiteChars) || 0) / ESTIMATED_LOCAL_STORAGE_LIMIT_CHARS;
+  const outsideNote = outsideShare > 0.2 ? `<p class="storage-other-site-warning" role="note">${escapeHtml(t('storage-other-site-warning',{},language))}</p>` : '';
+  return `<ul class="storage-usage-breakdown">${rows.map(([key,chars])=>`<li>${escapeHtml(t(key,{},language))}<span>${escapeHtml(formatStorageChars(chars))}</span></li>`).join('')}</ul>${outsideNote}`;
+}
+
 function renderSettings(data, uiPreferences = { theme: 'light', language: 'zh-TW' }, isGoogleUser = false, achievementCatalog = null, equippedAchievement = null, cloudSyncStatus = 'local', cloudSyncMessage = '', canInstallPwa = false, importSnapshot = null, syncBackups = [], lectureFiles = [], lectureStorageEstimate = null, settingsSection = '', storageUsageSummary = null){
   const p=data.profile; const rawRules={...DEFAULT_XP_RULES,...p.xpRules,difficultyBonus:{...DEFAULT_XP_RULES.difficultyBonus,...p.xpRules?.difficultyBonus}}; const xpAdjustments=getXpRuleAdjustments(rawRules); const xpAdjustmentMap=new Map(xpAdjustments.map((item)=>[item.key,item])); const rules=clampXpRules(rawRules); const decay=p.decayDefaults;
   const detectedTimezone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const supportedTimeZones=typeof Intl.supportedValuesOf==='function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Taipei','Asia/Tokyo','Asia/Seoul','Asia/Singapore','UTC','Europe/London','Europe/Berlin','America/New_York','America/Los_Angeles'];
   const languageOptions=LANGUAGE_OPTIONS.map(([code,label])=>[code,label]);
-  const estimatedStorageBytes=JSON.stringify(data).length*2;
-  const usage=storageUsageSummary||{primaryBytes:estimatedStorageBytes,syncBackupBytes:0,importSnapshotBytes:0,totalBytes:estimatedStorageBytes};
-  const storagePercent=Math.min(100,(usage.totalBytes/(5*1024*1024))*100);
-  const storageUsage=`<section class="storage-usage ${storagePercent>=80?'storage-warning':''}"><div class="storage-usage-heading"><strong>${escapeHtml(translateText('本機資料使用量估算',uiPreferences.language))} · ${escapeHtml(t('storage-usage-heading',{},uiPreferences.language))}</strong><span>${(usage.totalBytes/1024/1024).toFixed(2)} MB / 約 5 MB</span></div><progress value="${storagePercent.toFixed(1)}" max="100" aria-label="${escapeHtml(t('storage-usage-heading',{},uiPreferences.language))}"></progress><ul class="storage-usage-breakdown"><li>${escapeHtml(t('storage-primary-data',{},uiPreferences.language))} <span>${(usage.primaryBytes/1024/1024).toFixed(2)} MB</span></li><li>${escapeHtml(t('storage-sync-backups',{},uiPreferences.language))} <span>${(usage.syncBackupBytes/1024/1024).toFixed(2)} MB</span></li><li>${escapeHtml(t('storage-import-snapshots',{},uiPreferences.language))} <span>${(usage.importSnapshotBytes/1024/1024).toFixed(2)} MB</span></li></ul><small>${escapeHtml(t('storage-usage-note',{},uiPreferences.language))}</small></section>`;
+  const estimatedStorageChars=JSON.stringify(data).length+'analogy-rpg.mock-data.v1'.length;
+  const usage=storageUsageSummary||{primaryChars:estimatedStorageChars,syncBackupChars:0,importSnapshotChars:0,yujianOtherChars:0,otherSiteChars:0,totalChars:estimatedStorageChars};
+  const storagePercent=getStorageUsagePercent(usage.totalChars);
+  const storageUsage=`<section class="storage-usage ${storagePercent>=80?'storage-warning':''}"><div class="storage-usage-heading"><strong>${escapeHtml(translateText('本機資料使用量估算',uiPreferences.language))} · ${escapeHtml(t('storage-usage-heading',{},uiPreferences.language))}</strong><span>${escapeHtml(t('storage-usage-summary',{percent:storagePercent,used:formatStorageChars(usage.totalChars)},uiPreferences.language))}</span></div><progress value="${storagePercent}" max="110" aria-label="${escapeHtml(t('storage-usage-heading',{},uiPreferences.language))}"></progress>${renderStorageUsageBreakdown(usage,uiPreferences.language)}<small>${escapeHtml(t('storage-usage-note',{},uiPreferences.language))}</small></section>`;
   const importSnapshotPanel=importSnapshot?`<div class="local-data-notice"><strong>匯入前快照已保存</strong><p>${escapeHtml(importSnapshot.savedAt?new Date(importSnapshot.savedAt).toLocaleString():'')}</p>${button('restore-import-snapshot','還原匯入前資料',{iconName:'history'})}</div>`:'';
   const exampleBase=Math.floor(Number(rules.baseXp||0)*Math.min(50/Math.max(1,Number(rules.baseXpBlockMinutes)||25),Math.max(1,Number(rules.baseXpBlockCap)||4)));
   const exampleDuration=Math.min(Math.floor(50/Math.max(1,Number(rules.durationStepMinutes)||15))*Number(rules.durationStepXp||0),Number(rules.durationCap||0));
@@ -769,9 +783,11 @@ export function renderAppUpdateBanner(language = 'zh-TW') {
   return `<aside class="app-update-banner" role="region" aria-label="${escapeHtml(t('app-update-available',{},language))}" aria-live="polite"><span>${escapeHtml(t('app-update-available',{},language))}</span><div class="app-update-actions">${button('reload-app',t('app-update-reload',{},language),{kind:'primary'})}${button('dismiss-update',t('app-update-later',{},language))}</div></aside>`;
 }
 
-export function renderStorageFullDialog(usage = {}, language = 'zh-TW', isDemo = false) {
-  const used = `${(Number(usage.totalBytes || 0) / (1024 * 1024)).toFixed(2)} MB`;
-  return `<div class="storage-full-backdrop"><section class="storage-full-dialog" role="alertdialog" aria-modal="true" aria-labelledby="storage-full-title"><h2 id="storage-full-title">${escapeHtml(t('storage-full-title',{},language))}</h2><p>${escapeHtml(t('storage-full-explanation',{used},language))}</p><div class="storage-full-actions"><button type="button" class="button button-secondary" data-action="storage-export">${escapeHtml(t('storage-export-backup',{},language))}</button><button type="button" class="button button-primary" data-action="storage-clean">${escapeHtml(t('storage-clean-backups',{},language))}</button>${isDemo?`<button type="button" class="button button-danger" data-action="storage-reset-demo">${escapeHtml(t('storage-reset-demo',{},language))}</button>`:''}</div></section></div>`;
+export function renderStorageFullDialog(usage = {}, language = 'zh-TW', isDemo = false, { cleanupAttempted = false } = {}) {
+  const percent = getStorageUsagePercent(usage.totalChars);
+  const used = t('storage-usage-summary',{percent,used:formatStorageChars(usage.totalChars)},language);
+  const cleanupMessage = cleanupAttempted ? `<p class="storage-cleanup-insufficient" role="alert">${escapeHtml(t('storage-cleanup-insufficient',{},language))}</p>` : '';
+  return `<div class="storage-full-backdrop"><section class="storage-full-dialog" role="alertdialog" aria-modal="true" aria-labelledby="storage-full-title" aria-describedby="storage-full-description" tabindex="-1"><h2 id="storage-full-title">${escapeHtml(t('storage-full-title',{},language))}</h2><p id="storage-full-description">${escapeHtml(t('storage-full-explanation',{used},language))}</p>${renderStorageUsageBreakdown(usage,language)}<small>${escapeHtml(t('storage-usage-note',{},language))}</small>${cleanupMessage}<div class="storage-full-actions"><button type="button" class="button button-secondary" data-action="storage-export">${escapeHtml(t('storage-export-backup',{},language))}</button><button type="button" class="button button-primary" data-action="storage-clean" ${cleanupAttempted?'disabled':''}>${escapeHtml(t(cleanupAttempted?'storage-clean-already':'storage-clean-backups',{},language))}</button>${isDemo?`<button type="button" class="button button-danger" data-action="storage-reset-demo">${escapeHtml(t('storage-reset-demo',{},language))}</button>`:''}<button type="button" class="button button-secondary" data-action="storage-later">${escapeHtml(t('storage-later',{},language))}</button></div></section></div>`;
 }
 
 const derivedRenderCache = new Map();
