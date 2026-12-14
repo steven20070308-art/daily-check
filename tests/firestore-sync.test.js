@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { FIRESTORE_USER_CLOUD_DATA_COLLECTIONS, FIRESTORE_WRITE_LOCK_MS, buildFirestoreChangeSet, shouldSkipOwnRevision } from '../src/services/firestoreSyncService.js';
-import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, sortByCreatedAtDescending } from '../src/services/syncState.js';
+import { getPersistedSyncConflictAction, getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, shouldUploadLocalOverEmptyRemote, sortByCreatedAtDescending } from '../src/services/syncState.js';
 
 function state() {
   return {
@@ -101,6 +101,34 @@ test('tombstone-only changes merge without becoming content conflicts', () => {
   assert.equal(sameSyncedState(local,remote),true);
   assert.equal(shouldIgnoreWatchedState(local,remote),true);
   assert.deepEqual(mergeSyncTombstones(local.syncTombstones,remote.syncTombstones).map((item)=>item.itemId),['area-cloud','area-local']);
+});
+
+test('a persisted unresolved marker clears when device and cloud now match, but remains for real differences', () => {
+  const marker = { status:'unresolved' };
+  const local = state();
+  const sameRemote = { state:structuredClone(local), revision:'current-revision' };
+  const differentRemote = { state:{ ...structuredClone(local), quests:[{ id:'remote-quest', title:'Cloud task' }] }, revision:'new-revision' };
+
+  assert.equal(getPersistedSyncConflictAction(marker, local, sameRemote), 'clear');
+  assert.equal(getPersistedSyncConflictAction(marker, local, differentRemote), 'restore');
+  assert.equal(getPersistedSyncConflictAction(marker, local, null, { offline:true }), 'restore');
+  assert.equal(getPersistedSyncConflictAction(marker, local, null), 'clear');
+});
+
+test('cloud-only learner answers and changed XP rules count as synced user data', () => {
+  const localWithRecords = state();
+  const cloudAnswersOnly = {
+    ...structuredClone(localWithRecords), attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], quizSets:[], dailyProgress:{},
+    profile:{ learnerProfile:'{"fields":{"interests":{"value":["art"],"includeInAi":true}}}' },
+  };
+  const cloudXpRulesOnly = {
+    ...structuredClone(cloudAnswersOnly), profile:{ xpRules:{ baseXp:15 } },
+  };
+  assert.equal(hasSyncedUserData(cloudAnswersOnly), true);
+  assert.equal(hasSyncedUserData(cloudXpRulesOnly), true);
+  assert.equal(hasLocalSyncData(localWithRecords, { lastSyncedRevision:'device-revision' }), true);
+  assert.equal(shouldUploadLocalOverEmptyRemote(localWithRecords, cloudAnswersOnly, { lastSyncedRevision:'device-revision' }), false);
+  assert.equal(shouldUploadLocalOverEmptyRemote(localWithRecords, { attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], quizSets:[] }, { lastSyncedRevision:'device-revision' }), true);
 });
 
 test('empty-side conflict choice requires confirmation and recommends the side with records', () => {

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { consumeAiQuotaRequest, finishAiQuotaRequest, runAiQuotaBatch } from '../src/services/aiQuotaFlow.js';
+import { applyAiUsageDisplayExact, consumeAiQuotaRequest, finishAiQuotaRequest, runAiQuotaBatch } from '../src/services/aiQuotaFlow.js';
+import { MockRepository } from '../src/data/mockRepository.js';
+import { renderModal } from '../src/ui/view.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -176,4 +178,44 @@ test('lecture quota batch marks a thrown consume as failed, continues other jobs
 
   assert.deepEqual(items.map((item) => item.status), ['failed', 'saved']);
   assert.equal(running, false);
+});
+
+test('failed demo and Google requests refresh the open direction dialog to the pre-request quota', async () => {
+  const date = '2026-12-15';
+  for (const mode of [
+    { name:'demo', activeUid:'', uid:'demo', initialCount:0, limit:15 },
+    { name:'Google', activeUid:'google-user', uid:'google-user', initialCount:8, limit:50 },
+  ]) {
+    const storage = new MemoryStorage();
+    const readCloudCount = async () => mode.initialCount;
+    const request = await consumeAiQuotaRequest({
+      storage,
+      firebaseUser:mode.activeUid ? { uid:mode.activeUid } : null,
+      date,
+      readAiUsageCount:readCloudCount,
+    });
+    assert.equal(request.uid, mode.uid, `${mode.name} request namespace`);
+    assert.equal(request.date, date, `${mode.name} request date must be retained for refund refresh`);
+
+    const modal = { type:'direction-finder', aiUsageDate:date, aiUsageCount:mode.initialCount, aiDailyLimit:mode.limit };
+    modal.aiUsageCount = Math.max(modal.aiUsageCount, request.count);
+    let display = { uid:mode.uid, date, count:modal.aiUsageCount };
+    await finishAiQuotaRequest(request, 'failed', {
+      storage,
+      incrementAiUsageCount:async () => assert.fail('failed request must not increment Firestore usage'),
+      onRefund:async (refundedRequest) => {
+        let currentCount;
+        if (refundedRequest.backend === 'firestore') currentCount = await readCloudCount();
+        else currentCount = JSON.parse(storage.getItem('analogy-rpg.ai-usage.v1.demo') || 'null')?.count || 0;
+        const update = applyAiUsageDisplayExact({ display, modal, activeUid:mode.activeUid, uid:refundedRequest.uid, date:refundedRequest.date, count:currentCount });
+        display = update.display;
+      },
+      logger:{ warn() {} },
+    });
+
+    assert.equal(modal.aiUsageCount, mode.initialCount, `${mode.name} dialog count should return to its previous value`);
+    assert.equal(display.count, mode.initialCount);
+    const html = renderModal(modal, new MockRepository(new MemoryStorage()).load());
+    assert.match(html, new RegExp(`今日剩餘 ${mode.limit - mode.initialCount} 次`), `${mode.name} remaining quota should refresh in the dialog`);
+  }
 });

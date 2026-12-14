@@ -12,7 +12,7 @@ import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelf
 import { friendlyAiError } from './services/friendlyAiError.js';
 import { saveDirectionQuestionnaire } from './services/directionQuestionnaireFlow.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
-import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState } from './services/syncState.js';
+import { getPersistedSyncConflictAction, getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, shouldUploadLocalOverEmptyRemote } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -37,7 +37,7 @@ import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js
 import { lectureFileStore, readLectureFileSnapshot, reimportLectureFileWithStore } from './services/lectureFileStore.js';
 import { getCachedLectureConcepts, lectureNameFromFileName, needsLectureReimportNameConfirmation, renameLectureReferences } from './domain/lectureLibrary.js';
 import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, defaultQuizQuestionCount, findCardForQuizConcept, getDailyQuizXpBefore, getQuizXpCapSettings, gradeObjectiveQuizQuestion, hasQuizReviewForCardToday, makeQuizResultState, markQuizAnswerReviewAdded, quizAttemptEarnsXpToday, quizResultReturnTarget, quizSetArchiveStatus, summarizeQuizMastery, trimQuizAttempts } from './domain/lectureQuiz.js';
-import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
+import { applyAiUsageDisplayExact, consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { requestTestNotification } from './services/testNotificationService.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
@@ -277,12 +277,9 @@ function setAiUsageDisplay(uid, date, count) {
 }
 
 function setAiUsageDisplayExact(uid, date, count) {
-  aiUsageDisplay = { uid, date, count:Math.max(0, Number(count) || 0) };
-  if (['ai','direction-finder'].includes(modal?.type) && modal.aiUsageDate === date
-    && (!firebaseUser || firebaseUser.uid === uid)) {
-    modal.aiUsageCount = aiUsageDisplay.count;
-    updateAiUsageNote();
-  }
+  const update = applyAiUsageDisplayExact({ display:aiUsageDisplay, modal, activeUid:firebaseUser?.uid || '', uid, date, count });
+  aiUsageDisplay = update.display;
+  if (update.updateModal) updateAiUsageNote();
 }
 
 function directionAiAvailable() {
@@ -764,11 +761,25 @@ async function initializeUserSync(user) {
   try {
     let localState = repository.load();
     const localMeta = readSyncMeta(user.uid);
-    if (readUnresolvedSyncConflict(user.uid) && restoreUnresolvedSyncConflict(user, localState, null)) {
+    const unresolvedMarker = readUnresolvedSyncConflict(user.uid);
+    let remote;
+    try {
+      remote = await readUserData(user.uid);
+    } catch (error) {
+      if (unresolvedMarker && (navigator.onLine === false || error?.code === 'unavailable' || isOfflineAuthFailure(error))) {
+        restoreUnresolvedSyncConflict(user, localState, null);
+        render();
+        return;
+      }
+      throw error;
+    }
+    const conflictAction = getPersistedSyncConflictAction(unresolvedMarker, localState, remote, { offline:navigator.onLine === false });
+    if (conflictAction === 'clear') clearSyncConflictMarker(user.uid);
+    if (conflictAction === 'restore') {
+      restoreUnresolvedSyncConflict(user, localState, remote);
       render();
       return;
     }
-    const remote = await readUserData(user.uid);
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
     if (remote?.deleted) {
       // A deletion marker prevents an old device snapshot from being uploaded again.
@@ -813,7 +824,7 @@ async function initializeUserSync(user) {
         if (!storeSyncBackup(user.uid, 'device', localState)) {
           setSyncConflict(localState, remote);
         } else applyRemotePayload(user, remote);
-      } else if (!remoteHasData && localHasData) {
+      } else if (shouldUploadLocalOverEmptyRemote(localState, remote.state, localMeta)) {
         localState = ensureLocalProfileIdentity(user, localState);
         const written = await writeUserData(user.uid, localState, { expectedRevision: cloudRevision });
         cloudRevision = written.revision;

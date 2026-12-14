@@ -55,7 +55,7 @@ export async function consumeAiQuotaRequest({
       callSafely(onLimitReached, result);
       return null;
     }
-    return { ...result, backend:'local' };
+    return { ...result, backend:'local', uid:'demo', date };
   }
 
   const uid = firebaseUser.uid;
@@ -86,6 +86,14 @@ export async function consumeAiQuotaRequest({
     callSafely(onNetworkRequired);
     return NETWORK_BLOCK;
   }
+}
+
+export function applyAiUsageDisplayExact({ display, modal, activeUid = '', uid, date, count } = {}) {
+  const nextDisplay = { uid, date, count:Math.max(0, Number(count) || 0) };
+  const updateModal = ['ai','direction-finder'].includes(modal?.type) && modal.aiUsageDate === date
+    && (!activeUid || activeUid === uid);
+  if (updateModal) modal.aiUsageCount = nextDisplay.count;
+  return { display:nextDisplay, updateModal };
 }
 
 export async function finishAiQuotaRequest(request, outcome, {

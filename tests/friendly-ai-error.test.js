@@ -16,4 +16,7 @@ test('Gemini quota, App Check, network, and unknown errors use safe localized co
   }
   assert.match(friendlyAiError({code:'RESOURCE_EXHAUSTED',retryDelay:'12s'},'en'), /12 seconds/);
   assert.match(friendlyAiError({code:'429',details:{retryDelay:{seconds:7}}}), /約 7 秒/);
+  assert.match(friendlyAiError({message:'[429 RESOURCE_EXHAUSTED] Please retry in 37.2s'}), /約 38 秒/);
+  assert.match(friendlyAiError({code:'UNAVAILABLE'}), /AI 目前忙碌/);
+  assert.match(friendlyAiError({status:503,message:'overloaded'},'en'), /AI is busy/);
 });

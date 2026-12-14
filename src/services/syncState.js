@@ -1,3 +1,5 @@
+import { DEFAULT_DECAY_RULES, DEFAULT_XP_RULES } from '../domain/xpEngine.js';
+
 const ENTITY_COLLECTIONS = new Set([
   'attributes', 'skills', 'analogies', 'quests', 'activityLogs', 'bossBattles', 'quizSets', 'syncTombstones',
 ]);
@@ -42,6 +44,13 @@ export function shouldIgnoreWatchedState(local, remote, { localRevision = '', re
   return sameSyncedState(local, remote);
 }
 
+export function getPersistedSyncConflictAction(marker, localState, remotePayload, { offline = false } = {}) {
+  if (marker?.status !== 'unresolved') return 'continue';
+  if (!remotePayload) return offline ? 'restore' : 'clear';
+  if (remotePayload.deleted || !remotePayload.state) return 'restore';
+  return sameSyncedState(localState, remotePayload.state) ? 'clear' : 'restore';
+}
+
 export function hasAccountRecords(state) {
   return Boolean(state && (ACCOUNT_RECORD_COLLECTIONS.some((key) => (state[key] || []).length > 0)
     || Object.keys(state.dailyProgress || {}).length > 0));
@@ -51,9 +60,14 @@ export function hasSyncedUserData(state) {
   if (!state) return false;
   if (hasAccountRecords(state)) return true;
   const profile = state.profile || {};
+  const differsFromDefaults = (value, defaults) => Boolean(value && typeof value === 'object'
+    && JSON.stringify(normalizeSyncValue(value)) !== JSON.stringify(normalizeSyncValue(defaults)));
   return Boolean(profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
     || profile.reminderEnabled === false || (profile.reminderTime && profile.reminderTime !== '20:00')
-    || (profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone));
+    || (profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone)
+    || profile.learnerProfile || profile.directionSuggestion
+    || differsFromDefaults(profile.xpRules, DEFAULT_XP_RULES)
+    || differsFromDefaults(profile.decayDefaults, DEFAULT_DECAY_RULES));
 }
 
 // An unsynced namespace has no reliable baseline revision. Ignore profile defaults
@@ -64,6 +78,10 @@ export function hasLocalSyncData(state, syncMeta = {}) {
 
 export function shouldApplyRemoteWhenLocalEmpty(local, remote, syncMeta = {}) {
   return !hasLocalSyncData(local, syncMeta) && hasSyncedUserData(remote);
+}
+
+export function shouldUploadLocalOverEmptyRemote(local, remote, syncMeta = {}) {
+  return !hasSyncedUserData(remote) && hasLocalSyncData(local, syncMeta);
 }
 
 export function getSyncConflictChoicePolicy(local, remote) {
