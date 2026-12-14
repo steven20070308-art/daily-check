@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDirectionInput, cleanLearnerProfile, validateDirectionSuggestion } from '../src/domain/directionSuggestion.js';
+import { buildDirectionInput, cleanLearnerProfile, detectPersonalInfo, parseDirectionSuggestion, redactDirectionProfilePersonalInfo, serializeDirectionSuggestion, serializeLearnerProfile, validateDirectionSuggestion } from '../src/domain/directionSuggestion.js';
 import { suggestLearningDirectionsWithModel } from '../src/services/firebaseAiService.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest } from '../src/services/aiQuotaFlow.js';
 
@@ -43,6 +43,46 @@ test('direction suggestion rejects empty areas and malformed typed content',()=>
   assert.throws(()=>validateDirectionSuggestion({summary:'empty',areas:[],routineTips:[]}),/沒有可用的學習領域/);
   assert.throws(()=>validateDirectionSuggestion({summary:'bad',areas:[{name:'A',reason:'r',skills:[]}],routineTips:[]}),/缺少可用技能/);
   assert.throws(()=>validateDirectionSuggestion({summary:'bad',areas:[{name:'A',reason:'r',skills:[{name:'S',description:'',reason:'',tasks:[{title:'T',description:'',estimatedDurationMin:'15'}]}]}],routineTips:[]}),/時間格式不正確/);
+});
+
+test('direction profiles and suggestions use compact Firestore-safe JSON strings and expand on read',()=>{
+  const learner=cleanLearnerProfile({fields:Object.fromEntries(['ageRange','identity','education','workArea','interests','goals','goalNote','improvement','weeklyTime','learningStyles','other'].map((key)=>[key,{value:['interests','goals','learningStyles'].includes(key)?['x'.repeat(20)]: 'x'.repeat(key==='other'?200:key==='goalNote'||key==='improvement'?120:key==='workArea'?60:key==='education'?40:20),includeInAi:true}]))});
+  const storedLearner=serializeLearnerProfile(learner);
+  assert.deepEqual(Object.keys(storedLearner).sort(),['fieldsJson','updatedAt']);
+  assert.ok(storedLearner.fieldsJson.length<=4000);
+  const usedFields=Object.keys(learner.fields).map((key)=>({key,label:`direction-finder-${key}`}));
+  const stored=serializeDirectionSuggestion({createdAt:'2026-12-14T00:00:00.000Z',usedFields,content:{summary:'Start small.',areas:[{name:'Art',reason:'Interest',skills:[{name:'Drawing',description:'Practice',reason:'Start small',tasks:[{title:'Draw',description:'One picture',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}});
+  assert.equal(stored.usedFields.length,10);
+  assert.ok(stored.contentJson.length<=12000);
+  assert.equal(parseDirectionSuggestion(stored).usedFields.length,11);
+  assert.equal(parseDirectionSuggestion({...stored,contentJson:'not json'}),null);
+});
+
+test('personal information detector finds contact details while ignoring ordinary study details',()=>{
+  const cases=[
+    ['Email: test@example.com','email'],
+    ['電話 0912 345 678','taiwan-mobile'],
+    ['手機 0912-345-678','taiwan-mobile'],
+    ['家裡電話 02-12345678','taiwan-landline'],
+    ['身分證 A123456789','taiwan-id'],
+    ['網站 https://example.com/path','url'],
+    ['網站 www.example.tw','url'],
+    ['網頁 example.com','url'],
+  ];
+  for(const [value,type] of cases)assert.ok(detectPersonalInfo(value).some((item)=>item.types.includes(type)),value);
+  for(const value of ['大二','3–7 小時','Python 3.12','每天練習 20 分鐘'])assert.deepEqual(detectPersonalInfo(value),[],value);
+});
+
+test('redacting detected contact details updates only opted-in free-text answers',()=>{
+  const result=redactDirectionProfilePersonalInfo(cleanLearnerProfile({fields:{
+    other:{value:'我的 Email 是 test@example.com，請聯絡我',includeInAi:true},
+    improvement:{value:'大二常拖延',includeInAi:true},
+    workArea:{value:'電話 0912-345-678',includeInAi:false},
+  }}));
+  const built=buildDirectionInput(result);
+  assert.equal(built.input.other,'我的 Email 是 〔已移除〕，請聯絡我');
+  assert.equal(built.input.improvement,'大二常拖延');
+  assert.equal(Object.hasOwn(built.input,'workArea'),false);
 });
 
 test('invalid AI direction output fails and returns the reserved demo quota',async()=>{

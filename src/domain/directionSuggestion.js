@@ -10,6 +10,11 @@ const FIELD_LABELS = {
   weeklyTime:'每週可投入時間', learningStyles:'偏好的學習方式', other:'其他想讓 AI 知道的事',
 };
 
+const PERSONAL_TEXT_FIELDS = new Set(['education','workArea','interests','goalNote','improvement','other']);
+const USED_FIELD_SEPARATOR = '|';
+const MAX_LEARNER_PROFILE_JSON_CHARS = 4000;
+const MAX_DIRECTION_CONTENT_JSON_CHARS = 12000;
+
 export function cleanLearnerProfile(input = {}, now = new Date().toISOString()) {
   const source = input?.fields && typeof input.fields === 'object' ? input.fields : input;
   const fields = {};
@@ -51,6 +56,74 @@ export function buildDirectionInput(learnerProfile) {
   return { input, usedFields };
 }
 
+export function detectPersonalInfo(value) {
+  const textValue=String(value??'');
+  const patterns=[
+    ['email',/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi],
+    ['taiwan-mobile',/(?<!\d)09(?:[\s-]?\d){8}(?!\d)/g],
+    ['taiwan-landline',/(?<!\d)0[2-8](?:[\s-]?\d){7,8}(?!\d)/g],
+    ['taiwan-id',/(?<![A-Z0-9])[A-Z]\d{9}(?!\d)/gi],
+    ['url',/\b(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|edu|gov|tw|io|dev|app|co|me|info|biz)(?:\/[^\s<>"']*)?/gi],
+  ];
+  const matches=[];
+  for(const [type,pattern] of patterns) for(const match of textValue.matchAll(pattern)) {
+    matches.push({type,start:match.index,end:match.index+match[0].length,value:match[0]});
+  }
+  matches.sort((a,b)=>a.start-b.start||b.end-a.end);
+  const merged=[];
+  for(const match of matches) {
+    const previous=merged.at(-1);
+    if(previous&&match.start<=previous.end) {
+      previous.end=Math.max(previous.end,match.end);
+      previous.value=textValue.slice(previous.start,previous.end);
+      if(!previous.types.includes(match.type))previous.types.push(match.type);
+    } else merged.push({...match,types:[match.type]});
+  }
+  return merged;
+}
+
+function replaceMatches(value,matches,marker='〔已移除〕') {
+  let result=String(value??'');
+  for(const match of [...matches].sort((a,b)=>b.start-a.start)) result=`${result.slice(0,match.start)}${marker}${result.slice(match.end)}`;
+  return result;
+}
+
+export function redactDirectionProfilePersonalInfo(learnerProfile,{marker='〔已移除〕'}={}) {
+  const profile=cleanLearnerProfile(learnerProfile);
+  for(const [key,field] of Object.entries(profile.fields)) {
+    if(!PERSONAL_TEXT_FIELDS.has(key)||field.includeInAi!==true)continue;
+    const values=Array.isArray(field.value)?field.value:[field.value];
+    const cleaned=values.map((value)=>replaceMatches(value,detectPersonalInfo(value),marker).trim());
+    field.value=Array.isArray(field.value)?cleaned:cleaned[0];
+  }
+  profile.updatedAt=new Date().toISOString();
+  return profile;
+}
+
+export function serializeLearnerProfile(input) {
+  if(input===null)return null;
+  const profile=parseLearnerProfile(input);
+  if(!profile)throw new Error('學習方向問卷格式不正確。');
+  const fieldsJson=JSON.stringify(profile.fields);
+  if(fieldsJson.length>MAX_LEARNER_PROFILE_JSON_CHARS)throw new Error('學習方向問卷資料超過允許大小。');
+  return {updatedAt:String(profile.updatedAt||new Date().toISOString()).slice(0,40),fieldsJson};
+}
+
+export function parseLearnerProfile(value) {
+  if(value===null||!value||typeof value!=='object'||Array.isArray(value))return null;
+  try {
+    const allowedProfileKeys=typeof value.fieldsJson==='string'?['updatedAt','fieldsJson']:['updatedAt','fields'];
+    if(Object.keys(value).some((key)=>!allowedProfileKeys.includes(key)))return null;
+    if(value.updatedAt!==undefined&&(typeof value.updatedAt!=='string'||value.updatedAt.length>40))return null;
+    if(typeof value.fieldsJson==='string'&&value.fieldsJson.length>MAX_LEARNER_PROFILE_JSON_CHARS)return null;
+    const fields=typeof value.fieldsJson==='string'?JSON.parse(value.fieldsJson):value.fields;
+    if(!fields||typeof fields!=='object'||Array.isArray(fields))return null;
+    const cleaned=cleanLearnerProfile({fields,updatedAt:value.updatedAt});
+    if(JSON.stringify(cleaned.fields).length>MAX_LEARNER_PROFILE_JSON_CHARS)return null;
+    return cleaned;
+  } catch { return null; }
+}
+
 function text(value, max) { return String(value ?? '').replace(/<[^>]*>/g,'').trim().slice(0,max); }
 function list(value, maxCount, maxLength) { return (Array.isArray(value) ? value : []).slice(0,maxCount).map((item)=>text(item,maxLength)).filter(Boolean); }
 
@@ -83,6 +156,43 @@ export function validateDirectionSuggestion(value) {
   if(!requireString(value.summary)) throw new Error('AI 建議摘要格式不正確。');
   if(!Array.isArray(value.routineTips)||value.routineTips.some((item)=>!requireString(item))) throw new Error('AI 日常建議格式不正確。');
   return { summary:text(value.summary,LIMITS.summary), areas, routineTips:list(value.routineTips,3,LIMITS.routineTip) };
+}
+
+export function serializeDirectionSuggestion(value) {
+  if(value===null)return null;
+  const parsed=parseDirectionSuggestion(value);
+  if(!parsed)throw new Error('學習方向建議格式不正確。');
+  const usedFields=parsed.usedFields;
+  const packed=usedFields.length<=10?usedFields:[
+    ...usedFields.slice(0,9),
+    {key:usedFields.slice(9).map((item)=>item.key).join(USED_FIELD_SEPARATOR),label:usedFields.slice(9).map((item)=>item.label).join(USED_FIELD_SEPARATOR)},
+  ];
+  const contentJson=JSON.stringify(parsed.content);
+  if(contentJson.length>MAX_DIRECTION_CONTENT_JSON_CHARS)throw new Error('學習方向建議超過允許大小。');
+  return {createdAt:String(parsed.createdAt||'').slice(0,40),usedFields:packed,contentJson};
+}
+
+export function parseDirectionSuggestion(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.createdAt!=='string'||!Array.isArray(value.usedFields))return null;
+  try {
+    const compact=Object.hasOwn(value,'contentJson');
+    const allowedKeys=compact?['createdAt','usedFields','contentJson']:['createdAt','usedFields','content'];
+    if(Object.keys(value).some((key)=>!allowedKeys.includes(key)))return null;
+    if(value.createdAt.length>40||value.usedFields.length>(typeof value.contentJson==='string'?10:11))return null;
+    if(typeof value.contentJson==='string'&&value.contentJson.length>MAX_DIRECTION_CONTENT_JSON_CHARS)return null;
+    const rawContent=typeof value.contentJson==='string'?JSON.parse(value.contentJson):value.content;
+    const content=validateDirectionSuggestion(rawContent);
+    const usedFields=[];
+    for(const item of value.usedFields) {
+      if(!item||typeof item.key!=='string'||typeof item.label!=='string'||Object.keys(item).some((key)=>!['key','label'].includes(key)))return null;
+      const keys=item.key.split(USED_FIELD_SEPARATOR);
+      const labels=item.label.split(USED_FIELD_SEPARATOR);
+      if(keys.length!==labels.length)return null;
+      keys.forEach((key,index)=>usedFields.push({key:key.slice(0,40),label:labels[index].slice(0,40)}));
+    }
+    if(usedFields.length>11)return null;
+    return {createdAt:value.createdAt.slice(0,40),usedFields,content};
+  } catch { return null; }
 }
 
 export const DIRECTION_PROFILE_FIELD_LABELS = FIELD_LABELS;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MockRepository, MOCK_DATA_KEY } from '../src/data/mockRepository.js';
 import { deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importSnapshotKey, importUserData, prepareUserDataImport, resetDemoData, updateProfile, validateDecayDefaults } from '../src/services/profileService.js';
 import { clampXpRules, MAX_ACTIVITY_MINUTES, XP_RULE_LIMITS } from '../src/domain/xpEngine.js';
+import { parseDirectionSuggestion, parseLearnerProfile } from '../src/domain/directionSuggestion.js';
 
 class MemoryStorage {
   constructor() { this.values = new Map(); }
@@ -183,9 +184,11 @@ test('learning direction questionnaire and suggestion save, export, import and c
   const learnerProfile={updatedAt:'2026-12-14T00:00:00.000Z',fields:{interests:{value:[' 畫畫 ','日文'],includeInAi:true},ageRange:{value:'18-22',includeInAi:false}}};
   const directionSuggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'興趣'}],content:{summary:'興趣適合作為起點。',areas:[{name:'藝術',reason:'從興趣開始',skills:[{name:'繪畫',description:'學配色',reason:'符合興趣',tasks:[{title:'畫一張色彩卡',description:'觀察配色',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['睡前看一張色彩卡']}};
   updateProfile({learnerProfile,directionSuggestion},repo);
+  assert.equal(typeof repo.load().profile.learnerProfile.fieldsJson,'string');
+  assert.equal(typeof repo.load().profile.directionSuggestion.contentJson,'string');
   const reloaded=new MockRepository(storage).load();
-  assert.deepEqual(reloaded.profile.learnerProfile.fields.interests.value,['畫畫','日文']);
-  assert.equal(reloaded.profile.directionSuggestion.content.areas[0].skills[0].tasks[0].title,'畫一張色彩卡');
+  assert.deepEqual(parseLearnerProfile(reloaded.profile.learnerProfile).fields.interests.value,['畫畫','日文']);
+  assert.equal(parseDirectionSuggestion(reloaded.profile.directionSuggestion).content.areas[0].skills[0].tasks[0].title,'畫一張色彩卡');
   const backup=exportUserData(reloaded);
   const imported=prepareUserDataImport(backup,reloaded);
   assert.deepEqual(imported.profile.learnerProfile,reloaded.profile.learnerProfile);
@@ -193,6 +196,23 @@ test('learning direction questionnaire and suggestion save, export, import and c
   updateProfile({learnerProfile:null,directionSuggestion:null},repo);
   assert.equal(repo.load().profile.learnerProfile,null);
   assert.equal(repo.load().profile.directionSuggestion,null);
+});
+
+test('legacy direction objects in local storage migrate to compact profile strings',()=>{
+  const storage=new MemoryStorage();
+  const repo=new MockRepository(storage,()=>new Date('2026-12-14T00:00:00.000Z'));
+  const state=repo.load();
+  state.profile.learnerProfile={updatedAt:'2026-12-14T00:00:00.000Z',fields:{interests:{value:['畫畫'],includeInAi:true}}};
+  state.profile.directionSuggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'direction-finder-interests'}],content:{summary:'Start',areas:[{name:'Art',reason:'Interest',skills:[{name:'Drawing',description:'Practice',reason:'Start small',tasks:[{title:'Draw',description:'One picture',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
+  repo.save(state);
+  const legacy=JSON.parse(storage.getItem(MOCK_DATA_KEY));
+  legacy.profile.learnerProfile={updatedAt:'2026-12-14T00:00:00.000Z',fields:{interests:{value:['畫畫'],includeInAi:true}}};
+  legacy.profile.directionSuggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'direction-finder-interests'}],content:{summary:'Start',areas:[{name:'Art',reason:'Interest',skills:[{name:'Drawing',description:'Practice',reason:'Start small',tasks:[{title:'Draw',description:'One picture',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
+  storage.setItem(MOCK_DATA_KEY,JSON.stringify(legacy));
+  const migrated=new MockRepository(storage,()=>new Date('2026-12-14T00:00:00.000Z')).load();
+  assert.equal(typeof migrated.profile.learnerProfile.fieldsJson,'string');
+  assert.equal(typeof migrated.profile.directionSuggestion.contentJson,'string');
+  assert.match(storage.getItem(MOCK_DATA_KEY),/contentJson/);
 });
 
 test('learning direction profile validation rejects wrong types and unsupported choices',()=>{

@@ -6,7 +6,7 @@ import { getAchievementCatalog } from '../domain/achievements.js';
 import { t } from '../domain/localization.js';
 import { cleanupStorage, estimateAdditionalStorageChars, invalidateStorageUsage, writeStorageBackup } from './storageMaintenance.js';
 import { isQuotaExceededError, StorageFullError } from '../data/mockRepository.js';
-import { cleanLearnerProfile, validateDirectionSuggestion } from '../domain/directionSuggestion.js';
+import { cleanLearnerProfile, parseDirectionSuggestion, serializeDirectionSuggestion, serializeLearnerProfile, validateDirectionSuggestion } from '../domain/directionSuggestion.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
 
@@ -87,7 +87,7 @@ export function validateDecayDefaults(decayDefaults, skills = []) {
 }
 
 export function updateProfile(values, dataRepository = repository) {
-  const learnerProfile = Object.hasOwn(values, 'learnerProfile') ? validateLearnerProfile(values.learnerProfile) : undefined;
+  const learnerProfile = Object.hasOwn(values, 'learnerProfile') ? serializeLearnerProfile(validateLearnerProfile(values.learnerProfile)) : undefined;
   const directionSuggestion = Object.hasOwn(values, 'directionSuggestion') ? validateStoredDirectionSuggestion(values.directionSuggestion) : undefined;
   if (Object.hasOwn(values, 'weeklyReviewGoal') && typeof values.weeklyReviewGoal !== 'string') {
     throw new Error('下週目標必須是文字。');
@@ -135,15 +135,24 @@ export function updateProfile(values, dataRepository = repository) {
 export function validateLearnerProfile(value) {
   if (value === null) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('學習方向問卷格式不正確。');
-  const source=value.fields&&typeof value.fields==='object'&&!Array.isArray(value.fields)?value.fields:value;
+  if(value.updatedAt!==undefined&&(typeof value.updatedAt!=='string'||value.updatedAt.length>40))throw new Error('學習方向問卷更新時間格式不正確。');
+  const profileKeys=typeof value.fieldsJson==='string'?['updatedAt','fieldsJson']:['updatedAt','fields'];
+  if(Object.keys(value).some((key)=>!profileKeys.includes(key)))throw new Error('學習方向問卷包含不支援的欄位。');
+  const source=(()=>{
+    if(typeof value.fieldsJson==='string') {
+      if(value.fieldsJson.length>4000)throw new Error('學習方向問卷資料超過允許大小。');
+      try { return JSON.parse(value.fieldsJson); } catch { throw new Error('學習方向問卷格式不正確。'); }
+    }
+    return value.fields&&typeof value.fields==='object'&&!Array.isArray(value.fields)?value.fields:value;
+  })();
   const allowedKeys=['ageRange','identity','education','workArea','interests','goals','goalNote','improvement','weeklyTime','learningStyles','other'];
   if(Object.keys(source).some((key)=>!allowedKeys.includes(key))) throw new Error('學習方向問卷包含不支援的欄位。');
   for(const [key,field] of Object.entries(source)) {
-    if(!field||typeof field!=='object'||Array.isArray(field)||('includeInAi' in field&&typeof field.includeInAi!=='boolean')) throw new Error('學習方向問卷欄位格式不正確。');
+    if(!field||typeof field!=='object'||Array.isArray(field)||!Object.hasOwn(field,'value')||Object.keys(field).some((name)=>!['value','includeInAi'].includes(name))||('includeInAi' in field&&typeof field.includeInAi!=='boolean')) throw new Error('學習方向問卷欄位格式不正確。');
     const arrayField=['interests','goals','learningStyles'].includes(key);
     if(arrayField ? !Array.isArray(field.value) || field.value.some((item)=>typeof item!=='string') : typeof field.value!=='string') throw new Error('學習方向問卷答案格式不正確。');
   }
-  const cleaned = cleanLearnerProfile(value);
+  const cleaned = cleanLearnerProfile({fields:source,updatedAt:value.updatedAt});
   const allowed = {
     ageRange:['under18','18-22','23-29','30-39','40-49','50plus'],
     identity:['secondary','university','graduate','employed','job-seeking','other'],
@@ -156,27 +165,28 @@ export function validateLearnerProfile(value) {
     const values=Array.isArray(answer)?answer:(answer?[answer]:[]);
     if (values.some((item)=>!choices.includes(item))) throw new Error('學習方向問卷的選項不正確。');
   }
-  if (JSON.stringify(cleaned).length > 8000) throw new Error('學習方向問卷資料超過允許大小。');
+  if (JSON.stringify(cleaned.fields).length > 4000) throw new Error('學習方向問卷資料超過允許大小。');
   return cleaned;
 }
 
 export function validateStoredDirectionSuggestion(value) {
   if (value === null) return null;
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || typeof value.createdAt !== 'string' || !Array.isArray(value.usedFields)) throw new Error('學習方向建議格式不正確。');
-  if(value.usedFields.some((item)=>!item||typeof item.key!=='string'||typeof item.label!=='string')) throw new Error('學習方向建議引用欄位格式不正確。');
-  const content = validateDirectionSuggestion(value.content);
-  const usedFields = value.usedFields.slice(0,11).map((item)=>({ key:item.key.slice(0,40), label:item.label.trim().slice(0,40) }));
-  const cleaned = { createdAt:value.createdAt.slice(0,40), usedFields, content };
-  if (JSON.stringify(cleaned).length > 20000) throw new Error('學習方向建議超過允許大小。');
-  return cleaned;
+  const cleaned=parseDirectionSuggestion(value);
+  if(!cleaned)throw new Error('學習方向建議格式不正確。');
+  return serializeDirectionSuggestion({
+    ...cleaned,
+    content:validateDirectionSuggestion(cleaned.content),
+  });
 }
 
 export function exportUserData(state) {
+  const exportState=structuredClone(state);
+  if(exportState.profile.learnerProfile!=null)exportState.profile.learnerProfile=serializeLearnerProfile(validateLearnerProfile(exportState.profile.learnerProfile));
+  if(exportState.profile.directionSuggestion!=null)exportState.profile.directionSuggestion=validateStoredDirectionSuggestion(exportState.profile.directionSuggestion);
   return JSON.stringify({
     exportedAt: new Date().toISOString(),
     formatVersion: 1,
-    data: state,
+    data: exportState,
   }, null, 2);
 }
 
@@ -325,7 +335,7 @@ export function prepareUserDataImport(contents, currentState) {
   safeData.profile = {
     ...safeData.profile,
     weeklyReviewGoal: String(safeData.profile.weeklyReviewGoal || '').trim(),
-    ...(Object.hasOwn(safeData.profile,'learnerProfile') ? { learnerProfile:validateLearnerProfile(safeData.profile.learnerProfile) } : {}),
+    ...(Object.hasOwn(safeData.profile,'learnerProfile') ? { learnerProfile:safeData.profile.learnerProfile===null?null:serializeLearnerProfile(validateLearnerProfile(safeData.profile.learnerProfile)) } : {}),
     ...(Object.hasOwn(safeData.profile,'directionSuggestion') ? { directionSuggestion:validateStoredDirectionSuggestion(safeData.profile.directionSuggestion) } : {}),
     uid: identity.uid || '',
     displayName: identity.displayName || '',

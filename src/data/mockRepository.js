@@ -5,6 +5,7 @@ import { localizeDemoData } from '../domain/localization.js';
 import { sortByCreatedAtDescending } from '../services/syncState.js';
 import { persistSkillUnlocks } from '../domain/skillUnlocks.js';
 import { cleanupStorage, getBrowserStorage, invalidateStorageUsage } from '../services/storageMaintenance.js';
+import { parseDirectionSuggestion, parseLearnerProfile, serializeDirectionSuggestion, serializeLearnerProfile } from '../domain/directionSuggestion.js';
 
 const STORAGE_KEY = 'analogy-rpg.mock-data.v1';
 const SESSION_KEY = 'analogy-rpg.mock-session.v1';
@@ -480,6 +481,20 @@ export class MockRepository {
         const state = JSON.parse(saved);
         let changed = false;
         state.profile ||= createProfile(this.now());
+        if (state.profile.learnerProfile) {
+          const learnerProfile=parseLearnerProfile(state.profile.learnerProfile);
+          try {
+            const compact=learnerProfile?serializeLearnerProfile(learnerProfile):null;
+            if(JSON.stringify(compact)!==JSON.stringify(state.profile.learnerProfile)){state.profile.learnerProfile=compact;changed=true;}
+          } catch { state.profile.learnerProfile=null; changed=true; }
+        }
+        if (state.profile.directionSuggestion) {
+          const suggestion=parseDirectionSuggestion(state.profile.directionSuggestion);
+          try {
+            const compact=suggestion?serializeDirectionSuggestion(suggestion):null;
+            if(JSON.stringify(compact)!==JSON.stringify(state.profile.directionSuggestion)){state.profile.directionSuggestion=compact;changed=true;}
+          } catch { state.profile.directionSuggestion=null; changed=true; }
+        }
         state.bossBattles = Array.isArray(state.bossBattles) ? state.bossBattles : [];
         if (!Array.isArray(state.quizSets)) { state.quizSets = []; changed = true; }
         if (!Number.isFinite(Number(state.profile.quizBonusXp))) { state.profile.quizBonusXp = 0; changed = true; }

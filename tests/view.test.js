@@ -1282,6 +1282,13 @@ test('AI direction entry, questionnaire and result render localized, escaped and
   assert.match(english,/AI learning direction finder/);
   assert.match(english,/Selected answers are sent to Google Gemini/);
   assert.match(renderApp({page:'today',data:empty,now,uiPreferences:{theme:'light',language:'en'}}),/Not sure where to start\? Ask AI for ideas/);
+  const privacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other','interests']},empty);
+  assert.match(privacyWarning,/其他想讓 AI 知道的事、興趣/);
+  assert.match(privacyWarning,/自動移除後送出/);
+  assert.match(privacyWarning,/返回修改/);
+  const englishPrivacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other']},empty,'en');
+  assert.match(englishPrivacyWarning,/Anything else for the AI to know/);
+  assert.match(englishPrivacyWarning,/Remove it and send/);
 
   const suggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'興趣'}],content:{summary:'<img src=x onerror=alert(1)>',areas:[{name:'藝術',reason:'原因',skills:[{name:'繪畫',description:'練習色彩',reason:'興趣相關',tasks:[{title:'畫一張色彩卡',description:'觀察三種配色',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
   const result=renderModal({type:'direction-result',suggestion},empty);
@@ -1297,6 +1304,23 @@ test('AI direction entry, questionnaire and result render localized, escaped and
   assert.match(savedSettings,/已保存 1 個欄位的回答/);
   assert.match(savedSettings,/data-action="view-direction-suggestion"/);
   assert.match(savedSettings,/data-action="delete-direction-data"/);
-  const savedResult=renderModal({type:'direction-result',suggestion,viewingOnly:true},empty);
-  assert.doesNotMatch(savedResult,/data-direction-create-submit/);
+  const savedResult=renderModal({type:'direction-result',suggestion,fromSaved:true},empty);
+  assert.match(savedResult,/這是 2026\/12\/14 產生的建議/);
+  assert.match(savedResult,/重新產生（使用 1 次 AI）/);
+  assert.match(savedResult,/data-direction-create-submit/);
+});
+
+test('saved direction suggestions remain actionable and mark current duplicates unchecked',()=>{
+  const current=structuredClone(data);
+  current.attributes=[{id:'area-art',name:'藝術',archived:false}];
+  current.skills=[{id:'skill-drawing',attributeId:'area-art',name:'繪畫',archived:false}];
+  current.quests=[{id:'quest-draw',skillId:'skill-drawing',title:'畫一張色彩卡'}];
+  const suggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[],content:{summary:'Start',areas:[{name:'藝術',reason:'reason',skills:[{name:'繪畫',description:'description',reason:'reason',tasks:[{title:'畫一張色彩卡',description:'duplicate',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'},{title:'練習新的色彩',description:'new',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
+  const result=renderModal({type:'direction-result',suggestion,fromSaved:true,aiAvailable:true},current);
+  assert.match(result,/已存在，將放在原本的領域下/);
+  assert.match(result,/已有相同任務/);
+  assert.match(result,/name="area_0" value="1" data-direction-area\s*\/>/);
+  assert.match(result,/name="skill_0_0" value="1" data-direction-skill data-area="0"\s*\/>/);
+  assert.match(result,/name="task_0_0_0" value="1" data-direction-task data-area="0" data-skill="0"\s*\/>/);
+  assert.match(result,/name="task_0_0_1" value="1" data-direction-task data-area="0" data-skill="0" checked/);
 });

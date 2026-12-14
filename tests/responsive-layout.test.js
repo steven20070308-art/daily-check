@@ -44,6 +44,7 @@ test('direction finder questionnaire and result use scrollable mobile layouts an
   assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.modal-card:has\(\.direction-form\)[\s\S]*?max-height:calc\(100dvh - 20px\)/);
   assert.match(css,/\.direction-form-scroll,\.direction-tree-scroll\s*\{[^}]*overflow:auto/);
   assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.direction-result \.modal-actions \.button,\.direction-form \.modal-actions \.button \{ min-height:44px;/);
+  assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.direction-personal-info \.modal-actions \.button \{ min-height:44px;/);
   assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.direction-answer-field \.check-field,\.direction-routine \.check-field \{ min-height:44px;/);
   const questionnaire=renderModal({type:'direction-finder',learnerProfile:null,aiAvailable:true,aiDailyLimit:15,aiUsageCount:0},data);
   assert.match(questionnaire,/class="direction-form-scroll"/);

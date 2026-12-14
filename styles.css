@@ -1655,6 +1655,8 @@ html[data-theme="dark"] .skill-tree-leaf.is-locked small { color: #c0cecc; }
 .direction-routine li { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,260px); gap:10px; align-items:center; }
 .direction-routine .check-field { min-height:44px; }
 .direction-settings-card .inline-actions { flex-wrap:wrap; }
+.direction-saved-date { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:0; }
+.direction-personal-info .modal-actions { display:flex; justify-content:flex-end; gap:8px; }
 .start-using-card .inline-actions { flex-wrap:wrap; }
 .modal-card:has(.direction-form),.modal-card:has(.direction-result) { width:min(100%,820px); display:flex; flex-direction:column; }
 @media(max-width:640px) {
@@ -1665,6 +1667,8 @@ html[data-theme="dark"] .skill-tree-leaf.is-locked small { color: #c0cecc; }
   .direction-routine li { grid-template-columns:minmax(0,1fr); }
   .direction-result .modal-actions,.direction-form .modal-actions { display:grid; grid-template-columns:1fr; }
   .direction-result .modal-actions .button,.direction-form .modal-actions .button { min-height:44px; }
+  .direction-personal-info .modal-actions { display:grid; grid-template-columns:1fr; }
+  .direction-personal-info .modal-actions .button { min-height:44px; }
   .start-using-card .inline-actions .button,.direction-settings-card .inline-actions .button { min-height:44px; }
   .direction-answer-field .check-field,.direction-routine .check-field { min-height:44px; }
 }

@@ -152,16 +152,32 @@ test('weekly review goals sync to the owner profile with a 200-character limit',
   await assertFails(updateDoc(profile,{weeklyReviewGoal:12,updatedAt:timestamp}));
 });
 
-test('learning direction answers and suggestions enforce Firestore shape and length limits',async()=>{
+test('maximum compact learning direction profile writes stay below the Firestore expression ceiling',async()=>{
   const db=environment.authenticatedContext('alice').firestore();
   const profile=doc(db,'users/alice/profile/current');
   const base={id:'current',ownerUid:'alice',uid:'alice',timezone:'Asia/Taipei',reminderTime:'20:00',xpRules:{},decayDefaults:{},updatedAt:timestamp};
-  const learnerProfile={updatedAt:timestamp,fields:{ageRange:{value:'18-22',includeInAi:true},interests:{value:['drawing','Japanese'],includeInAi:true}}};
-  const directionSuggestion={createdAt:timestamp,usedFields:[{key:'interests',label:'Interests'}],content:{summary:'Start with a small weekly drawing exercise.',areas:[{name:'Art',reason:'Matches the listed interest.',skills:[{name:'Drawing',description:'Practice color and shape.',reason:'A low-barrier start.',tasks:[{title:'Draw a color card',description:'Observe three colors.',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['Keep a sketchbook nearby.']}};
+  const makeAnswer=(value)=>({value,includeInAi:true});
+  const fields={
+    ageRange:makeAnswer('50plus'),identity:makeAnswer('job-seeking'),education:makeAnswer('e'.repeat(40)),workArea:makeAnswer('w'.repeat(60)),
+    interests:makeAnswer(Array.from({length:10},()=> 'i'.repeat(20))),goals:makeAnswer(['exam','certificate','career','grades','hobby','habit','other']),
+    goalNote:makeAnswer('g'.repeat(120)),improvement:makeAnswer('m'.repeat(120)),weeklyTime:makeAnswer('7plus'),
+    learningStyles:makeAnswer(['video','reading','hands-on','discussion','quiz']),other:makeAnswer('o'.repeat(200)),
+  };
+  const learnerProfile={updatedAt:timestamp,fieldsJson:JSON.stringify(fields)};
+  const task=()=>({title:'t'.repeat(30),description:'d'.repeat(100),estimatedDurationMin:60,difficulty:'hard',cadence:'weekly'});
+  const skill=()=>({name:'s'.repeat(20),description:'d'.repeat(80),reason:'r'.repeat(80),tasks:[task(),task(),task()]});
+  const area=()=>({name:'a'.repeat(20),reason:'r'.repeat(100),skills:[skill(),skill(),skill()]});
+  const content={summary:'s'.repeat(200),areas:[area(),area(),area()],routineTips:['r'.repeat(60),'r'.repeat(60),'r'.repeat(60)]};
+  const contentJson=JSON.stringify(content);
+  assert.ok(learnerProfile.fieldsJson.length<=4000);
+  assert.ok(contentJson.length<=12000);
+  const directionSuggestion={createdAt:timestamp,usedFields:Array.from({length:10},(_,i)=>({key:`field-${i}`,label:'l'.repeat(40)})),contentJson};
   await assertSucceeds(setDoc(profile,{...base,learnerProfile,directionSuggestion}));
-  await assertFails(updateDoc(profile,{learnerProfile:{updatedAt:timestamp,fields:{other:{value:'x'.repeat(201),includeInAi:true}}},updatedAt:timestamp}));
-  await assertFails(updateDoc(profile,{learnerProfile:{updatedAt:timestamp,fields:{ageRange:{value:'exact-age',includeInAi:true}}},updatedAt:timestamp}));
-  await assertFails(updateDoc(profile,{directionSuggestion:{...directionSuggestion,content:{...directionSuggestion.content,areas:[{...directionSuggestion.content.areas[0],skills:[{...directionSuggestion.content.areas[0].skills[0],tasks:[{...directionSuggestion.content.areas[0].skills[0].tasks[0],estimatedDurationMin:'15'}]}]}]}},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{directionSuggestion:{...directionSuggestion,contentJson:'x'.repeat(12001)},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{directionSuggestion:{...directionSuggestion,usedFields:[...directionSuggestion.usedFields,{key:'extra',label:'Extra'}]},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{directionSuggestion:{...directionSuggestion,unknown:'not allowed'},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{learnerProfile:{...learnerProfile,unknown:'not allowed'},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{learnerProfile:{...learnerProfile,fieldsJson:'x'.repeat(4001)},updatedAt:timestamp}));
 });
 
 test('an owner can create daily AI usage at one and increment it by exactly one', async () => {

@@ -28,6 +28,7 @@ import { showFormFieldError } from './ui/formValidation.js';
 import { positionHeatmapScroller } from './ui/heatmapScroll.js';
 import { cleanupStorage, cleanupStorageForRetry, formatStorageChars, getBrowserStorage, getStorageUsagePercent, invalidateStorageUsage, storageUsage, writeStorageBackup } from './services/storageMaintenance.js';
 import { focusStorageDialog, handleStorageDialogKeydown, restoreStorageDialogFocus } from './ui/storageDialog.js';
+import { captureToastMarkup, restoreToastMarkup } from './ui/toastRegion.js';
 import { clearAiUsage, clearDemoAiUsageAfterDataReset } from './domain/aiUsageLimit.js';
 import { setFieldRequired, syncActivityQuestRequired } from './ui/activityForm.js';
 import { validateRequiredFieldsForSubmit } from './ui/requiredFieldValidation.js';
@@ -37,7 +38,7 @@ import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, de
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
-import { buildDirectionInput, cleanLearnerProfile } from './domain/directionSuggestion.js';
+import { buildDirectionInput, cleanLearnerProfile, detectPersonalInfo, parseDirectionSuggestion, parseLearnerProfile, redactDirectionProfilePersonalInfo } from './domain/directionSuggestion.js';
 import { createDirectionSelection, undoDirectionCreation } from './services/directionCreationService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
@@ -245,7 +246,8 @@ function openDirectionFinder() {
   if(!uid&&count===null) {
     try { const usage=JSON.parse(localStorage.getItem('analogy-rpg.ai-usage.v1.demo')||'null'); count=usage?.date===date?Number(usage.count)||0:0; } catch { count=0; }
   }
-  modal={type:'direction-finder',learnerProfile:data.profile.learnerProfile||null,hasPreviousSuggestion:Boolean(data.profile.directionSuggestion),aiAvailable:directionAiAvailable(),aiUsageCount:count,aiUsageDate:date,aiDailyLimit:uid?50:15};
+  const learnerProfile=parseLearnerProfile(data.profile.learnerProfile);
+  modal={type:'direction-finder',learnerProfile,hasPreviousSuggestion:Boolean(parseDirectionSuggestion(data.profile.directionSuggestion)),aiAvailable:directionAiAvailable(),aiUsageCount:count,aiUsageDate:date,aiDailyLimit:uid?50:15};
   const opened=modal;
   render();
   if(uid&&count===null) void readAiUsageCount(uid,date).then((next)=>{
@@ -596,6 +598,7 @@ function handleModalKeydown(event) {
 }
 
 function render() {
+  const previousToastHtml=captureToastMarkup(app);
   if (modal && mountedModal !== modal) modalFormDirty = false;
   const previousDialog = mountedModal ? app.querySelector('[role="dialog"][aria-modal="true"]') : null;
   const previousDialogFocus = previousDialog?.contains(document.activeElement) ? describeFocusTarget(document.activeElement) : null;
@@ -653,6 +656,7 @@ function render() {
     if(storageWarning){lastStorageWarningDate=todayKey;try{localStorageArea?.setItem(warningKey,todayKey);invalidateStorageUsage(localStorageArea);}catch{/* The in-memory guard still prevents repeats. */}}
   }
   app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), storageWarning, storagePercent, storageUsageSummary:usageSummary, uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection, revision:repository.revision, cacheNamespace:repository.storageKey, aiAvailable:directionAiAvailable() });
+  restoreToastMarkup(app,previousToastHtml);
   positionHistoryHeatmap();
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
@@ -1548,11 +1552,31 @@ async function handleClick(event) {
   const action = actionButton.dataset.action;
   if (action === 'open-direction-finder') { openDirectionFinder(); return; }
   if (action === 'view-direction-suggestion') {
-    const suggestion=repository.load().profile.directionSuggestion;
-    if (suggestion) { modal={type:'direction-result',suggestion,viewingOnly:true}; render(); }
+    const data=repository.load();
+    const suggestion=parseDirectionSuggestion(data.profile.directionSuggestion);
+    if (suggestion) { modal={type:'direction-result',suggestion,fromSaved:true,aiAvailable:directionAiAvailable()}; render(); }
     return;
   }
-  if (action === 'edit-direction-answers') { openDirectionFinder(); return; }
+  if (action === 'edit-direction-answers') {
+    const learnerProfile=modal?.learnerProfile;
+    if(learnerProfile)modal={...modal,type:'direction-finder',learnerProfile,hasPreviousSuggestion:Boolean(parseDirectionSuggestion(repository.load().profile.directionSuggestion)),aiAvailable:directionAiAvailable()};
+    else openDirectionFinder();
+    render(); return;
+  }
+  if (action === 'direction-redact-send') {
+    const learnerProfile=modal?.redactedLearnerProfile;
+    if(!learnerProfile)return;
+    const data=repository.load();
+    const uid=firebaseUser?.uid||'';
+    const date=dateKey(new Date(),data.profile.timezone);
+    const finderModal={...modal,type:'direction-finder',learnerProfile,hasPreviousSuggestion:Boolean(parseDirectionSuggestion(data.profile.directionSuggestion)),aiAvailable:directionAiAvailable(),aiUsageCount:modal.aiUsageCount,aiUsageDate:date,aiDailyLimit:uid?50:15};
+    updateProfile({learnerProfile});
+    modal=finderModal;
+    render();
+    const form=app.querySelector('form[data-form="direction-profile"]');
+    if(form)await generateDirectionSuggestion(form,learnerProfile);
+    return;
+  }
   if (action === 'delete-direction-data') {
     openConfirmation(t('direction-finder-delete',{},uiPreferences.language),t('direction-finder-delete-confirm',{},uiPreferences.language),{type:'delete-direction-data'});
     return;
@@ -3134,16 +3158,22 @@ function collectDirectionProfile(form) {
 
 function collectDirectionSelection(form, suggestion) {
   const formData=new FormData(form);
+  const current=repository.load();
   return {
     areas:(suggestion?.content?.areas||[]).map((area,ai)=>({
-      selected:formData.has(`area_${ai}`), name:String(formData.get(`areaName_${ai}`)||area.name), reason:area.reason,
+      selected:formData.has(`area_${ai}`)||Boolean(directionDuplicateInCurrent(area.name,current.attributes)), name:String(formData.get(`areaName_${ai}`)||area.name), reason:area.reason,
       skills:(area.skills||[]).map((skill,si)=>({
-        selected:formData.has(`skill_${ai}_${si}`), name:String(formData.get(`skillName_${ai}_${si}`)||skill.name), description:skill.description,
+        selected:formData.has(`skill_${ai}_${si}`)||Boolean(directionDuplicateInCurrent(skill.name,current.skills)), name:String(formData.get(`skillName_${ai}_${si}`)||skill.name), description:skill.description,
         tasks:(skill.tasks||[]).map((task,ti)=>({...task,selected:formData.has(`task_${ai}_${si}_${ti}`)})),
       })),
     })),
     routineTips:(suggestion?.content?.routineTips||[]).map((title,i)=>({title,selected:formData.has(`routine_${i}`),skillId:String(formData.get(`routineSkill_${i}`)||'')})),
   };
+}
+
+function directionDuplicateInCurrent(value,items) {
+  const key=String(value||'').normalize('NFKC').replace(/[\s\u3000]/g,'').toLocaleLowerCase();
+  return (items||[]).some((item)=>!item.archived&&String(item.name||item.title||'').normalize('NFKC').replace(/[\s\u3000]/g,'').toLocaleLowerCase()===key);
 }
 
 function updateDirectionSelectionControls(form, target=null) {
@@ -3170,12 +3200,17 @@ function updateDirectionSelectionControls(form, target=null) {
     if(chosen.startsWith('new:')&&!select.querySelector(`option[value="${CSS.escape(chosen)}"]`))select.value='';
   }
   let count=0;
+  const current=repository.load();
   suggestion.areas.forEach((area,ai)=>{
-    const areaSelected=form.elements[`area_${ai}`]?.checked;
-    if(areaSelected)count+=1;
+    const areaName=form.elements[`areaName_${ai}`]?.value||area.name;
+    const existingArea=directionDuplicateInCurrent(areaName,current.attributes);
+    const areaSelected=form.elements[`area_${ai}`]?.checked||existingArea;
+    if(form.elements[`area_${ai}`]?.checked&&!existingArea)count+=1;
     area.skills.forEach((skill,si)=>{
-      const skillSelected=areaSelected&&form.elements[`skill_${ai}_${si}`]?.checked;
-      if(skillSelected)count+=1;
+      const skillName=form.elements[`skillName_${ai}_${si}`]?.value||skill.name;
+      const existingSkill=directionDuplicateInCurrent(skillName,current.skills);
+      const skillSelected=areaSelected&&(form.elements[`skill_${ai}_${si}`]?.checked||existingSkill);
+      if(skillSelected&&form.elements[`skill_${ai}_${si}`]?.checked&&!existingSkill)count+=1;
       if(skillSelected)skill.tasks.forEach((_,ti)=>{if(form.elements[`task_${ai}_${si}_${ti}`]?.checked)count+=1;});
     });
   });
@@ -3189,6 +3224,13 @@ async function generateDirectionSuggestion(form, learnerProfile) {
   const status=form.querySelector('[data-direction-status]');
   if(!Object.keys(built.input).length) {
     if(status) status.textContent=t('direction-finder-empty',{},uiPreferences.language);
+    return;
+  }
+  const fieldLabels={education:'direction-finder-education',workArea:'direction-finder-work-area',interests:'direction-finder-interests',goalNote:'direction-finder-goal-note',improvement:'direction-finder-improvement',other:'direction-finder-other'};
+  const detectedFields=Object.entries(built.input).filter(([key,value])=>Object.hasOwn(fieldLabels,key)&&((Array.isArray(value)?value:[value]).some((item)=>detectPersonalInfo(item).length))).map(([key])=>key);
+  if(detectedFields.length) {
+    modal={...modal,type:'direction-personal-info',learnerProfile,redactedLearnerProfile:redactDirectionProfilePersonalInfo(learnerProfile,{marker:t('direction-finder-redacted-marker',{},uiPreferences.language)}),detectedFields,aiAvailable:directionAiAvailable()};
+    render();
     return;
   }
   updateProfile({learnerProfile});

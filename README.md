@@ -44,3 +44,7 @@ Firestore 同步程式、安全規則原型與 Firebase 設定已放入專案。
 PWA 可安裝並快取網站資源；Service Worker 也已處理收到的推播事件。網站關閉後的定時推播尚未完成，仍需要設定推播訂閱、VAPID 金鑰與 Firebase 發送／排程服務。
 
 `firestore.rules` 是尚待目標專案驗證與部署的規則，用 UID 限制使用者存取自己的資料，並禁止用戶端刪除帳戶資料。規則支援分文件結構、短期寫入鎖與舊版單文件格式遷移。Firestore CLI 尚未完成重新登入，因此不能確認線上專案已套用這版資料模型或安全規則。
+
+## Firestore rules testing
+
+Changes to `firestore.rules` or the Firestore profile data structure must be checked locally with `npm run test:rules` (Java and the Firebase Emulator Suite are required). `npm test` does not include Firestore rules tests; `npm run test:ci` runs both suites.

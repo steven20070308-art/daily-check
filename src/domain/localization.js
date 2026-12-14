@@ -1001,7 +1001,7 @@ Object.assign(messageTemplates, {
   'direction-finder-once-label': { zh:'一次', en:'One time' },
   'direction-finder-routine-title': { zh:'日常小建議', en:'Small routine ideas' },
   'direction-finder-suggested-skill': { zh:'本次建議', en:'Suggested' },
-  'direction-finder-privacy': { zh:'勾選的內容會傳給 Google Gemini 產生建議；不會傳送你的姓名、Email 或喻見內的其他資料。請勿填寫健康、財務、身分證號等敏感資訊。', en:'Selected answers are sent to Google Gemini to generate suggestions. Your name, email and other Yujian data are not sent. Do not enter sensitive information such as health, financial or ID details.' },
+  'direction-finder-privacy': { zh:'勾選的內容會傳給 Google Gemini 產生建議。喻見不會附上你的帳號名稱或 Email；請勿在文字欄位填寫聯絡方式、健康、財務或身分證號等敏感資訊。', en:'Selected answers are sent to Google Gemini to generate suggestions. Yujian does not attach your account name or email. Do not enter contact details or sensitive information such as health, financial or ID details in text fields.' },
   'direction-finder-offline': { zh:'需要連線才能使用 AI 建議', en:'Connect to the internet to use AI suggestions.' },
   'direction-finder-empty': { zh:'請至少填寫一項資料，才能產生建議。', en:'Fill in at least one answer to generate suggestions.' },
   'direction-finder-age': { zh:'年齡區間', en:'Age range' },
@@ -1070,6 +1070,13 @@ Object.assign(messageTemplates, {
   'direction-finder-existing-task': { zh:'已有相同任務', en:'Matching task already exists' },
   'direction-finder-result-empty': { zh:'AI 尚未提供建議。', en:'No AI suggestions are available yet.' },
   'direction-finder-used-fields': { zh:'年齡區間、目前身分、學歷或年級、科系或工作領域、興趣、想達成的目標、目標補充說明、想改善的事、每週可投入時間、偏好的學習方式、其他想讓 AI 知道的事', en:'Age range, current situation, education or year, study or work area, interests, goals, goal details, improvements, weekly time, learning styles, other details' },
+  'direction-finder-generated-date': { zh:'這是 {date} 產生的建議。', en:'These suggestions were generated on {date}.' },
+  'direction-finder-regenerate-cost': { zh:'重新產生（使用 1 次 AI）', en:'Regenerate (uses 1 AI request)' },
+  'direction-finder-personal-info-title': { zh:'請先檢查這些欄位', en:'Review these answers first' },
+  'direction-finder-personal-info-warning': { zh:'以下欄位看起來含有個人聯絡資訊：{fields}。建議移除後再送出。', en:'These fields appear to contain personal contact information: {fields}. Remove it before sending.' },
+  'direction-finder-redact-send': { zh:'自動移除後送出', en:'Remove it and send' },
+  'direction-finder-return-edit': { zh:'返回修改', en:'Return to edit' },
+  'direction-finder-redacted-marker': { zh:'〔已移除〕', en:'[Removed]' },
 });
 
 Object.assign(messageTemplates, {
