@@ -13,6 +13,10 @@ function callSafely(callback, value) {
   try { callback?.(value); } catch { /* UI callbacks must not strand a quota reservation. */ }
 }
 
+async function callSafelyAsync(callback, value) {
+  try { await callback?.(value); } catch { /* UI refresh failures must not strand a quota reservation. */ }
+}
+
 export function releaseAiQuotaReservation(request, { storage, outcome = 'failed' } = {}) {
   if (!request?.reservation) return false;
   if (request.backend !== 'firestore') {
@@ -90,6 +94,7 @@ export async function finishAiQuotaRequest(request, outcome, {
   retryDelayMs = 1500,
   sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
   onSuccess,
+  onRefund,
   onWriteFailure,
   logger = console,
 } = {}) {
@@ -101,7 +106,11 @@ export async function finishAiQuotaRequest(request, outcome, {
       releaseAiQuotaReservation(request, { storage });
       return false;
     }
-    try { return releaseAiQuotaReservation(request, { storage, outcome }); }
+    try {
+      const settled = releaseAiQuotaReservation(request, { storage, outcome });
+      if (outcome !== 'success') await callSafelyAsync(onRefund, request);
+      return settled;
+    }
     catch (error) {
       releaseAiQuotaReservation(request, { storage });
       logger?.warn?.('Finishing local AI usage failed:', error);
@@ -129,6 +138,7 @@ export async function finishAiQuotaRequest(request, outcome, {
   } finally {
     // Release even when the server write fails twice or a callback throws.
     releaseAiQuotaReservation(request, { storage, outcome:'success' });
+    if (['failed','cancelled','timeout'].includes(outcome)) await callSafelyAsync(onRefund, request);
   }
 }
 

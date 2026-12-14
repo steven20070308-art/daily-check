@@ -77,17 +77,20 @@ test('successful completion increments once and releases the local reservation',
 test('failed and cancelled requests do not increment and release their reservations', async () => {
   const storage = new MemoryStorage();
   let increments = 0;
+  let refunds = 0;
   for (const outcome of ['failed', 'cancelled', 'timeout']) {
     const request = await signedInRequest(storage, { uid:'quota-no-increment' });
     const settled = await finishAiQuotaRequest(request, outcome, {
       storage,
       incrementAiUsageCount:async () => { increments += 1; },
+      onRefund:async () => { refunds += 1; assert.equal(reservationCount(storage,'quota-no-increment'),0); },
       logger:{ warn() {} },
     });
     assert.equal(settled, true);
     assert.equal(reservationCount(storage, 'quota-no-increment'), 0);
   }
   assert.equal(increments, 0);
+  assert.equal(refunds, 3);
 });
 
 test('cancelling lecture quiz generation refunds the reserved AI usage', async () => {

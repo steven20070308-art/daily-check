@@ -15,6 +15,7 @@ function normalizeSyncValue(value, key = '') {
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.keys(value)
     .filter((field) => field !== 'updatedAt' && field !== 'ownerUid'
+      && !(key === '' && field === 'syncTombstones')
       && !(key === 'profile' && PROFILE_IDENTITY_FIELDS.has(field)))
     .sort()
     .map((field) => [field, normalizeSyncValue(value[field], field)]));
@@ -22,6 +23,23 @@ function normalizeSyncValue(value, key = '') {
 
 export function sameSyncedState(first, second) {
   return JSON.stringify(normalizeSyncValue(first)) === JSON.stringify(normalizeSyncValue(second));
+}
+
+export function mergeSyncTombstones(first = [], second = []) {
+  const merged = new Map();
+  for (const item of [...(Array.isArray(first) ? first : []), ...(Array.isArray(second) ? second : [])]) {
+    if (!item || typeof item !== 'object' || !item.collection || !item.itemId) continue;
+    const key = `${item.collection}:${item.itemId}`;
+    const previous = merged.get(key);
+    if (!previous || String(item.deletedAt || '') > String(previous.deletedAt || '')) merged.set(key, structuredClone(item));
+  }
+  return [...merged.values()].sort((a, b) => `${a.collection}:${a.itemId}`.localeCompare(`${b.collection}:${b.itemId}`));
+}
+
+export function shouldIgnoreWatchedState(local, remote, { localRevision = '', remoteRevision = '', ownWrite = false } = {}) {
+  if (ownWrite && localRevision && localRevision === remoteRevision) return true;
+  if (!hasSyncedUserData(local) && !hasSyncedUserData(remote)) return true;
+  return sameSyncedState(local, remote);
 }
 
 export function hasAccountRecords(state) {
@@ -33,8 +51,8 @@ export function hasSyncedUserData(state) {
   if (!state) return false;
   if (hasAccountRecords(state)) return true;
   const profile = state.profile || {};
-  return Boolean(profile.updatedAt || profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
-    || profile.reminderEnabled === false || profile.reminderTime !== '20:00'
+  return Boolean(profile.weeklyReviewGoal || profile.equippedAchievementId || profile.undoCount
+    || profile.reminderEnabled === false || (profile.reminderTime && profile.reminderTime !== '20:00')
     || (profile.timezone && profile.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone));
 }
 

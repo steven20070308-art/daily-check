@@ -603,6 +603,8 @@ test('empty account today page gives a short setup path and restores the regular
 
   const googleHtml=renderApp({page:'today',data:empty,now,isGoogleUser:true});
   assert.match(googleHtml,/class="onboarding-card/);
+  assert.equal((googleHtml.match(/data-action="open-direction-finder"/g)||[]).length,1);
+  assert.match(googleHtml,/class="onboarding-card[\s\S]*?data-action="open-direction-finder"/);
   assert.doesNotMatch(googleHtml,/class="start-using-card"/);
   assert.doesNotMatch(googleHtml,/alternative-grid|recent-panel|skill-overview|analogy-spotlight/);
   assert.match(googleHtml,/class="player-level-card"/);
@@ -612,6 +614,20 @@ test('empty account today page gives a short setup path and restores the regular
   assert.match(englishSetup,/Start by creating your first subject area/);
   assert.match(englishSetup,/Add a skill under the subject area/);
   assert.doesNotMatch(englishSetup,/建立一個領域|從建立第一個領域開始/);
+
+  const googleOffline=renderApp({page:'today',data:empty,now,isGoogleUser:true,aiAvailable:false,uiPreferences:{theme:'system',language:'en'}});
+  assert.equal((googleOffline.match(/data-action="open-direction-finder"/g)||[]).length,1);
+  assert.match(googleOffline,/data-action="open-direction-finder"[^>]*disabled/);
+  assert.match(googleOffline,/Connect to the internet to use AI suggestions\./);
+});
+
+test('unresolved Google sync conflicts keep a visible banner and paused account labels',()=>{
+  const paused=renderApp({page:'settings',data:structuredClone(data),now,isGoogleUser:true,cloudSyncStatus:'conflict',cloudSyncMessage:'sync paused'});
+  assert.match(paused,/role="alert" class="sync-conflict-banner"|class="sync-conflict-banner" role="alert"/);
+  assert.match(paused,/Cloud sync is paused|雲端同步已暫停/);
+  assert.match(paused,/data-action="open-sync-conflict"/);
+  assert.match(paused,/Google 帳號 · 同步暫停/);
+  assert.doesNotMatch(paused,/Google 帳號 · Firestore 同步/);
 });
 
 test('archived skills keep due reviews and active Boss visible while the recommendation becomes setup guidance', () => {

@@ -45,7 +45,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Shell and navigation */
 .app-shell { min-height: 100vh; }
-.sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; width: 252px; display: flex; flex-direction: column; padding: 24px 17px 16px; background: var(--surface); border-right: 1px solid var(--line); }
+.sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; width: 252px; display: flex; flex-direction: column; padding: 24px 17px 16px; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 9px; min-height: 47px; }
 .brand-mark { width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; color: #f2d99f; background: var(--navy); border-radius: 14px; }
 .brand strong { display: block; color: var(--navy); font-size: 18px; letter-spacing: .02em; }
@@ -78,6 +78,9 @@ html[data-theme="dark"] .mobile-update-dot { border-color: #26343a; background: 
 
 .app-main { min-height: 100vh; margin-left: 252px; }
 .offline-session-banner { display: flex; align-items: flex-start; gap: 10px; margin: 16px clamp(22px, 3vw, 48px) 0; padding: 12px 16px; border: 1px solid #e3c98e; border-radius: 12px; color: #634d20; background: #fff8e8; font-size: 13px; line-height: 1.55; }
+.sync-conflict-banner { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:16px clamp(22px, 3vw, 48px) 0; padding:12px 16px; border:1px solid #d8a19a; border-radius:12px; color:#713b35; background:#fff0ed; font-size:13px; line-height:1.5; }
+html[data-theme="dark"] .sync-conflict-banner { color:#ffd4cd; border-color:#754b45; background:#382826; }
+.sync-conflict-banner .button { flex:0 0 auto; }
 .offline-session-banner .icon { margin-top: 1px; flex: 0 0 auto; }
 html[data-theme="dark"] .offline-session-banner { color: #f0d99e; border-color: #695833; background: #322d20; }
 .topbar { position: sticky; top: 0; z-index: 10; height: 84px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 0 clamp(22px, 3vw, 48px); background: rgba(244, 246, 244, .92); backdrop-filter: blur(16px); }

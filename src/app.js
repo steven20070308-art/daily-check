@@ -9,8 +9,10 @@ import { buildStats } from './services/statsService.js';
 import { buildBossReviewFeedback, completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
 import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelfCheckAnswer, recommendFamiliarContexts, suggestLearningDirections } from './services/firebaseAiService.js';
+import { friendlyAiError } from './services/friendlyAiError.js';
+import { saveDirectionQuestionnaire } from './services/directionQuestionnaireFlow.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
-import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty } from './services/syncState.js';
+import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -136,6 +138,15 @@ function clearSyncConflictMarker(uid = firebaseUser?.uid) {
   invalidateStorageUsage(getBrowserStorage());
 }
 
+function setCloudSyncSynced(uid = firebaseUser?.uid) {
+  if (syncConflict) return false;
+  if (uid) clearSyncConflictMarker(uid);
+  cloudSyncStatus = 'synced';
+  cloudSyncMessage = '';
+  cloudSyncActive = true;
+  return true;
+}
+
 function clearLocalAccountData(uid) {
   const lectureFileCleanup = clearLectureFilesNamespace(uid);
   discardLectureBatch(`${MOCK_DATA_KEY}.user.${encodeURIComponent(uid)}`);
@@ -200,6 +211,36 @@ function readSyncBackupInfo(uid) {
   });
 }
 
+function readUnresolvedSyncConflict(uid) {
+  try {
+    const marker = JSON.parse(localStorage.getItem(syncConflictKey(uid)) || 'null');
+    return marker?.status === 'unresolved' ? marker : null;
+  } catch { return null; }
+}
+
+function restoreUnresolvedSyncConflict(user, currentState, remotePayload) {
+  const marker = readUnresolvedSyncConflict(user.uid);
+  if (!marker) return false;
+  const deviceBackup = readSyncBackup(user.uid, 'device');
+  const cloudBackup = readSyncBackup(user.uid, 'cloud');
+  const cloudState = remotePayload?.state || cloudBackup?.state;
+  if (!cloudState) {
+    syncConflict = { localState:structuredClone(deviceBackup?.state || currentState), remotePayload:{ state:structuredClone(currentState), revision:marker.remoteRevision || null } };
+  } else {
+    syncConflict = {
+      localState:structuredClone(currentState || deviceBackup?.state || {}),
+      remotePayload:{ ...remotePayload, revision:remotePayload?.revision || marker.remoteRevision || null, state:structuredClone(cloudState) },
+    };
+  }
+  syncConflict.restoredFromMarker = true;
+  repository.protectedStorageKeys = [syncBackupKey(user.uid, 'device'), syncBackupKey(user.uid, 'cloud')];
+  cloudSyncActive = false;
+  cloudSyncStatus = 'conflict';
+  cloudSyncMessage = '這台裝置與雲端都有不同資料；同步已暫停。';
+  if (!modal) modal = { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state };
+  return true;
+}
+
 function maybeShowPendingDemoTransfer() {
   if (!pendingDemoTransfer || !firebaseUser || syncConflict) return false;
   if (!hasCustomDemoContent(pendingDemoTransfer) || hasAccountRecords(repository.load())
@@ -231,6 +272,15 @@ function setAiUsageDisplay(uid, date, count) {
   aiUsageDisplay = { uid, date, count:nextCount };
   if (firebaseUser?.uid === uid && ['ai','direction-finder'].includes(modal?.type) && modal.aiUsageDate === date) {
     modal.aiUsageCount = nextCount;
+    updateAiUsageNote();
+  }
+}
+
+function setAiUsageDisplayExact(uid, date, count) {
+  aiUsageDisplay = { uid, date, count:Math.max(0, Number(count) || 0) };
+  if (['ai','direction-finder'].includes(modal?.type) && modal.aiUsageDate === date
+    && (!firebaseUser || firebaseUser.uid === uid)) {
+    modal.aiUsageCount = aiUsageDisplay.count;
     updateAiUsageNote();
   }
 }
@@ -307,7 +357,7 @@ async function consumeAiRequest() {
 async function finishAiRequest(request, outcome) {
   if (!request?.reservation) return false;
   try {
-    return await finishAiQuotaRequest(request, outcome, {
+    const result = await finishAiQuotaRequest(request, outcome, {
       storage:localStorage,
       incrementAiUsageCount,
       onSuccess:(settledRequest) => {
@@ -315,25 +365,33 @@ async function finishAiRequest(request, outcome) {
         const current = aiUsageDisplay.uid === uid && aiUsageDisplay.date === usageDate ? aiUsageDisplay.count : firestoreCount;
         setAiUsageDisplay(uid, usageDate, Math.max(firestoreCount + 1, current + 1));
       },
+      onRefund:async (refundedRequest) => {
+        let count = aiUsageDisplay.uid === refundedRequest.uid && aiUsageDisplay.date === refundedRequest.date ? aiUsageDisplay.count : 0;
+        if (refundedRequest.backend === 'firestore' && firebaseUser?.uid === refundedRequest.uid) {
+          try { count = await readAiUsageCount(refundedRequest.uid, refundedRequest.date); } catch { /* keep the last verified count */ }
+        } else if (refundedRequest.backend !== 'firestore') {
+          try {
+            const usage = JSON.parse(localStorage.getItem('analogy-rpg.ai-usage.v1.demo') || 'null');
+            count = usage?.date === refundedRequest.date ? Number(usage.count) || 0 : 0;
+          } catch { /* the quota service still retains its in-memory refund */ }
+        }
+        setAiUsageDisplayExact(refundedRequest.uid || 'demo', refundedRequest.date, count);
+      },
       onWriteFailure:() => toast(t('network-required',{},uiPreferences.language), 'error'),
     });
+    return result;
   } catch (error) {
     releaseAiQuotaReservation(request, { storage:localStorage, outcome });
     console.warn('結算 AI 使用額度失敗：', error);
     toast(t('network-required',{},uiPreferences.language), 'error');
+    if (outcome !== 'success') setAiUsageDisplayExact(request.uid || 'demo', request.date, aiUsageDisplay.count || 0);
     return false;
   }
 }
 
 function userFacingAiError(error) {
   console.warn('Gemini request failed:', error);
-  const details = `${error?.status ?? ''} ${error?.statusCode ?? ''} ${error?.code || ''} ${error?.message || ''}`;
-  if (/\b429\b|OVERLOADED|RESOURCE_EXHAUSTED/i.test(details)) return t('ai-error-overloaded',{},uiPreferences.language);
-  if (/\b401\b|\b403\b|unauthenticated|permission[-_ ]denied|app.?check/i.test(details)) return t('ai-error-auth',{},uiPreferences.language);
-  if (/failed to fetch|network|internet disconnected|fetch-error|ERR_NETWORK/i.test(details)) return t('ai-error-network',{},uiPreferences.language);
-  const message = String(error?.message || '');
-  if (/[\u3400-\u9fff]/.test(message) && !/https?:\/\/|AI\/fetch-error/i.test(message)) return message;
-  return t('ai-error-generic',{},uiPreferences.language);
+  return friendlyAiError(error,uiPreferences.language);
 }
 
 function createAiWaitReporter(getStatus) {
@@ -415,13 +473,13 @@ function setSyncConflict(localState, remotePayload) {
   repository.protectedStorageKeys = [syncBackupKey(firebaseUser.uid, 'device'), syncBackupKey(firebaseUser.uid, 'cloud')];
   const localBackupSaved = storeSyncBackup(firebaseUser.uid, 'device', localState);
   const cloudBackupSaved = storeSyncBackup(firebaseUser.uid, 'cloud', remotePayload.state);
-  try { writeStorageBackup(localStorage, syncConflictKey(firebaseUser.uid), { status:'unresolved', backupKeys:[syncBackupKey(firebaseUser.uid,'device'),syncBackupKey(firebaseUser.uid,'cloud')] }); } catch { /* In-memory protection remains active for this session. */ }
+  try { writeStorageBackup(localStorage, syncConflictKey(firebaseUser.uid), { status:'unresolved', remoteRevision:remotePayload.revision || null, remoteUpdatedAt:remotePayload.updatedAt || null, backupKeys:[syncBackupKey(firebaseUser.uid,'device'),syncBackupKey(firebaseUser.uid,'cloud')] }); } catch { /* In-memory protection remains active for this session. */ }
   cloudSyncActive = false;
   cloudSyncStatus = 'conflict';
   cloudSyncMessage = localBackupSaved && cloudBackupSaved
     ? '這台裝置與雲端都有不同資料；同步已暫停，兩份資料已先保存在此瀏覽器。'
     : '這台裝置與雲端都有不同資料；同步已暫停。瀏覽器空間不足以自動備份，請先下載兩份 JSON。';
-  if (!modal || ['sync-conflict', 'demo-migration'].includes(modal.type)) modal = { type: 'sync-conflict', localState: syncConflict.localState, remoteState: syncConflict.remotePayload.state };
+  if (!modal) modal = { type: 'sync-conflict', localState: syncConflict.localState, remoteState: syncConflict.remotePayload.state };
   render();
 }
 
@@ -706,6 +764,10 @@ async function initializeUserSync(user) {
   try {
     let localState = repository.load();
     const localMeta = readSyncMeta(user.uid);
+    if (readUnresolvedSyncConflict(user.uid) && restoreUnresolvedSyncConflict(user, localState, null)) {
+      render();
+      return;
+    }
     const remote = await readUserData(user.uid);
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
     if (remote?.deleted) {
@@ -790,22 +852,41 @@ async function initializeUserSync(user) {
         cloudRevision = payload.revision || null;
         cloudBaseState = structuredClone(payload.state);
         writeSyncMeta(user.uid, { pending:false, lastSyncedRevision:cloudRevision, lastSyncedAt:payload.updatedAt || new Date().toISOString() });
-        cloudSyncStatus = 'synced';
-        cloudSyncMessage = '';
-        cloudSyncActive = true;
+        if (!syncConflict) setCloudSyncSynced(user.uid);
         render();
         return;
       }
       const current = repository.load();
       const meta = readSyncMeta(user.uid);
+      if (shouldIgnoreWatchedState(current, payload.state, {
+        localRevision:meta.lastSyncedRevision || '', remoteRevision:payload.revision || '',
+        ownWrite:Boolean(payload.revision && payload.revision === cloudRevision),
+      })) {
+        const mergedState = structuredClone(payload.state);
+        mergedState.profile = { ...(current.profile || {}), ...(payload.state.profile || {}) };
+        mergedState.syncTombstones = mergeSyncTombstones(current.syncTombstones, payload.state.syncTombstones);
+        const mergedLocal = ensureLocalProfileIdentity(user, mergedState);
+        if (!sameState(current, mergedLocal) || JSON.stringify(current.syncTombstones || []) !== JSON.stringify(mergedLocal.syncTombstones || [])) {
+          repository.save(mergedLocal, { source:'remote' });
+        }
+        cloudRevision = payload.revision || cloudRevision;
+        cloudBaseState = structuredClone(mergedLocal);
+        const tombstonesMatchRemote = sameSyncedState(mergedLocal.syncTombstones || [], payload.state.syncTombstones || []);
+        if (!tombstonesMatchRemote) {
+          await pushLocalStateToCloud(user, mergedLocal, payload);
+          return;
+        }
+        writeSyncMeta(user.uid, { pending:false, lastSyncedRevision:cloudRevision, lastSyncedAt:payload.updatedAt || new Date().toISOString() });
+        if (!syncConflict) setCloudSyncSynced(user.uid);
+        render();
+        return;
+      }
       if (sameState(current, payload.state)) {
         cloudRevision = payload.revision || cloudRevision;
         cloudBaseState = structuredClone(payload.state);
         writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: payload.updatedAt || new Date().toISOString() });
         if (!syncConflict) {
-          cloudSyncStatus = 'synced';
-          cloudSyncMessage = '';
-          cloudSyncActive = true;
+          setCloudSyncSynced(user.uid);
           render();
         }
         return;
@@ -831,9 +912,7 @@ async function initializeUserSync(user) {
       render();
     }, remote);
     if (!syncConflict) {
-      cloudSyncStatus = 'synced';
-      cloudSyncMessage = '';
-      cloudSyncActive = true;
+      setCloudSyncSynced(user.uid);
     }
     render();
   } catch (error) {
@@ -888,9 +967,7 @@ function applyRemotePayload(user, payload) {
   syncConflict = null;
   clearSyncConflictMarker(user.uid);
   writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: payload.updatedAt || new Date().toISOString() });
-  cloudSyncStatus = 'synced';
-  cloudSyncMessage = '';
-  cloudSyncActive = true;
+  setCloudSyncSynced(user.uid);
   modal = null;
   render();
   return true;
@@ -918,9 +995,7 @@ async function pushLocalStateToCloud(user, localState, remotePayload) {
       lastSyncedRevision: cloudRevision,
       lastSyncedAt: written.updatedAt,
     });
-    cloudSyncStatus = 'synced';
-    cloudSyncMessage = '';
-    cloudSyncActive = true;
+    if (!syncConflict) setCloudSyncSynced(user.uid);
     if (!unchangedWhileSaving) window.setTimeout(() => { void flushCloudSync(); }, 0);
     return true;
   } catch (error) {
@@ -953,8 +1028,7 @@ async function flushCloudSync() {
     const current = repository.load();
     if (JSON.stringify(stableValue(current)) === snapshot) {
       writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });
-      cloudSyncStatus = 'synced';
-      cloudSyncMessage = '';
+      if (!syncConflict) setCloudSyncSynced(uid);
     } else window.setTimeout(() => { void flushCloudSync(); }, 0);
   } catch (error) {
     if (firebaseUser?.uid !== uid) return;
@@ -1010,6 +1084,10 @@ async function resolveSyncConflict(choice, { confirmedEmptyChoice = false } = {}
   if (!firebaseUser || !syncConflict) return;
   const uid = firebaseUser.uid;
   const conflict = syncConflict;
+  if (conflict.restoredFromMarker) {
+    const latestRemote = await readUserData(uid);
+    if (latestRemote?.state) conflict.remotePayload = latestRemote;
+  }
   const currentLocalState = repository.load();
   if (needsEmptySyncChoiceConfirmation(choice, currentLocalState, conflict.remotePayload.state) && !confirmedEmptyChoice) {
     const discardedSide = choice === 'device' ? 'Firestore 雲端' : '這台裝置';
@@ -1031,6 +1109,7 @@ async function resolveSyncConflict(choice, { confirmedEmptyChoice = false } = {}
       return;
     }
     applyRemotePayload(firebaseUser, conflict.remotePayload);
+    await initializeUserSync(firebaseUser);
     maybeShowPendingDemoTransfer();
     toast('已切換為 Firestore 雲端資料；本機版本已保留備份。');
     return;
@@ -1052,12 +1131,10 @@ async function resolveSyncConflict(choice, { confirmedEmptyChoice = false } = {}
     cloudBaseState = structuredClone(localState);
     writeSyncMeta(uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: result.updatedAt });
     syncConflict = null;
-    clearSyncConflictMarker(uid);
-    cloudSyncStatus = 'synced';
-    cloudSyncMessage = '';
-    cloudSyncActive = true;
+    setCloudSyncSynced(uid);
     modal = null;
     render();
+    await initializeUserSync(firebaseUser);
     maybeShowPendingDemoTransfer();
     toast('已使用這台裝置的資料同步到雲端；雲端舊版本已備份。');
   } catch (error) {
@@ -1744,6 +1821,14 @@ async function handleClick(event) {
   if (action === 'export-sync-backups') { exportSyncBackups(); return; }
   if (action === 'resolve-sync-cloud') { await resolveSyncConflict('cloud'); return; }
   if (action === 'resolve-sync-device') { await resolveSyncConflict('device'); return; }
+  if (action === 'open-sync-conflict') {
+    if (syncConflict) {
+      syncConflict.localState = repository.load();
+      modal = { type:'sync-conflict', localState:syncConflict.localState, remoteState:syncConflict.remotePayload.state };
+      render();
+    }
+    return;
+  }
   if ((action === 'close-modal' || action === 'backdrop-close') && modal?.type === 'confirm' && modal.operation?.type === 'close-ai-draft') {
     modal = modal.returnModal;
     render();
@@ -1768,7 +1853,6 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-modal' || (action === 'backdrop-close' && event.target === actionButton)) {
-    if (modal?.type === 'sync-conflict') return;
     if (modal?.type === 'confirm' && !modal.operation) return;
     if (action === 'backdrop-close' && modalFormDirty && app.querySelector('#modal-root form[data-form]')) {
       if (modal?.type === 'analogy' && (modal.item?.origin === 'firebase-ai' || ['quiz-result','boss'].includes(modal.returnTo?.type))) {
@@ -3275,12 +3359,13 @@ async function generateDirectionSuggestion(form, learnerProfile,{skipPrivacyChec
     modal={type:'direction-result',suggestion,aiAvailable:directionAiAvailable()};
     render();
   } catch(error) {
+    console.warn('Gemini direction suggestion failed:', error);
     if(!requestSucceeded) await finishAiRequest(aiRequest,timedOut?'timeout':error?.name==='AbortError'?'cancelled':'failed');
     if(modal?.type==='direction-finder') {
       form.removeAttribute('aria-busy');
       for(const button of form.querySelectorAll('button[type="submit"]')) button.disabled=false;
       if(error instanceof StorageFullError||error?.code==='STORAGE_FULL') { showStorageFullDialog(error,form.querySelector('button[value="generate"]')); return; }
-      const message=timedOut?(uiPreferences.language==='en'?'AI request timed out. Your answers are still saved; try again.':'AI 建議超過 120 秒，已取消。問卷回答仍已保存，請再試一次。'):(error?.name==='AbortError'?(uiPreferences.language==='en'?'Request cancelled.':'已取消 AI 建議。'):(uiPreferences.language==='en'?'Could not generate suggestions. Please review your answers and try again.':(error?.message||'無法產生建議，請稍後再試。')));
+      const message=timedOut?(uiPreferences.language==='en'?'AI request timed out. Your answers are still saved; try again.':'AI 建議超過 120 秒，已取消。問卷回答仍已保存，請再試一次。'):(error?.name==='AbortError'?(uiPreferences.language==='en'?'Request cancelled.':'已取消 AI 建議。'):friendlyAiError(error,uiPreferences.language));
       if(status)status.textContent=message;
     }
   } finally {
@@ -3308,10 +3393,12 @@ async function handleSubmit(event) {
       const learnerProfile=collectDirectionProfile(form);
       const intent=event.submitter?.value||'save';
       if(intent==='generate') { await generateDirectionSuggestion(form,learnerProfile); return; }
-      updateProfile({learnerProfile});
-      modal={...modal,learnerProfile};
-      render();
-      toast(uiPreferences.language==='en'?'Answers saved.':'問卷回答已保存。');
+      saveDirectionQuestionnaire(learnerProfile,{
+        updateProfile,
+        closeDialog:() => { modal=null; render(); },
+        notify:(message) => toast(message),
+        language:uiPreferences.language,
+      });
       return;
     }
     if(formType==='direction-create') {

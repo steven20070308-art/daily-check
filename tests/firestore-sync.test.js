@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MockRepository } from '../src/data/mockRepository.js';
 import { FIRESTORE_USER_CLOUD_DATA_COLLECTIONS, FIRESTORE_WRITE_LOCK_MS, buildFirestoreChangeSet, shouldSkipOwnRevision } from '../src/services/firestoreSyncService.js';
-import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, sortByCreatedAtDescending } from '../src/services/syncState.js';
+import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, sortByCreatedAtDescending } from '../src/services/syncState.js';
 
 function state() {
   return {
@@ -54,7 +54,7 @@ test('a new device profile is not treated as local data and applies an existing 
   const cloud = { ...state(), attributes:[{ id:'area-1' }], profile:{ xpRules:{ review:5, activity:10 }, decayDefaults:{ decayRate:0.1, graceDays:3 } } };
   assert.equal(hasLocalSyncData(local, { pending:true }), false);
   assert.equal(shouldApplyRemoteWhenLocalEmpty(local, cloud, { pending:true }), true);
-  assert.equal(shouldApplyRemoteWhenLocalEmpty(local, { profile:{ updatedAt:'2026-12-10T00:00:00.000Z' } }, { pending:true }), true);
+  assert.equal(shouldApplyRemoteWhenLocalEmpty(local, { profile:{ updatedAt:'2026-12-10T00:00:00.000Z' } }, { pending:true }), false);
 });
 
 test('unsynced migrated learning records still require conflict resolution when cloud has records', () => {
@@ -68,6 +68,39 @@ test('synced-state comparison ignores key ordering in nested profile settings', 
   const local = { profile:{ xpRules:{ activity:10, review:5 }, decayDefaults:{ graceDays:3, decayRate:0.1 } } };
   const cloud = { profile:{ decayDefaults:{ decayRate:0.1, graceDays:3 }, xpRules:{ review:5, activity:10 } } };
   assert.equal(sameSyncedState(local, cloud), true);
+});
+
+test('first empty Google account write followed by its own watcher snapshot does not create a conflict', () => {
+  const local = {
+    profile:{ uid:'new-user', displayName:'New learner', updatedAt:'2026-12-15T05:45:47.100Z' },
+    attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], quizSets:[], dailyProgress:{}, syncTombstones:[],
+  };
+  const cloudCreated = structuredClone(local);
+  cloudCreated.profile.updatedAt = '2026-12-15T05:45:47.400Z';
+  cloudCreated.updatedAt = cloudCreated.profile.updatedAt;
+  cloudCreated.syncTombstones = [{ id:'attributes__old-demo-area', collection:'attributes', itemId:'old-demo-area', deletedAt:'2026-12-15T05:45:47.300Z' }];
+
+  // Reproduction: Firestore did not previously exist; login wrote this revision,
+  // then the root watcher delivered that exact revision with metadata differences.
+  const writtenRevision = 'created-by-this-tab';
+  assert.equal(hasSyncedUserData(local), false);
+  assert.equal(hasSyncedUserData(cloudCreated), false);
+  assert.equal(shouldIgnoreWatchedState(local, cloudCreated, {
+    localRevision:writtenRevision, remoteRevision:writtenRevision, ownWrite:true,
+  }), true);
+  assert.equal(sameSyncedState(local, cloudCreated), true);
+});
+
+test('tombstone-only changes merge without becoming content conflicts', () => {
+  const local = { attributes:[], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], quizSets:[], dailyProgress:{}, syncTombstones:[
+    { collection:'attributes', itemId:'area-local', deletedAt:'2026-12-14T00:00:00.000Z' },
+  ] };
+  const remote = { ...structuredClone(local), syncTombstones:[
+    { collection:'attributes', itemId:'area-cloud', deletedAt:'2026-12-15T00:00:00.000Z' },
+  ] };
+  assert.equal(sameSyncedState(local,remote),true);
+  assert.equal(shouldIgnoreWatchedState(local,remote),true);
+  assert.deepEqual(mergeSyncTombstones(local.syncTombstones,remote.syncTombstones).map((item)=>item.itemId),['area-cloud','area-local']);
 });
 
 test('empty-side conflict choice requires confirmation and recommends the side with records', () => {
