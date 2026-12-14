@@ -6,6 +6,7 @@ import { getAchievementCatalog } from '../domain/achievements.js';
 import { t } from '../domain/localization.js';
 import { cleanupStorage, estimateAdditionalStorageChars, invalidateStorageUsage, writeStorageBackup } from './storageMaintenance.js';
 import { isQuotaExceededError, StorageFullError } from '../data/mockRepository.js';
+import { cleanLearnerProfile, validateDirectionSuggestion } from '../domain/directionSuggestion.js';
 
 const IMPORT_SNAPSHOT_PREFIX = 'analogy-rpg.import-snapshot.v1.';
 
@@ -86,6 +87,8 @@ export function validateDecayDefaults(decayDefaults, skills = []) {
 }
 
 export function updateProfile(values, dataRepository = repository) {
+  const learnerProfile = Object.hasOwn(values, 'learnerProfile') ? validateLearnerProfile(values.learnerProfile) : undefined;
+  const directionSuggestion = Object.hasOwn(values, 'directionSuggestion') ? validateStoredDirectionSuggestion(values.directionSuggestion) : undefined;
   if (Object.hasOwn(values, 'weeklyReviewGoal') && typeof values.weeklyReviewGoal !== 'string') {
     throw new Error('下週目標必須是文字。');
   }
@@ -120,11 +123,53 @@ export function updateProfile(values, dataRepository = repository) {
       ...(Object.hasOwn(values, 'equippedAchievementId') ? { equippedAchievementId: values.equippedAchievementId || '' } : {}),
       ...(Object.hasOwn(values, 'onboardingDismissedAt') ? { onboardingDismissedAt: values.onboardingDismissedAt || '' } : {}),
       ...(weeklyReviewGoal !== undefined ? { weeklyReviewGoal } : {}),
+      ...(learnerProfile !== undefined ? { learnerProfile } : {}),
+      ...(directionSuggestion !== undefined ? { directionSuggestion } : {}),
       xpRules,
       decayDefaults,
       updatedAt: new Date().toISOString(),
     };
   }).state;
+}
+
+export function validateLearnerProfile(value) {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('學習方向問卷格式不正確。');
+  const source=value.fields&&typeof value.fields==='object'&&!Array.isArray(value.fields)?value.fields:value;
+  const allowedKeys=['ageRange','identity','education','workArea','interests','goals','goalNote','improvement','weeklyTime','learningStyles','other'];
+  if(Object.keys(source).some((key)=>!allowedKeys.includes(key))) throw new Error('學習方向問卷包含不支援的欄位。');
+  for(const [key,field] of Object.entries(source)) {
+    if(!field||typeof field!=='object'||Array.isArray(field)||('includeInAi' in field&&typeof field.includeInAi!=='boolean')) throw new Error('學習方向問卷欄位格式不正確。');
+    const arrayField=['interests','goals','learningStyles'].includes(key);
+    if(arrayField ? !Array.isArray(field.value) || field.value.some((item)=>typeof item!=='string') : typeof field.value!=='string') throw new Error('學習方向問卷答案格式不正確。');
+  }
+  const cleaned = cleanLearnerProfile(value);
+  const allowed = {
+    ageRange:['under18','18-22','23-29','30-39','40-49','50plus'],
+    identity:['secondary','university','graduate','employed','job-seeking','other'],
+    weeklyTime:['under1','1-3','3-7','7plus'],
+    goals:['exam','certificate','career','grades','hobby','habit','other'],
+    learningStyles:['video','reading','hands-on','discussion','quiz'],
+  };
+  for (const [key, choices] of Object.entries(allowed)) {
+    const answer = cleaned.fields[key]?.value;
+    const values=Array.isArray(answer)?answer:(answer?[answer]:[]);
+    if (values.some((item)=>!choices.includes(item))) throw new Error('學習方向問卷的選項不正確。');
+  }
+  if (JSON.stringify(cleaned).length > 8000) throw new Error('學習方向問卷資料超過允許大小。');
+  return cleaned;
+}
+
+export function validateStoredDirectionSuggestion(value) {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || typeof value.createdAt !== 'string' || !Array.isArray(value.usedFields)) throw new Error('學習方向建議格式不正確。');
+  if(value.usedFields.some((item)=>!item||typeof item.key!=='string'||typeof item.label!=='string')) throw new Error('學習方向建議引用欄位格式不正確。');
+  const content = validateDirectionSuggestion(value.content);
+  const usedFields = value.usedFields.slice(0,11).map((item)=>({ key:item.key.slice(0,40), label:item.label.trim().slice(0,40) }));
+  const cleaned = { createdAt:value.createdAt.slice(0,40), usedFields, content };
+  if (JSON.stringify(cleaned).length > 20000) throw new Error('學習方向建議超過允許大小。');
+  return cleaned;
 }
 
 export function exportUserData(state) {
@@ -197,6 +242,8 @@ export function prepareUserDataImport(contents, currentState) {
     && (typeof imported.profile.weeklyReviewGoal !== 'string' || imported.profile.weeklyReviewGoal.length > 200)) {
     throw new Error('備份中的下週目標格式不正確（最多 200 個字），未匯入任何資料。');
   }
+  if (Object.hasOwn(imported.profile, 'learnerProfile')) validateLearnerProfile(imported.profile.learnerProfile);
+  if (Object.hasOwn(imported.profile, 'directionSuggestion')) validateStoredDirectionSuggestion(imported.profile.directionSuggestion);
   if (imported.analogies.some((card) => typeof card?.concept !== 'string' || !card.concept.trim())
     || imported.quests.some((quest) => typeof quest?.title !== 'string' || !quest.title.trim())) {
     throw new Error('備份中的類比卡缺少知識點，或任務缺少標題；未匯入任何資料。');
@@ -278,6 +325,8 @@ export function prepareUserDataImport(contents, currentState) {
   safeData.profile = {
     ...safeData.profile,
     weeklyReviewGoal: String(safeData.profile.weeklyReviewGoal || '').trim(),
+    ...(Object.hasOwn(safeData.profile,'learnerProfile') ? { learnerProfile:validateLearnerProfile(safeData.profile.learnerProfile) } : {}),
+    ...(Object.hasOwn(safeData.profile,'directionSuggestion') ? { directionSuggestion:validateStoredDirectionSuggestion(safeData.profile.directionSuggestion) } : {}),
     uid: identity.uid || '',
     displayName: identity.displayName || '',
     email: identity.email || '',

@@ -1,0 +1,88 @@
+const LIMITS = {
+  education:40, workArea:60, interests:20, goalNote:120, improvement:120, other:200,
+  summary:200, areaName:20, areaReason:100, skillName:20, skillDescription:80,
+  skillReason:80, taskTitle:30, taskDescription:100, routineTip:60,
+};
+
+const FIELD_LABELS = {
+  ageRange:'年齡區間', identity:'目前身分', education:'學歷或年級', workArea:'科系或工作領域',
+  interests:'興趣', goals:'想達成的目標', goalNote:'目標補充說明', improvement:'想改善的事',
+  weeklyTime:'每週可投入時間', learningStyles:'偏好的學習方式', other:'其他想讓 AI 知道的事',
+};
+
+export function cleanLearnerProfile(input = {}, now = new Date().toISOString()) {
+  const source = input?.fields && typeof input.fields === 'object' ? input.fields : input;
+  const fields = {};
+  for (const [key, limit] of Object.entries(LIMITS)) {
+    if (!['education','workArea','interests','goalNote','improvement','other'].includes(key)) continue;
+    const field = source?.[key];
+    if (!field || typeof field !== 'object') continue;
+    const raw = Array.isArray(field.value) ? field.value : [field.value];
+    const max = key === 'interests' ? 10 : 1;
+    const values = raw.map((item) => String(item ?? '').replace(/<[^>]*>/g,'').trim().slice(0,limit)).filter(Boolean).slice(0,max);
+    const value = key === 'interests' ? values : (values[0] || '');
+    fields[key] = { value, includeInAi: field.includeInAi !== false };
+  }
+  for (const key of ['ageRange','identity','weeklyTime']) {
+    const field = source?.[key];
+    if (field && typeof field === 'object') fields[key] = { value:String(field.value || '').replace(/<[^>]*>/g,'').trim().slice(0,40), includeInAi:field.includeInAi !== false };
+  }
+  for (const key of ['goals','learningStyles']) {
+    const field = source?.[key];
+    if (field && typeof field === 'object') {
+      const value = (Array.isArray(field.value) ? field.value : []).map((item)=>String(item).trim().slice(0,40)).filter(Boolean).slice(0,10);
+      fields[key] = { value, includeInAi:field.includeInAi !== false };
+    }
+  }
+  return { fields, updatedAt:String(input?.updatedAt || now) };
+}
+
+export function buildDirectionInput(learnerProfile) {
+  const fields = learnerProfile?.fields || {};
+  const input = {};
+  const usedFields = [];
+  for (const [key, field] of Object.entries(fields)) {
+    const value = field?.value;
+    const hasValue = Array.isArray(value) ? value.length > 0 : Boolean(String(value ?? '').trim());
+    if (field?.includeInAi !== true || !hasValue || !FIELD_LABELS[key]) continue;
+    input[key] = Array.isArray(value) ? [...value] : String(value).trim();
+    usedFields.push({ key, label:FIELD_LABELS[key] });
+  }
+  return { input, usedFields };
+}
+
+function text(value, max) { return String(value ?? '').replace(/<[^>]*>/g,'').trim().slice(0,max); }
+function list(value, maxCount, maxLength) { return (Array.isArray(value) ? value : []).slice(0,maxCount).map((item)=>text(item,maxLength)).filter(Boolean); }
+
+export function validateDirectionSuggestion(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.areas)) throw new Error('AI 建議格式不正確。');
+  const requireString=(item)=>typeof item==='string';
+  const areas = value.areas.slice(0,3).map((area) => {
+    if (!area || typeof area !== 'object' || !requireString(area.name) || !requireString(area.reason) || !Array.isArray(area.skills)) throw new Error('AI 建議格式不正確。');
+    const skills = area.skills.slice(0,3).map((skill) => {
+      if (!skill || typeof skill !== 'object' || !requireString(skill.name) || !requireString(skill.description) || !requireString(skill.reason)) throw new Error('AI 建議格式不正確。');
+      if(!Array.isArray(skill.tasks)) throw new Error('AI 建議任務格式不正確。');
+      const tasks = skill.tasks.slice(0,3).map((task) => {
+        if (!task || typeof task !== 'object' || !requireString(task.title) || !requireString(task.description)) throw new Error('AI 建議格式不正確。');
+        const duration = Number(task.estimatedDurationMin);
+        if(typeof task.estimatedDurationMin!=='number'||!Number.isFinite(duration)) throw new Error('AI 建議任務時間格式不正確。');
+        return {
+          title:text(task.title,LIMITS.taskTitle), description:text(task.description,LIMITS.taskDescription),
+          estimatedDurationMin:Number.isFinite(duration) ? Math.max(5,Math.min(60,Math.round(duration))) : 15,
+          difficulty:['easy','medium','hard'].includes(task.difficulty) ? task.difficulty : 'medium',
+          cadence:['once','weekly'].includes(task.cadence) ? task.cadence : 'once',
+        };
+      }).filter((task)=>task.title);
+      if(!tasks.length) throw new Error('AI 建議技能缺少可用任務。');
+      return { name:text(skill.name,LIMITS.skillName), description:text(skill.description,LIMITS.skillDescription), reason:text(skill.reason,LIMITS.skillReason), tasks };
+    }).filter((skill)=>skill.name);
+    if(!skills.length) throw new Error('AI 建議領域缺少可用技能。');
+    return { name:text(area.name,LIMITS.areaName), reason:text(area.reason,LIMITS.areaReason), skills };
+  }).filter((area)=>area.name && area.skills.length);
+  if (!areas.length) throw new Error('AI 建議中沒有可用的學習領域。');
+  if(!requireString(value.summary)) throw new Error('AI 建議摘要格式不正確。');
+  if(!Array.isArray(value.routineTips)||value.routineTips.some((item)=>!requireString(item))) throw new Error('AI 日常建議格式不正確。');
+  return { summary:text(value.summary,LIMITS.summary), areas, routineTips:list(value.routineTips,3,LIMITS.routineTip) };
+}
+
+export const DIRECTION_PROFILE_FIELD_LABELS = FIELD_LABELS;

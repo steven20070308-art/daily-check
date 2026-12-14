@@ -152,6 +152,18 @@ test('weekly review goals sync to the owner profile with a 200-character limit',
   await assertFails(updateDoc(profile,{weeklyReviewGoal:12,updatedAt:timestamp}));
 });
 
+test('learning direction answers and suggestions enforce Firestore shape and length limits',async()=>{
+  const db=environment.authenticatedContext('alice').firestore();
+  const profile=doc(db,'users/alice/profile/current');
+  const base={id:'current',ownerUid:'alice',uid:'alice',timezone:'Asia/Taipei',reminderTime:'20:00',xpRules:{},decayDefaults:{},updatedAt:timestamp};
+  const learnerProfile={updatedAt:timestamp,fields:{ageRange:{value:'18-22',includeInAi:true},interests:{value:['drawing','Japanese'],includeInAi:true}}};
+  const directionSuggestion={createdAt:timestamp,usedFields:[{key:'interests',label:'Interests'}],content:{summary:'Start with a small weekly drawing exercise.',areas:[{name:'Art',reason:'Matches the listed interest.',skills:[{name:'Drawing',description:'Practice color and shape.',reason:'A low-barrier start.',tasks:[{title:'Draw a color card',description:'Observe three colors.',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['Keep a sketchbook nearby.']}};
+  await assertSucceeds(setDoc(profile,{...base,learnerProfile,directionSuggestion}));
+  await assertFails(updateDoc(profile,{learnerProfile:{updatedAt:timestamp,fields:{other:{value:'x'.repeat(201),includeInAi:true}}},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{learnerProfile:{updatedAt:timestamp,fields:{ageRange:{value:'exact-age',includeInAi:true}}},updatedAt:timestamp}));
+  await assertFails(updateDoc(profile,{directionSuggestion:{...directionSuggestion,content:{...directionSuggestion.content,areas:[{...directionSuggestion.content.areas[0],skills:[{...directionSuggestion.content.areas[0].skills[0],tasks:[{...directionSuggestion.content.areas[0].skills[0].tasks[0],estimatedDurationMin:'15'}]}]}]}},updatedAt:timestamp}));
+});
+
 test('an owner can create daily AI usage at one and increment it by exactly one', async () => {
   const db = environment.authenticatedContext('alice').firestore();
   const reference = aiUsageRef(db);

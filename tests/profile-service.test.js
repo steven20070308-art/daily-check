@@ -177,6 +177,33 @@ test('global decay conflicts report at most three active skills and count the re
   });
 });
 
+test('learning direction questionnaire and suggestion save, export, import and clear',()=>{
+  const storage=new MemoryStorage();
+  const repo=new MockRepository(storage);
+  const learnerProfile={updatedAt:'2026-12-14T00:00:00.000Z',fields:{interests:{value:[' 畫畫 ','日文'],includeInAi:true},ageRange:{value:'18-22',includeInAi:false}}};
+  const directionSuggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'興趣'}],content:{summary:'興趣適合作為起點。',areas:[{name:'藝術',reason:'從興趣開始',skills:[{name:'繪畫',description:'學配色',reason:'符合興趣',tasks:[{title:'畫一張色彩卡',description:'觀察配色',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['睡前看一張色彩卡']}};
+  updateProfile({learnerProfile,directionSuggestion},repo);
+  const reloaded=new MockRepository(storage).load();
+  assert.deepEqual(reloaded.profile.learnerProfile.fields.interests.value,['畫畫','日文']);
+  assert.equal(reloaded.profile.directionSuggestion.content.areas[0].skills[0].tasks[0].title,'畫一張色彩卡');
+  const backup=exportUserData(reloaded);
+  const imported=prepareUserDataImport(backup,reloaded);
+  assert.deepEqual(imported.profile.learnerProfile,reloaded.profile.learnerProfile);
+  assert.deepEqual(imported.profile.directionSuggestion,reloaded.profile.directionSuggestion);
+  updateProfile({learnerProfile:null,directionSuggestion:null},repo);
+  assert.equal(repo.load().profile.learnerProfile,null);
+  assert.equal(repo.load().profile.directionSuggestion,null);
+});
+
+test('learning direction profile validation rejects wrong types and unsupported choices',()=>{
+  const repo=new MockRepository(new MemoryStorage());
+  assert.throws(()=>updateProfile({learnerProfile:{fields:{interests:{value:'painting',includeInAi:true}}}},repo),/答案格式不正確/);
+  assert.throws(()=>updateProfile({learnerProfile:{fields:{ageRange:{value:'exact-age',includeInAi:true}}}},repo),/選項不正確/);
+  const backup=validBackupData();
+  backup.profile.learnerProfile={fields:{education:{value:{html:'bad'},includeInAi:true}},updatedAt:'2026-12-14T00:00:00.000Z'};
+  assert.throws(()=>prepareUserDataImport(exportUserData(backup),backup),/答案格式不正確/);
+});
+
 test('backup import rejects a warning period that conflicts with an active skill threshold', () => {
   const data = validBackupData();
   data.profile.decayDefaults = { ...data.profile.decayDefaults, warningDays:6, decayDays:14 };

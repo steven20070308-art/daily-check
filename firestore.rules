@@ -91,8 +91,123 @@ service cloud.firestore {
         && (!('syncTombstones' in state) || (state.syncTombstones is list && state.syncTombstones.size() <= 10000));
     }
 
+    function validDirectionAnswer(answer, maxLength) {
+      return answer is map
+        && answer.keys().hasAll(['value', 'includeInAi'])
+        && answer.keys().hasOnly(['value', 'includeInAi'])
+        && answer.includeInAi is bool
+        && answer.value is string
+        && answer.value.size() <= maxLength;
+    }
+
+    function validDirectionChoices(answer, allowed, maxCount) {
+      return answer is map
+        && answer.keys().hasAll(['value', 'includeInAi'])
+        && answer.keys().hasOnly(['value', 'includeInAi'])
+        && answer.includeInAi is bool
+        && answer.value is list
+        && answer.value.size() <= maxCount
+        && answer.value.hasOnly(allowed);
+    }
+
+    function validDirectionInterests(answer) {
+      return answer is map && answer.keys().hasAll(['value', 'includeInAi'])
+        && answer.keys().hasOnly(['value', 'includeInAi']) && answer.includeInAi is bool
+        && answer.value is list && answer.value.size() <= 10
+        && (answer.value.size() < 1 || (answer.value[0] is string && answer.value[0].size() <= 20))
+        && (answer.value.size() < 2 || (answer.value[1] is string && answer.value[1].size() <= 20))
+        && (answer.value.size() < 3 || (answer.value[2] is string && answer.value[2].size() <= 20))
+        && (answer.value.size() < 4 || (answer.value[3] is string && answer.value[3].size() <= 20))
+        && (answer.value.size() < 5 || (answer.value[4] is string && answer.value[4].size() <= 20))
+        && (answer.value.size() < 6 || (answer.value[5] is string && answer.value[5].size() <= 20))
+        && (answer.value.size() < 7 || (answer.value[6] is string && answer.value[6].size() <= 20))
+        && (answer.value.size() < 8 || (answer.value[7] is string && answer.value[7].size() <= 20))
+        && (answer.value.size() < 9 || (answer.value[8] is string && answer.value[8].size() <= 20))
+        && (answer.value.size() < 10 || (answer.value[9] is string && answer.value[9].size() <= 20));
+    }
+
+    function validDirectionTask(task) {
+      return task is map
+        && task.keys().hasAll(['title', 'description', 'estimatedDurationMin', 'difficulty', 'cadence'])
+        && task.keys().hasOnly(['title', 'description', 'estimatedDurationMin', 'difficulty', 'cadence'])
+        && task.title is string && task.title.size() > 0 && task.title.size() <= 30
+        && task.description is string && task.description.size() <= 100
+        && task.estimatedDurationMin is int && task.estimatedDurationMin >= 5 && task.estimatedDurationMin <= 60
+        && task.difficulty in ['easy', 'medium', 'hard']
+        && task.cadence in ['once', 'weekly'];
+    }
+
+    function validDirectionSkill(skill) {
+      return skill is map
+        && skill.keys().hasAll(['name', 'description', 'reason', 'tasks'])
+        && skill.keys().hasOnly(['name', 'description', 'reason', 'tasks'])
+        && skill.name is string && skill.name.size() > 0 && skill.name.size() <= 20
+        && skill.description is string && skill.description.size() <= 80
+        && skill.reason is string && skill.reason.size() <= 80
+        && skill.tasks is list && skill.tasks.size() >= 1 && skill.tasks.size() <= 3
+        && validDirectionTask(skill.tasks[0])
+        && (skill.tasks.size() < 2 || validDirectionTask(skill.tasks[1]))
+        && (skill.tasks.size() < 3 || validDirectionTask(skill.tasks[2]));
+    }
+
+    function validDirectionArea(area) {
+      return area is map
+        && area.keys().hasAll(['name', 'reason', 'skills'])
+        && area.keys().hasOnly(['name', 'reason', 'skills'])
+        && area.name is string && area.name.size() > 0 && area.name.size() <= 20
+        && area.reason is string && area.reason.size() <= 100
+        && area.skills is list && area.skills.size() >= 1 && area.skills.size() <= 3
+        && validDirectionSkill(area.skills[0])
+        && (area.skills.size() < 2 || validDirectionSkill(area.skills[1]))
+        && (area.skills.size() < 3 || validDirectionSkill(area.skills[2]));
+    }
+
+    function validLearnerProfile(profile) {
+      return profile is map
+        && profile.keys().hasAll(['fields', 'updatedAt'])
+        && profile.keys().hasOnly(['fields', 'updatedAt'])
+        && profile.updatedAt is string && profile.updatedAt.size() <= 40
+        && profile.fields is map && profile.fields.size() <= 11
+        && profile.fields.keys().hasOnly(['ageRange', 'identity', 'education', 'workArea', 'interests', 'goals', 'goalNote', 'improvement', 'weeklyTime', 'learningStyles', 'other'])
+        && (!('ageRange' in profile.fields) || (validDirectionAnswer(profile.fields.ageRange, 20) && profile.fields.ageRange.value in ['', 'under18', '18-22', '23-29', '30-39', '40-49', '50plus']))
+        && (!('identity' in profile.fields) || (validDirectionAnswer(profile.fields.identity, 30) && profile.fields.identity.value in ['', 'secondary', 'university', 'graduate', 'employed', 'job-seeking', 'other']))
+        && (!('education' in profile.fields) || validDirectionAnswer(profile.fields.education, 40))
+        && (!('workArea' in profile.fields) || validDirectionAnswer(profile.fields.workArea, 60))
+        && (!('interests' in profile.fields) || validDirectionInterests(profile.fields.interests))
+        && (!('goals' in profile.fields) || validDirectionChoices(profile.fields.goals, ['exam', 'certificate', 'career', 'grades', 'hobby', 'habit', 'other'], 7))
+        && (!('goalNote' in profile.fields) || validDirectionAnswer(profile.fields.goalNote, 120))
+        && (!('improvement' in profile.fields) || validDirectionAnswer(profile.fields.improvement, 120))
+        && (!('weeklyTime' in profile.fields) || (validDirectionAnswer(profile.fields.weeklyTime, 20) && profile.fields.weeklyTime.value in ['', 'under1', '1-3', '3-7', '7plus']))
+        && (!('learningStyles' in profile.fields) || validDirectionChoices(profile.fields.learningStyles, ['video', 'reading', 'hands-on', 'discussion', 'quiz'], 5))
+        && (!('other' in profile.fields) || validDirectionAnswer(profile.fields.other, 200));
+    }
+
+    function validDirectionSuggestion(suggestion) {
+      return suggestion is map
+        && suggestion.keys().hasAll(['createdAt', 'usedFields', 'content'])
+        && suggestion.keys().hasOnly(['createdAt', 'usedFields', 'content'])
+        && suggestion.createdAt is string && suggestion.createdAt.size() <= 40
+        && suggestion.usedFields is list && suggestion.usedFields.size() <= 11
+        && (suggestion.usedFields.size() < 1 || (suggestion.usedFields[0] is map && suggestion.usedFields[0].keys().hasOnly(['key','label']) && suggestion.usedFields[0].key is string && suggestion.usedFields[0].key.size() <= 40 && suggestion.usedFields[0].label is string && suggestion.usedFields[0].label.size() <= 40))
+        && (suggestion.usedFields.size() < 2 || (suggestion.usedFields[1] is map && suggestion.usedFields[1].keys().hasOnly(['key','label']) && suggestion.usedFields[1].key is string && suggestion.usedFields[1].key.size() <= 40 && suggestion.usedFields[1].label is string && suggestion.usedFields[1].label.size() <= 40))
+        && (suggestion.usedFields.size() < 3 || (suggestion.usedFields[2] is map && suggestion.usedFields[2].keys().hasOnly(['key','label']) && suggestion.usedFields[2].key is string && suggestion.usedFields[2].key.size() <= 40 && suggestion.usedFields[2].label is string && suggestion.usedFields[2].label.size() <= 40))
+        && suggestion.content is map
+        && suggestion.content.keys().hasAll(['summary', 'areas', 'routineTips'])
+        && suggestion.content.keys().hasOnly(['summary', 'areas', 'routineTips'])
+        && suggestion.content.summary is string && suggestion.content.summary.size() <= 200
+        && suggestion.content.areas is list && suggestion.content.areas.size() >= 1 && suggestion.content.areas.size() <= 3
+        && validDirectionArea(suggestion.content.areas[0])
+        && (suggestion.content.areas.size() < 2 || validDirectionArea(suggestion.content.areas[1]))
+        && (suggestion.content.areas.size() < 3 || validDirectionArea(suggestion.content.areas[2]))
+        && suggestion.content.routineTips is list && suggestion.content.routineTips.size() <= 3
+        && (suggestion.content.routineTips.size() < 1 || (suggestion.content.routineTips[0] is string && suggestion.content.routineTips[0].size() <= 60))
+        && (suggestion.content.routineTips.size() < 2 || (suggestion.content.routineTips[1] is string && suggestion.content.routineTips[1].size() <= 60))
+        && (suggestion.content.routineTips.size() < 3 || (suggestion.content.routineTips[2] is string && suggestion.content.routineTips[2].size() <= 60));
+    }
+
     function validProfile(uid, docId) {
       return docId == 'current'
+        && request.resource.data.keys().hasOnly(['id', 'ownerUid', 'uid', 'displayName', 'email', 'photoURL', 'timezone', 'reminderTime', 'reminderEnabled', 'weeklyGoalDays', 'weeklyReviewGoal', 'learnerProfile', 'directionSuggestion', 'equippedAchievementId', 'bossBonusXp', 'quizBonusXp', 'undoCount', 'achievementUnlockIds', 'achievementRulesVersion', 'onboardingDismissedAt', 'xpRules', 'xpRulesVersion', 'decayDefaults', 'createdAt', 'updatedAt', 'demoBossShowcaseVersion', 'demoTransferCleanupVersion', 'bossBattleRepairVersion'])
         && request.resource.data.keys().hasAll(['id', 'ownerUid', 'uid', 'timezone', 'reminderTime', 'xpRules', 'decayDefaults'])
         && request.resource.data.id == docId
         && request.resource.data.ownerUid == uid
@@ -102,6 +217,8 @@ service cloud.firestore {
         && (!('weeklyReviewGoal' in request.resource.data)
           || (request.resource.data.weeklyReviewGoal is string
             && request.resource.data.weeklyReviewGoal.size() <= 200))
+        && (!('learnerProfile' in request.resource.data) || request.resource.data.learnerProfile == null || validLearnerProfile(request.resource.data.learnerProfile))
+        && (!('directionSuggestion' in request.resource.data) || request.resource.data.directionSuggestion == null || validDirectionSuggestion(request.resource.data.directionSuggestion))
         && request.resource.data.xpRules is map
         && request.resource.data.decayDefaults is map
         && (!('bossBattleRepairVersion' in request.resource.data)

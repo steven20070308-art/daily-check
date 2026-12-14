@@ -60,6 +60,8 @@ function createProfile(now, identity = {}) {
     reminderEnabled: true,
     weeklyGoalDays: 0,
     weeklyReviewGoal: '',
+    learnerProfile: null,
+    directionSuggestion: null,
     equippedAchievementId: '',
     bossBonusXp: 0,
     quizBonusXp: 0,

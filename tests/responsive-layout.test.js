@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { renderApp } from '../src/ui/view.js';
+import { renderApp, renderModal } from '../src/ui/view.js';
 import { MockRepository } from '../src/data/mockRepository.js';
 
 const cssPromise=readFile(new URL('../styles.css',import.meta.url),'utf8');
@@ -37,4 +37,18 @@ test('skill icon controls retain accessible labels',()=>{
     assert.ok(element,`${action} is rendered`);
     assert.match(element[0],/aria-label="[^"]+"/);
   }
+});
+
+test('direction finder questionnaire and result use scrollable mobile layouts and 44px controls',async()=>{
+  const css=await cssPromise;
+  assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.modal-card:has\(\.direction-form\)[\s\S]*?max-height:calc\(100dvh - 20px\)/);
+  assert.match(css,/\.direction-form-scroll,\.direction-tree-scroll\s*\{[^}]*overflow:auto/);
+  assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.direction-result \.modal-actions \.button,\.direction-form \.modal-actions \.button \{ min-height:44px;/);
+  assert.match(css,/@media\(max-width:640px\)[\s\S]*?\.direction-answer-field \.check-field,\.direction-routine \.check-field \{ min-height:44px;/);
+  const questionnaire=renderModal({type:'direction-finder',learnerProfile:null,aiAvailable:true,aiDailyLimit:15,aiUsageCount:0},data);
+  assert.match(questionnaire,/class="direction-form-scroll"/);
+  assert.match(questionnaire,/class="direction-answer-field"/);
+  const result=renderModal({type:'direction-result',suggestion:{content:{summary:'Start small.',areas:[{name:'Math',reason:'Interest fit.',skills:[{name:'Algebra',description:'Practice.',reason:'Build basics.',tasks:[{title:'Solve five problems',description:'Start simply.',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:['Review before bed.']},usedFields:[]}},data);
+  assert.match(result,/class="direction-tree-scroll"/);
+  assert.match(result,/data-direction-create-submit/);
 });

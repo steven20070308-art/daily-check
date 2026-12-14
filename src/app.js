@@ -8,7 +8,7 @@ import { createActivity, undoActivity } from './services/activityService.js';
 import { buildStats } from './services/statsService.js';
 import { buildBossReviewFeedback, completeAnalogyReview } from './services/reviewService.js';
 import { archiveAnalogy, parseAnalogyMapping, restoreAnalogy, saveAnalogy } from './services/analogyService.js';
-import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelfCheckAnswer, recommendFamiliarContexts } from './services/firebaseAiService.js';
+import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelfCheckAnswer, recommendFamiliarContexts, suggestLearningDirections } from './services/firebaseAiService.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
 import { getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
@@ -37,6 +37,8 @@ import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, de
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
+import { buildDirectionInput, cleanLearnerProfile } from './domain/directionSuggestion.js';
+import { createDirectionSelection, undoDirectionCreation } from './services/directionCreationService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
 const app = document.querySelector('#app');
@@ -94,6 +96,7 @@ let cloudWriteInFlight = false;
 let applyingRemoteState = false;
 let pendingDemoTransfer = null;
 let aiUsageDisplay = { uid:'', date:'', count:null };
+let lastDirectionCreationUndo = null;
 let cloudDataDeletionInProgress = false;
 let lectureFiles = [];
 let lectureFilesNamespace = '';
@@ -216,16 +219,39 @@ function aiUsageNoteText(count, isGoogleUser) {
 function updateAiUsageNote() {
   const note = app.querySelector('[data-ai-usage-note]');
   if (note) note.textContent = aiUsageNoteText(modal?.aiUsageCount, Boolean(firebaseUser));
+  const directionNote=app.querySelector('[data-direction-quota]');
+  if(directionNote) directionNote.textContent=t('direction-finder-quota',{count:Math.max(0,(modal?.aiDailyLimit||15)-(modal?.aiUsageCount||0))},uiPreferences.language);
 }
 
 function setAiUsageDisplay(uid, date, count) {
   const previous = aiUsageDisplay.uid === uid && aiUsageDisplay.date === date ? aiUsageDisplay.count : null;
   const nextCount = previous === null ? count : Math.max(previous, count);
   aiUsageDisplay = { uid, date, count:nextCount };
-  if (firebaseUser?.uid === uid && modal?.type === 'ai' && modal.aiUsageDate === date) {
+  if (firebaseUser?.uid === uid && ['ai','direction-finder'].includes(modal?.type) && modal.aiUsageDate === date) {
     modal.aiUsageCount = nextCount;
     updateAiUsageNote();
   }
+}
+
+function directionAiAvailable() {
+  return navigator.onLine !== false && !offlineMode && !(offlineSessionUid && !firebaseUser);
+}
+
+function openDirectionFinder() {
+  const data=repository.load();
+  const uid=firebaseUser?.uid||'';
+  const date=dateKey(new Date(),data.profile.timezone);
+  let count=uid&&aiUsageDisplay.uid===uid&&aiUsageDisplay.date===date?aiUsageDisplay.count:null;
+  if(!uid&&count===null) {
+    try { const usage=JSON.parse(localStorage.getItem('analogy-rpg.ai-usage.v1.demo')||'null'); count=usage?.date===date?Number(usage.count)||0:0; } catch { count=0; }
+  }
+  modal={type:'direction-finder',learnerProfile:data.profile.learnerProfile||null,hasPreviousSuggestion:Boolean(data.profile.directionSuggestion),aiAvailable:directionAiAvailable(),aiUsageCount:count,aiUsageDate:date,aiDailyLimit:uid?50:15};
+  const opened=modal;
+  render();
+  if(uid&&count===null) void readAiUsageCount(uid,date).then((next)=>{
+    if(modal!==opened||firebaseUser?.uid!==uid)return;
+    setAiUsageDisplay(uid,date,next);
+  }).catch(()=>{});
 }
 
 function openAiGenerationModal() {
@@ -259,7 +285,7 @@ async function consumeAiRequest() {
       cloudDataDeletionInProgress,
       onUsageCount:({ uid, date:usageDate, count }) => setAiUsageDisplay(uid, usageDate, count),
       onReservation:({ uid, date:usageDate, count }) => {
-        if (modal?.type !== 'ai') return;
+        if (!['ai','direction-finder'].includes(modal?.type)) return;
         modal.aiUsageDate = usageDate;
         const current = aiUsageDisplay.uid === uid && aiUsageDisplay.date === usageDate ? aiUsageDisplay.count : count;
         modal.aiUsageCount = current;
@@ -626,7 +652,7 @@ function render() {
     storageWarning=!alreadyShown&&lastStorageWarningDate!==todayKey;
     if(storageWarning){lastStorageWarningDate=todayKey;try{localStorageArea?.setItem(warningKey,todayKey);invalidateStorageUsage(localStorageArea);}catch{/* The in-memory guard still prevents repeats. */}}
   }
-  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), storageWarning, storagePercent, storageUsageSummary:usageSummary, uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection, revision:repository.revision, cacheNamespace:repository.storageKey });
+  app.innerHTML = renderApp({ page: currentPage(), data, now, filters, mobileNavOpen, reminderVisible: currentPage() === 'today' && reminderIsDue(data, now, getDismissedReminderDate()), storageWarning, storagePercent, storageUsageSummary:usageSummary, uiPreferences, isGoogleUser: Boolean(firebaseUser || offlineSessionUid), offlineSessionState: offlineMode ? offlineUnconfirmed ? 'offline-unconfirmed' : 'offline' : offlineSessionUid && !firebaseUser ? 'checking' : '', cloudSyncStatus, cloudSyncMessage, canInstallPwa: Boolean(deferredInstallPrompt), importSnapshot: readImportSnapshotInfo(repository.storageKey), syncBackups: (firebaseUser?.uid || offlineSessionUid) ? readSyncBackupInfo(firebaseUser?.uid || offlineSessionUid) : [], lectureFiles, lectureStorageEstimate, settingsSection, revision:repository.revision, cacheNamespace:repository.storageKey, aiAvailable:directionAiAvailable() });
   positionHistoryHeatmap();
   const modalRoot = app.querySelector('#modal-root');
   if (modalRoot && modal !== lectureBatch) modalRoot.insertAdjacentHTML('beforebegin', renderLectureBatchIndicator(lectureBatch, uiPreferences.language));
@@ -1270,12 +1296,12 @@ async function logOut() {
   render();
 }
 
-function toast(message, tone = 'success') {
+function toast(message, tone = 'success', action = null) {
   const region = document.querySelector('#toast-region');
   if (!region) return;
-  region.innerHTML = `<div class="toast toast-${tone}">${escapeHtml(message)}</div>`;
+  region.innerHTML = `<div class="toast toast-${tone}"><span>${escapeHtml(message)}</span>${action?.label?` <button type="button" class="button button-secondary toast-action" data-action="${escapeHtml(action.action)}">${escapeHtml(action.label)}</button>`:''}</div>`;
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 3600);
+  toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, action?.label?12000:3600);
 }
 
 function showStorageFullDialog(error = null, trigger = document.activeElement) {
@@ -1520,6 +1546,25 @@ async function handleClick(event) {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
+  if (action === 'open-direction-finder') { openDirectionFinder(); return; }
+  if (action === 'view-direction-suggestion') {
+    const suggestion=repository.load().profile.directionSuggestion;
+    if (suggestion) { modal={type:'direction-result',suggestion,viewingOnly:true}; render(); }
+    return;
+  }
+  if (action === 'edit-direction-answers') { openDirectionFinder(); return; }
+  if (action === 'delete-direction-data') {
+    openConfirmation(t('direction-finder-delete',{},uiPreferences.language),t('direction-finder-delete-confirm',{},uiPreferences.language),{type:'delete-direction-data'});
+    return;
+  }
+  if (action === 'undo-direction-creation') {
+    if (!lastDirectionCreationUndo) return;
+    undoDirectionCreation(lastDirectionCreationUndo);
+    lastDirectionCreationUndo=null;
+    render();
+    toast(t('direction-finder-undo-done',{},uiPreferences.language));
+    return;
+  }
   if (action === 'storage-export') { downloadExport(); return; }
   if (action === 'storage-later') { closeStorageFullDialog(); return; }
   if (action === 'storage-clean') {
@@ -1709,7 +1754,7 @@ async function handleClick(event) {
       pendingDemoTransfer = null;
     }
     if (action === 'backdrop-close' && ['ai', 'analogy', 'lecture-loading'].includes(modal?.type)) return;
-    if (modal?.type === 'ai') aiGenerationController?.abort();
+    if (modal?.type === 'ai' || modal?.type === 'direction-finder') aiGenerationController?.abort();
     if (modal?.type === 'lecture-loading') {
       studyFileController?.abort();
       if (modal.stage === 'quiz') aiGenerationController?.abort();
@@ -2875,6 +2920,13 @@ async function runConfirmation() {
   const operation = modal?.operation;
   if (!operation) { modal = null; render(); return; }
   const importAdjustmentCount = operation.type === 'import-data' ? pendingImportAdjustmentCount : 0;
+  if (operation.type === 'delete-direction-data') {
+    updateProfile({learnerProfile:null,directionSuggestion:null});
+    modal=null;
+    render();
+    toast(t('direction-finder-delete-done',{},uiPreferences.language));
+    return;
+  }
   if (operation.type === 'close-ai-draft') {
     const returnTo=modal?.returnModal?.returnTo;
     if (returnTo?.type === 'quiz-result') openQuizResult(returnTo.quizSetId,returnTo.attemptId);
@@ -3064,6 +3116,128 @@ async function runConfirmation() {
     : `${operation.type === 'discard-quiz-attempt' ? '已離開測驗，未交卷的作答已捨棄。' : operation.type === 'delete-demo' ? '示範資料已清除。' : operation.type === 'reset-data' ? '示範資料已重設。' : operation.type === 'import-data' ? t('import-data-success',{},uiPreferences.language) : operation.type === 'restore-import-snapshot' ? '已還原匯入前的資料快照。' : operation.type === 'undo-activity' ? '練習紀錄已撤銷，XP 與相關進度已還原。' : '已完成更新。'}${importAdjustmentNotice}${undoAchievementMessage}`);
 }
 
+function collectDirectionProfile(form) {
+  const formData=new FormData(form);
+  const text=(key)=>String(formData.get(`answer_${key}`)||'').trim();
+  const fields={};
+  const multi=new Set(['goals','learningStyles']);
+  const keys=['ageRange','identity','education','workArea','interests','goals','goalNote','improvement','weeklyTime','learningStyles','other'];
+  for(const key of keys) {
+    let value;
+    if(multi.has(key)) value=formData.getAll(`answer_${key}`).map((item)=>String(item).trim()).filter(Boolean);
+    else if(key==='interests') value=text(key).split(/[、,，;；\n]/).map((item)=>item.trim()).filter(Boolean).slice(0,10);
+    else value=text(key);
+    fields[key]={value,includeInAi:form.elements[`include_${key}`]?.checked===true};
+  }
+  return cleanLearnerProfile({fields,updatedAt:new Date().toISOString()});
+}
+
+function collectDirectionSelection(form, suggestion) {
+  const formData=new FormData(form);
+  return {
+    areas:(suggestion?.content?.areas||[]).map((area,ai)=>({
+      selected:formData.has(`area_${ai}`), name:String(formData.get(`areaName_${ai}`)||area.name), reason:area.reason,
+      skills:(area.skills||[]).map((skill,si)=>({
+        selected:formData.has(`skill_${ai}_${si}`), name:String(formData.get(`skillName_${ai}_${si}`)||skill.name), description:skill.description,
+        tasks:(skill.tasks||[]).map((task,ti)=>({...task,selected:formData.has(`task_${ai}_${si}_${ti}`)})),
+      })),
+    })),
+    routineTips:(suggestion?.content?.routineTips||[]).map((title,i)=>({title,selected:formData.has(`routine_${i}`),skillId:String(formData.get(`routineSkill_${i}`)||'')})),
+  };
+}
+
+function updateDirectionSelectionControls(form, target=null) {
+  if(target?.matches?.('[data-direction-area]')&&!target.checked) {
+    form.querySelectorAll(`[data-area="${target.name.replace('area_','')}"]`).forEach((item)=>{item.checked=false;});
+  }
+  if(target?.matches?.('[data-direction-skill]')&&!target.checked) {
+    form.querySelectorAll(`[data-area="${target.dataset.area}"][data-skill="${target.name.split('_')[2]}"]`).forEach((item)=>{item.checked=false;});
+  }
+  const suggestion=modal?.suggestion?.content;
+  if(!suggestion)return;
+  for(const select of form.querySelectorAll('select[name^="routineSkill_"]')) {
+    const chosen=select.value;
+    select.querySelectorAll('option[value^="new:"]').forEach((option)=>option.remove());
+    suggestion.areas.forEach((area,ai)=>area.skills.forEach((skill,si)=>{
+      if(!form.elements[`area_${ai}`]?.checked||!form.elements[`skill_${ai}_${si}`]?.checked)return;
+      const value=`new:${ai}:${si}`;
+      const option=document.createElement('option');
+      option.value=value;
+      option.textContent=`${String(form.elements[`skillName_${ai}_${si}`]?.value||skill.name)} · ${t('direction-finder-suggested-skill',{},uiPreferences.language)}`;
+      select.append(option);
+      if(chosen===value)select.value=value;
+    }));
+    if(chosen.startsWith('new:')&&!select.querySelector(`option[value="${CSS.escape(chosen)}"]`))select.value='';
+  }
+  let count=0;
+  suggestion.areas.forEach((area,ai)=>{
+    const areaSelected=form.elements[`area_${ai}`]?.checked;
+    if(areaSelected)count+=1;
+    area.skills.forEach((skill,si)=>{
+      const skillSelected=areaSelected&&form.elements[`skill_${ai}_${si}`]?.checked;
+      if(skillSelected)count+=1;
+      if(skillSelected)skill.tasks.forEach((_,ti)=>{if(form.elements[`task_${ai}_${si}_${ti}`]?.checked)count+=1;});
+    });
+  });
+  (suggestion.routineTips||[]).forEach((_,i)=>{if(form.elements[`routine_${i}`]?.checked)count+=1;});
+  const button=form.querySelector('[data-direction-create-submit]');
+  if(button){button.textContent=t('direction-finder-create',{n:count},uiPreferences.language);button.disabled=count===0;}
+}
+
+async function generateDirectionSuggestion(form, learnerProfile) {
+  const built=buildDirectionInput(learnerProfile);
+  const status=form.querySelector('[data-direction-status]');
+  if(!Object.keys(built.input).length) {
+    if(status) status.textContent=t('direction-finder-empty',{},uiPreferences.language);
+    return;
+  }
+  updateProfile({learnerProfile});
+  if(modal?.type==='direction-finder')modal.learnerProfile=learnerProfile;
+  const requestModal=modal;
+  const aiRequest=await consumeAiRequest();
+  if(!aiRequest||aiRequest.blocked)return;
+  if(modal!==requestModal) { await finishAiRequest(aiRequest,'cancelled'); return; }
+  if(modal?.type==='direction-finder') {
+    modal.aiUsageCount=Math.max(Number(modal.aiUsageCount)||0,Number(aiRequest.count)||0);
+    updateAiUsageNote();
+  }
+  activeAiRequestCount+=1;
+  let requestSucceeded=false;
+  let timedOut=false;
+  const controller=new AbortController();
+  aiGenerationController=controller;
+  const waitReporter=createAiWaitReporter(()=>app.querySelector('[data-direction-status]'));
+  const timeoutId=window.setTimeout(()=>{timedOut=true;controller.abort();},120000);
+  form.setAttribute('aria-busy','true');
+  for(const button of form.querySelectorAll('button[type="submit"]')) button.disabled=true;
+  if(status)status.textContent=uiPreferences.language==='en'?'Preparing your suggestions…':'正在整理適合你的方向…';
+  try {
+    const content=await suggestLearningDirections(built.input,{signal:controller.signal,onRetryWait:waitReporter.onRetryWait,language:uiPreferences.language});
+    if(controller.signal.aborted) throw controller.signal.reason||new DOMException('AI request cancelled.','AbortError');
+    const labelKeys={ageRange:'direction-finder-age',identity:'direction-finder-identity',education:'direction-finder-education',workArea:'direction-finder-work-area',interests:'direction-finder-interests',goals:'direction-finder-goals',goalNote:'direction-finder-goal-note',improvement:'direction-finder-improvement',weeklyTime:'direction-finder-weekly-time',learningStyles:'direction-finder-learning-style',other:'direction-finder-other'};
+    const suggestion={createdAt:new Date().toISOString(),usedFields:built.usedFields.map((item)=>({key:item.key,label:labelKeys[item.key]})),content};
+    updateProfile({learnerProfile,directionSuggestion:suggestion});
+    requestSucceeded=true;
+    await finishAiRequest(aiRequest,'success');
+    modal={type:'direction-result',suggestion,aiAvailable:directionAiAvailable()};
+    render();
+  } catch(error) {
+    if(!requestSucceeded) await finishAiRequest(aiRequest,timedOut?'timeout':error?.name==='AbortError'?'cancelled':'failed');
+    if(modal?.type==='direction-finder') {
+      form.removeAttribute('aria-busy');
+      for(const button of form.querySelectorAll('button[type="submit"]')) button.disabled=false;
+      if(error instanceof StorageFullError||error?.code==='STORAGE_FULL') { showStorageFullDialog(error,form.querySelector('button[value="generate"]')); return; }
+      const message=timedOut?(uiPreferences.language==='en'?'AI request timed out. Your answers are still saved; try again.':'AI 建議超過 120 秒，已取消。問卷回答仍已保存，請再試一次。'):(error?.name==='AbortError'?(uiPreferences.language==='en'?'Request cancelled.':'已取消 AI 建議。'):(uiPreferences.language==='en'?'Could not generate suggestions. Please review your answers and try again.':(error?.message||'無法產生建議，請稍後再試。')));
+      if(status)status.textContent=message;
+    }
+  } finally {
+    window.clearTimeout(timeoutId);
+    waitReporter.stop();
+    if(aiGenerationController===controller)aiGenerationController=null;
+    activeAiRequestCount=Math.max(0,activeAiRequestCount-1);
+  }
+}
+
 async function handleSubmit(event) {
   const form = event.target.closest('form[data-form]');
   if (!form) return;
@@ -3077,6 +3251,26 @@ async function handleSubmit(event) {
   const formData = new FormData(form);
   const values = Object.fromEntries(formData.entries());
   try {
+    if(formType==='direction-profile') {
+      const learnerProfile=collectDirectionProfile(form);
+      const intent=event.submitter?.value||'save';
+      if(intent==='generate') { await generateDirectionSuggestion(form,learnerProfile); return; }
+      updateProfile({learnerProfile});
+      modal={...modal,learnerProfile};
+      render();
+      toast(uiPreferences.language==='en'?'Answers saved.':'問卷回答已保存。');
+      return;
+    }
+    if(formType==='direction-create') {
+      const suggestion=modal?.suggestion;
+      const created=createDirectionSelection(collectDirectionSelection(form,suggestion));
+      lastDirectionCreationUndo=created.ids;
+      modal=null;
+      location.hash='#/today';
+      render();
+      toast(t('direction-finder-created',{areas:created.attributes,skills:created.skills,tasks:created.quests},uiPreferences.language),'success',{label:t('direction-finder-undo',{},uiPreferences.language),action:'undo-direction-creation'});
+      return;
+    }
     if (formType === 'rename-lecture-file') {
       const namespace=currentLectureNamespace();
       const file=await lectureFileStore.get(String(values.id||''),namespace);
@@ -3384,6 +3578,14 @@ async function handleSubmit(event) {
       showFormFieldError(form, 'decayDays', t('skill-decay-validation',{days},uiPreferences.language));
       return;
     }
+    if(formType==='direction-create') {
+      toast(t('direction-finder-create-error',{reason:uiPreferences.language==='en'?'Check the selected names and skill assignments, then try again.':error.message},uiPreferences.language),'error');
+      return;
+    }
+    if(formType==='direction-profile') {
+      toast(uiPreferences.language==='en'?'Could not save the questionnaire. Please check the answers and try again.':(error.message||'問卷保存失敗，請檢查後再試。'),'error');
+      return;
+    }
     toast(error.message || '操作失敗，請檢查輸入內容。','error');
   }
 }
@@ -3391,6 +3593,11 @@ async function handleSubmit(event) {
 function handleInput(event) {
   const target = event.target;
   if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
+  if(target.closest('form[data-form="direction-profile"]')&&target.name?.startsWith('answer_')) {
+    const key=target.name.slice(7); const include=target.form?.elements[`include_${key}`];
+    if(include&&(target.type==='checkbox'?target.checked:Boolean(String(target.value||'').trim())))include.checked=true;
+  }
+  if(target.closest('form[data-form="direction-create"]')) { updateDirectionSelectionControls(target.closest('form'),target); return; }
   if (modal?.type === 'lecture-concepts') {
     if (target.matches('[data-study-apply-all]')) modal.applyAllContext = target.value;
     else if (target.matches('[data-study-lecture-name]')) modal.lectureName = target.value;
@@ -3488,6 +3695,11 @@ function syncActivityVerificationFields(form) {
 async function handleChange(event) {
   const target=event.target;
   if (target.closest('#modal-root form[data-form]')) modalFormDirty = true;
+  if(target.closest('form[data-form="direction-profile"]')&&target.name?.startsWith('answer_')) {
+    const key=target.name.slice(7); const include=target.form?.elements[`include_${key}`];
+    if(include&&(target.type==='checkbox'?target.checked:Boolean(String(target.value||'').trim())))include.checked=true;
+  }
+  if(target.closest('form[data-form="direction-create"]')) { updateDirectionSelectionControls(target.closest('form'),target); return; }
   if (['historyFrom','historyTo','historySkill','historyQuest'].includes(target.name)) filters.historyLimit = 50;
   if (['status','analogyDueOnly','skill','tag','lecture'].includes(target.name) && currentPage()==='analogies') filters.analogyLimit = 50;
   if (target.name==='taskSkill' && currentPage()==='tasks') filters.taskLimit = 50;
@@ -3651,7 +3863,7 @@ app.addEventListener('input',(event)=>{
 app.addEventListener('change',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['questId','analogyId','verificationType'].includes(event.target.name)) updateActivityXpPreview();
 });
-window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();syncAnalogyDueFilterFromLocation();historyHeatmapManuallyScrolled=false;historyHeatmapPointerDown=false;lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
+window.addEventListener('hashchange',()=>{if(modal?.type==='lecture-loading')studyFileController?.abort();if(modal?.type==='direction-finder')aiGenerationController?.abort();syncAnalogyDueFilterFromLocation();historyHeatmapManuallyScrolled=false;historyHeatmapPointerDown=false;lectureReviewSession=null;mobileNavOpen=false;modal=null;render();});
 window.addEventListener('beforeunload',(event)=>{
   if (!lectureBatch?.running || !lectureBatchPendingCount(lectureBatch)) return;
   event.preventDefault();

@@ -1259,3 +1259,44 @@ test('English demo task edits and global search use the stored English sample da
   assert.equal(repo.load().quests.find((quest) => quest.id === task.id).title, 'Build the sign-in model');
   assert.match(storage.getItem('analogy-rpg.mock-data.v1'), /Build the sign-in model/);
 });
+
+test('AI direction entry, questionnaire and result render localized, escaped and offline-safe',()=>{
+  const empty=structuredClone(data);
+  empty.attributes=[];empty.skills=[];empty.analogies=[];empty.quests=[];empty.activityLogs=[];empty.bossBattles=[];empty.quizSets=[];
+  const today=renderApp({page:'today',data:empty,now,aiAvailable:false});
+  assert.match(today,/不知道從哪開始？讓 AI 幫我想/);
+  assert.match(today,/需要連線才能使用 AI 建議/);
+  assert.match(today,/data-action="open-direction-finder" disabled/);
+  const settings=renderApp({page:'settings',data:empty,now,aiAvailable:false});
+  assert.match(settings,/學習方向問卷/);
+  const questionnaire=renderModal({type:'direction-finder',learnerProfile:null,aiAvailable:false,aiDailyLimit:15,aiUsageCount:0},empty);
+  assert.match(questionnaire,/AI 幫我找方向/);
+  assert.match(questionnaire,/勾選的內容會傳給 Google Gemini/);
+  assert.match(questionnaire,/data-form="direction-profile"/);
+  assert.match(questionnaire,/name="include_ageRange"/);
+  assert.match(questionnaire,/value="generate" disabled/);
+  assert.match(questionnaire,/需要連線才能使用 AI 建議/);
+  assert.match(questionnaire,/今日剩餘 15 次/);
+
+  const english=renderModal({type:'direction-finder',learnerProfile:null,aiAvailable:true,aiDailyLimit:50,aiUsageCount:0},empty,'en');
+  assert.match(english,/AI learning direction finder/);
+  assert.match(english,/Selected answers are sent to Google Gemini/);
+  assert.match(renderApp({page:'today',data:empty,now,uiPreferences:{theme:'light',language:'en'}}),/Not sure where to start\? Ask AI for ideas/);
+
+  const suggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'興趣'}],content:{summary:'<img src=x onerror=alert(1)>',areas:[{name:'藝術',reason:'原因',skills:[{name:'繪畫',description:'練習色彩',reason:'興趣相關',tasks:[{title:'畫一張色彩卡',description:'觀察三種配色',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
+  const result=renderModal({type:'direction-result',suggestion},empty);
+  assert.match(result,/這次 AI 參考了：興趣/);
+  assert.match(result,/name="areaName_0"/);
+  assert.match(result,/name="skillName_0_0"/);
+  assert.match(result,/data-direction-create-submit/);
+  assert.doesNotMatch(result,/<img src=x/);
+
+  empty.profile.learnerProfile={fields:{interests:{value:['繪畫'],includeInAi:true}},updatedAt:'2026-12-14T00:00:00.000Z'};
+  empty.profile.directionSuggestion=suggestion;
+  const savedSettings=renderApp({page:'settings',data:empty,now});
+  assert.match(savedSettings,/已保存 1 個欄位的回答/);
+  assert.match(savedSettings,/data-action="view-direction-suggestion"/);
+  assert.match(savedSettings,/data-action="delete-direction-data"/);
+  const savedResult=renderModal({type:'direction-result',suggestion,viewingOnly:true},empty);
+  assert.doesNotMatch(savedResult,/data-direction-create-submit/);
+});
