@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDirectionInput, cleanLearnerProfile, detectPersonalInfo, parseDirectionSuggestion, redactDirectionProfilePersonalInfo, serializeDirectionSuggestion, serializeLearnerProfile, validateDirectionSuggestion } from '../src/domain/directionSuggestion.js';
+import { buildDirectionInput, buildDirectionPrivacyCheck, cleanLearnerProfile, detectPersonalInfo, parseDirectionSuggestion, redactDirectionProfilePersonalInfo, serializeDirectionSuggestion, serializeLearnerProfile, validateDirectionSuggestion } from '../src/domain/directionSuggestion.js';
 import { suggestLearningDirectionsWithModel } from '../src/services/firebaseAiService.js';
 import { consumeAiQuotaRequest, finishAiQuotaRequest } from '../src/services/aiQuotaFlow.js';
 
@@ -65,12 +65,69 @@ test('personal information detector finds contact details while ignoring ordinar
     ['手機 0912-345-678','taiwan-mobile'],
     ['家裡電話 02-12345678','taiwan-landline'],
     ['身分證 A123456789','taiwan-id'],
-    ['網站 https://example.com/path','url'],
-    ['網站 www.example.tw','url'],
-    ['網頁 example.com','url'],
+    ['instagram.com/steven','personal-url'],
+    ['https://www.facebook.com/steven.lin','personal-url'],
+    ['fb.com/steven','personal-url'],
+    ['threads.net/@steven','personal-url'],
+    ['x.com/steven','personal-url'],
+    ['twitter.com/steven','personal-url'],
+    ['tiktok.com/@steven','personal-url'],
+    ['linkedin.com/in/steven','personal-url'],
+    ['github.com/steven20070308-art','personal-url'],
+    ['youtube.com/@steven','personal-url'],
+    ['youtube.com/channel/UC123','personal-url'],
+    ['line.me/ti/p/abc','personal-url'],
+    ['lin.ee/abc','personal-url'],
+    ['t.me/steven','personal-url'],
+    ['discord.gg/abc123','personal-url'],
+    ['dcard.tw/@steven','personal-url'],
+    ['bit.ly/3abcd','personal-url'],
+    ['reurl.cc/abc','personal-url'],
+    ['tinyurl.com/abc','personal-url'],
+    ['example.com/profile?id=123','personal-url'],
+    ['example.org/page?uid=123','personal-url'],
+    ['我的 IG 是 @steven','social-handle'],
+    ['IG：@steven_01','social-handle'],
+    ['IG @steven','social-handle'],
+    ['Instagram 帳號 steven_01','social-handle'],
+    ['Line ID：abc123','social-handle'],
+    ['LINE：abc123','social-handle'],
+    ['Discord：name#1234','social-handle'],
+    ['Threads @abc','social-handle'],
   ];
   for(const [value,type] of cases)assert.ok(detectPersonalInfo(value).some((item)=>item.types.includes(type)),value);
-  for(const value of ['大二','3–7 小時','Python 3.12','每天練習 20 分鐘'])assert.deepEqual(detectPersonalInfo(value),[],value);
+  for(const value of [
+    '常看 YouTube.com 的教學','python.org 文件','https://www.khanacademy.org/','用 Notion.so 做筆記','想上 Hahow.in 的課',
+    'www.coursera.org','python.org/3/tutorial','youtube.com/watch?v=abc123','我想學 Python 3.12','每週 3–7 小時',
+    '學號 112403001','2026-12-14 要期中考','Python 的 @decorator 用法','寄信用 @ 符號','IG 是一個社群平台',
+  ])assert.deepEqual(detectPersonalInfo(value),[],value);
+});
+
+test('privacy check identifies personal snippets while preserving the original opted-in input',()=>{
+  const learner=cleanLearnerProfile({fields:{
+    other:{value:'我的 IG 是 @steven，常看 YouTube.com 的教學',includeInAi:true},
+    improvement:{value:'Email test@example.com',includeInAi:false},
+  }});
+  const checked=buildDirectionPrivacyCheck(learner);
+  assert.equal(checked.input.other,'我的 IG 是 @steven，常看 YouTube.com 的教學');
+  assert.deepEqual(checked.detectedMatches.map(({key,value,type})=>({key,value,type})),[{key:'other',value:'@steven',type:'social-handle'}]);
+  assert.equal(redactDirectionProfilePersonalInfo(learner).fields.other.value,'我的 IG 是 〔已移除〕，常看 YouTube.com 的教學');
+});
+
+test('sending a flagged answer as-is preserves both the AI request text and saved answer',async()=>{
+  const learner=cleanLearnerProfile({fields:{other:{value:'我的 IG 是 @steven',includeInAi:true}}});
+  const savedAnswer=learner.fields.other.value;
+  const privacy=buildDirectionPrivacyCheck(learner);
+  let prompt='';
+  const suggestion={summary:'Start with one small step.',areas:[{name:'學習',reason:'依照提供資訊探索。',skills:[{name:'基礎探索',description:'開始探索主題。',reason:'低門檻開始。',tasks:[{title:'列出感興趣的主題',description:'寫下三個主題。',estimatedDurationMin:15,difficulty:'easy',cadence:'once'}]}]}],routineTips:[]};
+  const model={generateContent:async(value)=>{
+    prompt=value;
+    return {response:{text:()=>JSON.stringify(suggestion)}};
+  }};
+  await suggestLearningDirectionsWithModel(model,privacy.input);
+  assert.match(prompt,/我的 IG 是 @steven/);
+  assert.equal(learner.fields.other.value,savedAnswer);
+  assert.equal(privacy.input.other,savedAnswer);
 });
 
 test('redacting detected contact details updates only opted-in free-text answers',()=>{

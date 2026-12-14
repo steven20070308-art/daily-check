@@ -9,6 +9,24 @@ const FIELD_LABELS = {
   interests:'興趣', goals:'想達成的目標', goalNote:'目標補充說明', improvement:'想改善的事',
   weeklyTime:'每週可投入時間', learningStyles:'偏好的學習方式', other:'其他想讓 AI 知道的事',
 };
+export const PERSONAL_PAGE_URL_RULES = Object.freeze([
+  { domain:'instagram.com', path:'^/[^/?#]+' },
+  { domain:'facebook.com', path:'^/[^/?#]+' },
+  { domain:'fb.com', path:'^/[^/?#]+' },
+  { domain:'threads.net', path:'^/@[^/?#]+' },
+  { domain:'x.com', path:'^/[^/?#]+' },
+  { domain:'twitter.com', path:'^/[^/?#]+' },
+  { domain:'tiktok.com', path:'^/@[^/?#]+' },
+  { domain:'linkedin.com', path:'^/in/[^/?#]+' },
+  { domain:'github.com', path:'^/[^/?#]+' },
+  { domain:'youtube.com', path:'^/(?:@[^/?#]+|channel/[^/?#]+)' },
+  { domain:'line.me', path:'^/ti/[^/?#]+' },
+  { domain:'lin.ee', path:'^/[^/?#]+' },
+  { domain:'t.me', path:'^/[^/?#]+' },
+  { domain:'discord.gg', path:'^/[^/?#]+' },
+  { domain:'dcard.tw', path:'^/@[^/?#]+' },
+]);
+export const PERSONAL_URL_SHORTENER_DOMAINS = Object.freeze(['bit.ly','reurl.cc','tinyurl.com']);
 
 const PERSONAL_TEXT_FIELDS = new Set(['education','workArea','interests','goalNote','improvement','other']);
 const USED_FIELD_SEPARATOR = '|';
@@ -63,11 +81,37 @@ export function detectPersonalInfo(value) {
     ['taiwan-mobile',/(?<!\d)09(?:[\s-]?\d){8}(?!\d)/g],
     ['taiwan-landline',/(?<!\d)0[2-8](?:[\s-]?\d){7,8}(?!\d)/g],
     ['taiwan-id',/(?<![A-Z0-9])[A-Z]\d{9}(?!\d)/gi],
-    ['url',/\b(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@\w-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|edu|gov|tw|io|dev|app|co|me|info|biz)(?:\/[^\s<>"']*)?/gi],
+    ['url-candidate',/\b(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>"']*)?/gi],
   ];
   const matches=[];
   for(const [type,pattern] of patterns) for(const match of textValue.matchAll(pattern)) {
+    if(type==='url-candidate') {
+      const trimmed=match[0].replace(/[.,;!?，。；！）》】]+$/u,'');
+      const urlStart=match.index;
+      const urlEnd=urlStart+trimmed.length;
+      let parsed;
+      try { parsed=new URL(/^https?:\/\//i.test(trimmed)?trimmed:`https://${trimmed}`); } catch { continue; }
+      const host=parsed.hostname.toLowerCase().replace(/^www\./,'');
+      const hasPersonalQuery=[...parsed.searchParams.keys()].some((key)=>['id','uid','user','profile','email','phone','token','invite'].includes(key.toLowerCase()));
+      const shortener=PERSONAL_URL_SHORTENER_DOMAINS.includes(host)&&parsed.pathname.length>1;
+      const personalPage=PERSONAL_PAGE_URL_RULES.some((rule)=>host===rule.domain&&new RegExp(rule.path,'i').test(parsed.pathname));
+      if(hasPersonalQuery||shortener||personalPage)matches.push({type:'personal-url',types:['personal-url'],start:urlStart,end:urlEnd,value:trimmed});
+      continue;
+    }
     matches.push({type,start:match.index,end:match.index+match[0].length,value:match[0]});
+  }
+  const socialNames='(?:IG|Instagram|Threads|Twitter|X|TikTok|FB|Facebook|Line|LINE|Discord|Dcard)';
+  const handle='@[\\p{L}\\p{N}_.-]+';
+  const namedHandle='[\\p{L}\\p{N}_.-]+#\\d{4}';
+  const plainHandle='[\\p{L}\\p{N}_.-]+';
+  const socialPattern=new RegExp(
+    `\\b${socialNames}\\b(?:\\s*(?:帳號(?:名稱)?|ID)\\s*[:：]?\\s*(${handle}|${plainHandle})|\\s*[:：]\\s*(${handle}|${namedHandle}|${plainHandle})|\\s+(?:是|為)\\s*[:：]?\\s*(${handle})|\\s+(${handle}|${namedHandle}))`,
+    'giu',
+  );
+  for(const match of textValue.matchAll(socialPattern)) {
+    const accountValue=match.slice(1).find(Boolean);
+    const start=match.index+match[0].lastIndexOf(accountValue);
+    matches.push({type:'social-handle',types:['social-handle'],start,end:start+accountValue.length,value:accountValue});
   }
   matches.sort((a,b)=>a.start-b.start||b.end-a.end);
   const merged=[];
@@ -80,6 +124,19 @@ export function detectPersonalInfo(value) {
     } else merged.push({...match,types:[match.type]});
   }
   return merged;
+}
+
+export function buildDirectionPrivacyCheck(learnerProfile) {
+  const built=buildDirectionInput(learnerProfile);
+  const textFields=new Set(['education','workArea','interests','goalNote','improvement','other']);
+  const detectedMatches=[];
+  for(const [key,value] of Object.entries(built.input)) {
+    if(!textFields.has(key))continue;
+    for(const item of (Array.isArray(value)?value:[value])) {
+      for(const match of detectPersonalInfo(item))detectedMatches.push({key,...match});
+    }
+  }
+  return { ...built, detectedMatches, detectedFields:[...new Set(detectedMatches.map((item)=>item.key))] };
 }
 
 function replaceMatches(value,matches,marker='〔已移除〕') {

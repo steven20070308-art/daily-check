@@ -1282,13 +1282,26 @@ test('AI direction entry, questionnaire and result render localized, escaped and
   assert.match(english,/AI learning direction finder/);
   assert.match(english,/Selected answers are sent to Google Gemini/);
   assert.match(renderApp({page:'today',data:empty,now,uiPreferences:{theme:'light',language:'en'}}),/Not sure where to start\? Ask AI for ideas/);
-  const privacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other','interests']},empty);
+  const privacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other','interests'],detectedMatches:[{key:'other',value:'@steven',type:'social-handle'},{key:'interests',value:'0912-345-678',type:'taiwan-mobile'}]},empty);
   assert.match(privacyWarning,/其他想讓 AI 知道的事、興趣/);
+  assert.match(privacyWarning,/@steven（社群帳號）/);
+  assert.match(privacyWarning,/0912-345-678（手機號碼）/);
+  assert.match(privacyWarning,/data-action="direction-redact-send"/);
+  assert.match(privacyWarning,/data-action="direction-allow-send"/);
   assert.match(privacyWarning,/自動移除後送出/);
+  assert.match(privacyWarning,/這不是個資，照原樣送出/);
   assert.match(privacyWarning,/返回修改/);
-  const englishPrivacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other']},empty,'en');
+  assert.ok(privacyWarning.indexOf('data-action="direction-redact-send"')<privacyWarning.indexOf('data-action="direction-allow-send"'));
+  assert.ok(privacyWarning.indexOf('data-action="direction-allow-send"')<privacyWarning.indexOf('data-action="edit-direction-answers"'));
+  const longDetectedUrl=`https://instagram.com/${'a'.repeat(40)}`;
+  const truncatedWarning=renderModal({type:'direction-personal-info',detectedMatches:[{key:'other',value:longDetectedUrl,type:'personal-url'}]},empty);
+  assert.ok(truncatedWarning.includes(`${longDetectedUrl.slice(0,30)}…（個人網址）`));
+  assert.doesNotMatch(truncatedWarning,/a{31}/);
+  const englishPrivacyWarning=renderModal({type:'direction-personal-info',detectedFields:['other'],detectedMatches:[{key:'other',value:'@steven',type:'social-handle'}]},empty,'en');
   assert.match(englishPrivacyWarning,/Anything else for the AI to know/);
   assert.match(englishPrivacyWarning,/Remove it and send/);
+  assert.match(englishPrivacyWarning,/This is not personal information; send as is/);
+  assert.match(englishPrivacyWarning,/social handle/);
 
   const suggestion={createdAt:'2026-12-14T00:00:00.000Z',usedFields:[{key:'interests',label:'興趣'}],content:{summary:'<img src=x onerror=alert(1)>',areas:[{name:'藝術',reason:'原因',skills:[{name:'繪畫',description:'練習色彩',reason:'興趣相關',tasks:[{title:'畫一張色彩卡',description:'觀察三種配色',estimatedDurationMin:15,difficulty:'easy',cadence:'weekly'}]}]}],routineTips:[]}};
   const result=renderModal({type:'direction-result',suggestion},empty);

@@ -1075,7 +1075,14 @@ Object.assign(messageTemplates, {
   'direction-finder-personal-info-title': { zh:'請先檢查這些欄位', en:'Review these answers first' },
   'direction-finder-personal-info-warning': { zh:'以下欄位看起來含有個人聯絡資訊：{fields}。建議移除後再送出。', en:'These fields appear to contain personal contact information: {fields}. Remove it before sending.' },
   'direction-finder-redact-send': { zh:'自動移除後送出', en:'Remove it and send' },
+  'direction-finder-send-as-is': { zh:'這不是個資，照原樣送出', en:'This is not personal information; send as is' },
   'direction-finder-return-edit': { zh:'返回修改', en:'Return to edit' },
+  'direction-finder-type-email': { zh:'Email', en:'email address' },
+  'direction-finder-type-mobile': { zh:'手機號碼', en:'mobile number' },
+  'direction-finder-type-landline': { zh:'市話', en:'landline number' },
+  'direction-finder-type-id': { zh:'身分證字號', en:'national ID number' },
+  'direction-finder-type-url': { zh:'個人網址', en:'personal URL' },
+  'direction-finder-type-social': { zh:'社群帳號', en:'social handle' },
   'direction-finder-redacted-marker': { zh:'〔已移除〕', en:'[Removed]' },
 });
 

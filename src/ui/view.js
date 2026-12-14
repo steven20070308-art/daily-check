@@ -1007,7 +1007,14 @@ export function renderModal(modal, data, language = 'zh-TW', lectureFiles = []) 
   if(modal.type==='direction-personal-info') {
     const labels={education:'direction-finder-education',workArea:'direction-finder-work-area',interests:'direction-finder-interests',goalNote:'direction-finder-goal-note',improvement:'direction-finder-improvement',other:'direction-finder-other'};
     const fields=(modal.detectedFields||[]).map((key)=>t(labels[key]||key,{},language)).join(language==='en'?', ':'、');
-    return wrap(t('direction-finder-personal-info-title',{},language),'',`<div class="direction-personal-info"><p role="alert">${escapeHtml(t('direction-finder-personal-info-warning',{fields},language))}</p><div class="modal-actions"><button type="button" class="button button-secondary" data-action="edit-direction-answers">${escapeHtml(t('direction-finder-return-edit',{},language))}</button><button type="button" class="button button-primary" data-action="direction-redact-send">${escapeHtml(t('direction-finder-redact-send',{},language))}</button></div></div>`);
+    const typeLabels={'email':'direction-finder-type-email','taiwan-mobile':'direction-finder-type-mobile','taiwan-landline':'direction-finder-type-landline','taiwan-id':'direction-finder-type-id','personal-url':'direction-finder-type-url','social-handle':'direction-finder-type-social'};
+    const details=(modal.detectedMatches||[]).map((match)=>{
+      const field=t(labels[match.key]||match.key,{},language);
+      const fragment=Array.from(String(match.value||'')).slice(0,30).join('')+(Array.from(String(match.value||'')).length>30?'…':'');
+      const types=(match.types||[match.type]).map((type)=>t(typeLabels[type]||type,{},language)).join(language==='en'?', ':'、');
+      return `<li>${escapeHtml(`${field}：${fragment}（${types}）`)}</li>`;
+    }).join('');
+    return wrap(t('direction-finder-personal-info-title',{},language),'',`<div class="direction-personal-info"><p role="alert">${escapeHtml(t('direction-finder-personal-info-warning',{fields},language))}</p><ul>${details}</ul><div class="modal-actions"><button type="button" class="button button-primary" data-action="direction-redact-send">${escapeHtml(t('direction-finder-redact-send',{},language))}</button><button type="button" class="button button-secondary" data-action="direction-allow-send">${escapeHtml(t('direction-finder-send-as-is',{},language))}</button><button type="button" class="button button-secondary" data-action="edit-direction-answers">${escapeHtml(t('direction-finder-return-edit',{},language))}</button></div></div>`);
   }
   if(modal.type==='sync-conflict') {
     const local=data||modal.localState||{};const remote=modal.remoteState||{};

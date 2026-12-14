@@ -38,7 +38,7 @@ import { analogyVerificationEntryAction, calculateQuizScore, calculateQuizXp, de
 import { consumeAiQuotaRequest, finishAiQuotaRequest, releaseAiQuotaReservation, runAiQuotaBatch } from './services/aiQuotaFlow.js';
 import { hasCustomDemoContent, buildPersonalDemoTransfer } from './domain/demoTransfer.js';
 import { abandonBossBattle, createBossBattle, getBossState, settleBossBattles, summarizeBossAttackResults, updateBossBattleDeadline } from './services/bossBattleService.js';
-import { buildDirectionInput, cleanLearnerProfile, detectPersonalInfo, parseDirectionSuggestion, parseLearnerProfile, redactDirectionProfilePersonalInfo } from './domain/directionSuggestion.js';
+import { buildDirectionInput, buildDirectionPrivacyCheck, cleanLearnerProfile, parseDirectionSuggestion, parseLearnerProfile, redactDirectionProfilePersonalInfo } from './domain/directionSuggestion.js';
 import { createDirectionSelection, undoDirectionCreation } from './services/directionCreationService.js';
 import { AUTH_CONFIRMATION_TIMEOUT_MS, chooseStartupSession, clearGoogleSessionMarkers, clearLastGoogleUser, clearLastGoogleUserAfterAuthNull, clearPendingOfflineLogout, endGoogleSessionOnDevice, hasLocalGoogleUserData, isOfflineAuthFailure, isOfflineNetworkAction, markOfflineSyncPending, readLastGoogleUser, readPendingOfflineLogout, resolveAuthConfirmationTimeout, resolveOfflineAccountTransition, saveLastGoogleUser, shouldKeepLocalSessionAfterAuthError } from './domain/offlineSession.js';
 
@@ -1574,7 +1574,21 @@ async function handleClick(event) {
     modal=finderModal;
     render();
     const form=app.querySelector('form[data-form="direction-profile"]');
-    if(form)await generateDirectionSuggestion(form,learnerProfile);
+    if(form)await generateDirectionSuggestion(form,learnerProfile,{skipPrivacyCheck:true});
+    return;
+  }
+  if (action === 'direction-allow-send') {
+    const learnerProfile=modal?.learnerProfile;
+    if(!learnerProfile)return;
+    const data=repository.load();
+    const uid=firebaseUser?.uid||'';
+    const date=dateKey(new Date(),data.profile.timezone);
+    const finderModal={...modal,type:'direction-finder',learnerProfile,hasPreviousSuggestion:Boolean(parseDirectionSuggestion(data.profile.directionSuggestion)),aiAvailable:directionAiAvailable(),aiUsageCount:modal.aiUsageCount,aiUsageDate:date,aiDailyLimit:uid?50:15};
+    updateProfile({learnerProfile});
+    modal=finderModal;
+    render();
+    const form=app.querySelector('form[data-form="direction-profile"]');
+    if(form)await generateDirectionSuggestion(form,learnerProfile,{skipPrivacyCheck:true});
     return;
   }
   if (action === 'delete-direction-data') {
@@ -3219,17 +3233,16 @@ function updateDirectionSelectionControls(form, target=null) {
   if(button){button.textContent=t('direction-finder-create',{n:count},uiPreferences.language);button.disabled=count===0;}
 }
 
-async function generateDirectionSuggestion(form, learnerProfile) {
+async function generateDirectionSuggestion(form, learnerProfile,{skipPrivacyCheck=false}={}) {
   const built=buildDirectionInput(learnerProfile);
   const status=form.querySelector('[data-direction-status]');
   if(!Object.keys(built.input).length) {
     if(status) status.textContent=t('direction-finder-empty',{},uiPreferences.language);
     return;
   }
-  const fieldLabels={education:'direction-finder-education',workArea:'direction-finder-work-area',interests:'direction-finder-interests',goalNote:'direction-finder-goal-note',improvement:'direction-finder-improvement',other:'direction-finder-other'};
-  const detectedFields=Object.entries(built.input).filter(([key,value])=>Object.hasOwn(fieldLabels,key)&&((Array.isArray(value)?value:[value]).some((item)=>detectPersonalInfo(item).length))).map(([key])=>key);
-  if(detectedFields.length) {
-    modal={...modal,type:'direction-personal-info',learnerProfile,redactedLearnerProfile:redactDirectionProfilePersonalInfo(learnerProfile,{marker:t('direction-finder-redacted-marker',{},uiPreferences.language)}),detectedFields,aiAvailable:directionAiAvailable()};
+  const privacyCheck=buildDirectionPrivacyCheck(learnerProfile);
+  if(!skipPrivacyCheck&&privacyCheck.detectedMatches.length) {
+    modal={...modal,type:'direction-personal-info',learnerProfile,redactedLearnerProfile:redactDirectionProfilePersonalInfo(learnerProfile,{marker:t('direction-finder-redacted-marker',{},uiPreferences.language)}),detectedFields:privacyCheck.detectedFields,detectedMatches:privacyCheck.detectedMatches,aiAvailable:directionAiAvailable()};
     render();
     return;
   }
