@@ -15,7 +15,7 @@ import { archiveQuest, saveQuest, setQuestStatus } from './services/questService
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
 import { escapeHtml, renderApp, renderLogin, renderAppUpdateBanner, renderLectureBatchIndicator, renderModal, renderSearchResults, renderStorageFullDialog } from './ui/view.js';
-import { readUiPreferences, writeUiPreferences } from './domain/uiPreferences.js';
+import { readUiPreferences, resolveUiTheme, writeUiPreferences } from './domain/uiPreferences.js';
 import { quizText, t, translateRenderedApp, translateText } from './domain/localization.js';
 import { observeGoogleAuth, signInWithGoogle, signOutGoogle } from './services/firebaseAuthService.js';
 import { reminderIsDue } from './services/reminderService.js';
@@ -55,6 +55,7 @@ let historyHeatmapManuallyScrolled = false;
 let historyHeatmapPointerDown = false;
 let toastTimer = 0;
 let uiPreferences = readUiPreferences();
+const systemColorScheme = window.matchMedia?.('(prefers-color-scheme: dark)') || null;
 let firebaseUser = null;
 let authReady = false;
 let offlineSessionUid = '';
@@ -574,7 +575,7 @@ function render() {
   const previousDialogFocus = previousDialog?.contains(document.activeElement) ? describeFocusTarget(document.activeElement) : null;
   if (modal && !mountedModal && !modalOpener) modalOpener = describeFocusTarget(document.activeElement);
   uiPreferences = readUiPreferences();
-  document.documentElement.dataset.theme = uiPreferences.theme;
+  applyUiTheme();
   document.documentElement.lang = uiPreferences.language;
   if (!authReady && !readDemoSession() && !offlineSessionUid) {
     app.innerHTML = `<div class="boot-screen"><span class="boot-mark">✦</span><p>${escapeHtml(authChecking ? t('auth-checking-account',{},uiPreferences.language) : '正在連線登入服務…')}</p></div>`;
@@ -648,6 +649,13 @@ function render() {
     app.insertAdjacentHTML('afterbegin', `<aside class="memory-storage-warning" role="alert">${escapeHtml(t('storage-memory-warning',{},uiPreferences.language))}</aside>`);
   }
   mountAppUpdateBanner();
+}
+
+function applyUiTheme() {
+  const theme = resolveUiTheme(uiPreferences.theme, Boolean(systemColorScheme?.matches));
+  document.documentElement.dataset.theme = theme;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = theme === 'dark' ? '#172121' : '#f4f6f4';
 }
 
 function positionHistoryHeatmap() {
@@ -3549,7 +3557,7 @@ async function handleChange(event) {
     return;
   }
   if (target.matches('[data-ui-theme]')) {
-    uiPreferences = writeUiPreferences(localStorage, { ...uiPreferences, theme: target.checked ? 'dark' : 'light' });
+    uiPreferences = writeUiPreferences(localStorage, { ...uiPreferences, theme: target.value });
     render();
     return;
   }
@@ -3631,6 +3639,11 @@ app.addEventListener('touchmove',(event)=>{if(event.target.closest('.heatmap-scr
 app.addEventListener('scroll',(event)=>{if(event.target.matches?.('.heatmap-scroll')&&historyHeatmapPointerDown)historyHeatmapManuallyScrolled=true;},true);
 app.addEventListener('input',handleInput);
 app.addEventListener('change',handleChange);
+const handleSystemThemeChange = () => {
+  if (uiPreferences.theme === 'system') applyUiTheme();
+};
+if (systemColorScheme?.addEventListener) systemColorScheme.addEventListener('change', handleSystemThemeChange);
+else systemColorScheme?.addListener?.(handleSystemThemeChange);
 document.addEventListener('keydown',handleModalKeydown);
 app.addEventListener('input',(event)=>{
   if(event.target.closest('form[data-form="activity"]')&&['durationMin','verificationTypeOther'].includes(event.target.name)) updateActivityXpPreview();

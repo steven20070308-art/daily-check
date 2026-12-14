@@ -1,9 +1,14 @@
 export const UI_PREFERENCES_KEY = 'analogy-rpg-ui-preferences-v1';
-export const DEFAULT_UI_PREFERENCES = Object.freeze({ theme: 'light', language: 'zh-TW' });
+export const DEFAULT_UI_PREFERENCES = Object.freeze({ theme: 'system', language: 'zh-TW' });
+
+export function resolveUiTheme(preference = 'system', systemPrefersDark = false) {
+  if (preference === 'dark' || preference === 'light') return preference;
+  return systemPrefersDark ? 'dark' : 'light';
+}
 
 export function normalizeUiPreferences(value = {}) {
   return {
-    theme: value.theme === 'dark' ? 'dark' : 'light',
+    theme: ['system', 'dark', 'light'].includes(value.theme) ? value.theme : 'system',
     language: ['zh-TW', 'en', 'de', 'ja', 'ko', 'fr', 'id', 'es', 'pt-BR'].includes(value.language) ? value.language : 'zh-TW',
   };
 }

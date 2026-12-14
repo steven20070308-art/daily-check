@@ -1,0 +1,11 @@
+light / today: 0 contrast issue(s)
+light / analogies: 0 contrast issue(s)
+light / bosses: 0 contrast issue(s)
+light / history: 0 contrast issue(s)
+light / settings: 0 contrast issue(s)
+dark / today: 0 contrast issue(s)
+dark / analogies: 0 contrast issue(s)
+dark / bosses: 0 contrast issue(s)
+dark / history: 0 contrast issue(s)
+dark / settings: 0 contrast issue(s)
+Screenshots: C:\Users\StevenChang6\OneDrive\桌面\project B\daily-check-github\artifacts\contrast-check

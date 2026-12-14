@@ -75,11 +75,13 @@ test('appearance preferences normalize, persist, and recover from invalid stored
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
   };
-  assert.deepEqual(normalizeUiPreferences({ theme: 'neon', language: 'xx' }), { theme: 'light', language: 'zh-TW' });
+  assert.deepEqual(normalizeUiPreferences({ theme: 'neon', language: 'xx' }), { theme: 'system', language: 'zh-TW' });
+  assert.deepEqual(normalizeUiPreferences({ theme: 'light' }), { theme: 'light', language: 'zh-TW' });
+  assert.deepEqual(normalizeUiPreferences({ theme: 'dark' }), { theme: 'dark', language: 'zh-TW' });
   assert.deepEqual(writeUiPreferences(storage, { theme: 'dark', language: 'pt-BR' }), { theme: 'dark', language: 'pt-BR' });
   assert.deepEqual(readUiPreferences(storage), { theme: 'dark', language: 'pt-BR' });
   values.set(UI_PREFERENCES_KEY, '{bad json');
-  assert.deepEqual(readUiPreferences(storage), { theme: 'light', language: 'zh-TW' });
+  assert.deepEqual(readUiPreferences(storage), { theme: 'system', language: 'zh-TW' });
 });
 
 test('interface phrases and formatted dates use the selected locale', () => {
