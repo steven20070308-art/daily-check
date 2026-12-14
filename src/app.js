@@ -12,7 +12,7 @@ import { extractStudyConcepts, generateAiAnalogy, generateLectureQuiz, gradeSelf
 import { friendlyAiError } from './services/friendlyAiError.js';
 import { saveDirectionQuestionnaire } from './services/directionQuestionnaireFlow.js';
 import { deleteUserCloudData, incrementAiUsageCount, isLocalStateNewer, noteWatchedUserData, readAiUsageCount, readUserData, watchUserData, writeUserData } from './services/firestoreSyncService.js';
-import { getPersistedSyncConflictAction, getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, shouldUploadLocalOverEmptyRemote } from './services/syncState.js';
+import { getPersistedSyncConflictAction, getSyncConflictChoicePolicy, hasAccountRecords, hasLocalSyncData, hasSyncedUserData, isCloudDeletionPending, mergeSyncTombstones, needsEmptySyncChoiceConfirmation, sameSyncedState, saveSystemProfileIdentity, shouldApplyRemoteWhenLocalEmpty, shouldIgnoreWatchedState, shouldUploadLocalOverEmptyRemote } from './services/syncState.js';
 import { archiveQuest, saveQuest, setQuestStatus } from './services/questService.js';
 import { clearImportSnapshot, deleteDemoAccount, exportUserData, formatXpImportAdjustmentPreview, getXpImportAdjustments, importUserData, prepareUserDataImport, readImportSnapshotInfo, resetDemoData, restoreImportSnapshot, saveImportSnapshot, updateProfile } from './services/profileService.js';
 import { archiveAttribute, getSkillArchiveImpact, moveAttribute, saveAttribute, saveSkill, setSkillArchived } from './services/skillService.js';
@@ -781,11 +781,18 @@ async function initializeUserSync(user) {
       return;
     }
     if (remote?.ownerUid && remote.ownerUid !== user.uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
+    if (isCloudDeletionPending(remote)) {
+      cloudSyncActive = false;
+      cloudSyncStatus = 'error';
+      cloudSyncMessage = t('delete-cloud-retry',{},uiPreferences.language);
+      render();
+      return;
+    }
     if (remote?.deleted) {
       // A deletion marker prevents an old device snapshot from being uploaded again.
       await clearLocalAccountData(user.uid);
       localState = ensureLocalProfileIdentity(user, repository.load());
-      const written = await writeUserData(user.uid, localState, { previousState: remote.state, expectedRevision: remote.revision });
+      const written = await writeUserData(user.uid, localState, { previousState: remote.state, expectedRevision: remote.revision, allowDeletedReinitialize:true });
       cloudRevision = written.revision;
       cloudBaseState = structuredClone(localState);
       writeSyncMeta(user.uid, { pending: false, lastSyncedRevision: cloudRevision, lastSyncedAt: written.updatedAt });
@@ -855,6 +862,13 @@ async function initializeUserSync(user) {
     }
     cloudUnsubscribe = await watchUserData(user.uid, async (payload) => {
       if (!payload?.state || payload.ownerUid !== user.uid) return;
+      if (isCloudDeletionPending(payload)) {
+        cloudSyncActive = false;
+        cloudSyncStatus = 'error';
+        cloudSyncMessage = t('delete-cloud-retry',{},uiPreferences.language);
+        render();
+        return;
+      }
       if (payload.deleted) {
         cloudSyncActive = false;
         window.clearTimeout(cloudSyncTimer);
@@ -3038,10 +3052,10 @@ async function deleteGoogleCloudData() {
     if (loginError) toast(loginError,'error');
   } catch (error) {
     cloudSyncStatus = 'error';
-    cloudSyncMessage = error.message || t('delete-cloud-failed',{},uiPreferences.language);
+    cloudSyncMessage = t('delete-cloud-retry',{},uiPreferences.language);
     modal = null;
     render();
-    toast(`${t('delete-cloud-failed',{},uiPreferences.language)} ${cloudSyncMessage}`,'error');
+    toast(cloudSyncMessage,'error');
   } finally {
     cloudDataDeletionInProgress = false;
   }

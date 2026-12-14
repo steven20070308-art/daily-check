@@ -90,13 +90,13 @@ function emptyUserState(profile = null, meta = {}) {
   };
 }
 
-function deletionMarker(uid) {
-  return { ownerUid: uid, schemaVersion: 2, storageMode: 'deleted', updatedAt: new Date().toISOString(), revision: makeRevision() };
+function deletionMarker(uid, deletionPending = true) {
+  return { ownerUid: uid, schemaVersion: 2, storageMode: 'deleted', deletionPending, updatedAt: new Date().toISOString(), revision: makeRevision() };
 }
 
-async function writeDeletionMarker(db, sdk, uid, expectedRevision = null, lockId = '', replaceLegacy = false) {
+async function writeDeletionMarker(db, sdk, uid, expectedRevision = null, lockId = '', replaceLegacy = false, deletionPending = true) {
   const ref = rootRef(db, sdk, uid);
-  const marker = deletionMarker(uid);
+  const marker = deletionMarker(uid, deletionPending);
   await sdk.runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref);
     const current = snapshot.exists() ? snapshot.data() : null;
@@ -112,33 +112,36 @@ async function writeDeletionMarker(db, sdk, uid, expectedRevision = null, lockId
   return marker;
 }
 
-export async function deleteUserCloudData(uid) {
+export async function deleteUserCloudData(uid, clientOverride = null) {
   if (!uid) throw new Error('找不到目前 Google 帳號，無法刪除雲端資料。');
-  const { db, firestoreSdk: sdk } = await getFirestoreClient();
+  const { db, firestoreSdk: sdk } = clientOverride || await getFirestoreClient();
   const root = rootRef(db, sdk, uid);
   const rootSnapshot = await sdk.getDoc(root);
   const initialMeta = rootSnapshot.exists() ? rootSnapshot.data() : null;
-  let expectedRevision = null;
+  let expectedRevision = initialMeta?.revision || null;
   let lockId = '';
-  let preserveDeletionMarker = initialMeta?.storageMode === 'deleted';
+  let pendingMarkerWritten = initialMeta?.storageMode === 'deleted' && initialMeta.deletionPending === true;
 
-  if (initialMeta && initialMeta.storageMode !== 'deleted') {
-    if (initialMeta.schemaVersion === 1 && initialMeta.state && typeof initialMeta.state === 'object') {
-      const marker = await writeDeletionMarker(db, sdk, uid, null, '', true);
-      expectedRevision = marker.revision;
-      preserveDeletionMarker = true;
-    } else {
-      expectedRevision = initialMeta.revision || null;
-    }
-    lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: Number(initialMeta.appSchemaVersion) || 1 });
-  } else if (initialMeta) {
+  if (!pendingMarkerWritten && initialMeta?.schemaVersion === 1 && initialMeta.state && typeof initialMeta.state === 'object') {
+    const marker = await writeDeletionMarker(db, sdk, uid, null, '', true, true);
+    expectedRevision = marker.revision;
+    pendingMarkerWritten = true;
+  } else if (!pendingMarkerWritten && initialMeta && initialMeta.storageMode !== 'deleted') {
     expectedRevision = initialMeta.revision || null;
     lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: Number(initialMeta.appSchemaVersion) || 1 });
-  } else if (!initialMeta) {
-    const marker = await writeDeletionMarker(db, sdk, uid);
-    preserveDeletionMarker = true;
+    try {
+      const marker = await writeDeletionMarker(db, sdk, uid, expectedRevision, lockId, false, true);
+      expectedRevision = marker.revision;
+      lockId = '';
+      pendingMarkerWritten = true;
+    } catch (error) {
+      await releaseRootWriteLock(db, sdk, uid, lockId);
+      throw error;
+    }
+  } else if (!pendingMarkerWritten) {
+    const marker = await writeDeletionMarker(db, sdk, uid, expectedRevision, '', false, true);
     expectedRevision = marker.revision;
-    lockId = await acquireRootWriteLock(db, sdk, uid, expectedRevision, { schemaVersion: 1 });
+    pendingMarkerWritten = true;
   }
 
   try {
@@ -147,7 +150,6 @@ export async function deleteUserCloudData(uid) {
       const collectionRef = sdk.collection(db, 'users', uid, collectionName);
       let cursor = null;
       while (true) {
-        if (lockId) await renewRootWriteLock(db, sdk, uid, expectedRevision, lockId);
         const constraints = [sdk.orderBy(sdk.documentId()), sdk.limit(400)];
         if (cursor) constraints.push(sdk.startAfter(cursor));
         const snapshot = await sdk.getDocs(sdk.query(collectionRef, ...constraints));
@@ -160,18 +162,16 @@ export async function deleteUserCloudData(uid) {
       }
     }
     const profileRef = userDoc(db, sdk, uid, 'profile', 'current');
-    if (lockId) await renewRootWriteLock(db, sdk, uid, expectedRevision, lockId);
     if ((await sdk.getDoc(profileRef)).exists()) {
       const batch = sdk.writeBatch(db);
       batch.delete(profileRef);
       await batch.commit();
       deletedCount += 1;
     }
-    if (lockId) await writeDeletionMarker(db, sdk, uid, expectedRevision, lockId);
+    await writeDeletionMarker(db, sdk, uid, expectedRevision, '', false, false);
     return deletedCount;
   } catch (error) {
-    if (lockId && preserveDeletionMarker) await writeDeletionMarker(db, sdk, uid, expectedRevision, lockId);
-    else if (lockId) await releaseRootWriteLock(db, sdk, uid, lockId);
+    if (lockId) await releaseRootWriteLock(db, sdk, uid, lockId);
     throw error;
   }
 }
@@ -366,7 +366,7 @@ async function updateRootRevision(db, sdk, uid, expectedRevision, state, changeS
   return { ownerUid: uid, schemaVersion: 2, storageMode: 'split-v2', updatedAt, revision };
 }
 
-async function acquireRootWriteLock(db, sdk, uid, expectedRevision, state) {
+async function acquireRootWriteLock(db, sdk, uid, expectedRevision, state, { allowDeletedReinitialize = false } = {}) {
   const ref = rootRef(db, sdk, uid);
   const lockId = makeRevision();
   await sdk.runTransaction(db, async (transaction) => {
@@ -374,6 +374,11 @@ async function acquireRootWriteLock(db, sdk, uid, expectedRevision, state) {
     const current = snapshot.exists() ? snapshot.data() : null;
     const isLegacy = current?.schemaVersion === 1 && current?.state && typeof current.state === 'object';
     if (isLegacy) throw createSyncConflictError();
+    if (current?.storageMode === 'deleted' && (current.deletionPending === true || !allowDeletedReinitialize)) {
+      const error = new Error('雲端資料刪除尚未完成，請重新操作刪除。');
+      error.code = 'CLOUD_DELETION_PENDING';
+      throw error;
+    }
     if ((current?.revision || null) !== (expectedRevision || null)) throw createSyncConflictError();
     const lockExpiry = Date.parse(current?.writeLockExpiresAt || '');
     if (current?.writeLockId && lockExpiry > Date.now()) {
@@ -481,15 +486,15 @@ async function writeStateRecords(db, sdk, uid, state, previousState, fallbackTim
   }
 }
 
-export async function readUserData(uid) {
-  const { db, firestoreSdk } = await getFirestoreClient();
+export async function readUserData(uid, clientOverride = null) {
+  const { db, firestoreSdk } = clientOverride || await getFirestoreClient();
   const ref = rootRef(db, firestoreSdk, uid);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const snapshot = await firestoreSdk.getDoc(ref);
     if (!snapshot.exists()) return null;
     const meta = snapshot.data();
     if (meta?.ownerUid && meta.ownerUid !== uid) throw new Error('雲端資料帳號不符，為保護隱私已停止同步。');
-    if (meta?.storageMode === 'deleted') return { ...meta, ownerUid: uid, deleted: true, state: emptyUserState({ uid }, meta) };
+    if (meta?.storageMode === 'deleted') return { ...meta, ownerUid: uid, deleted: true, deletionPending:meta.deletionPending === true, state: emptyUserState({ uid }, meta) };
     if (meta?.writeLockId && Date.parse(meta.writeLockExpiresAt || '') > Date.now()) {
       const error = new Error('另一台裝置正在保存資料；雲端資料暫時鎖定，請稍後重試。');
       error.code = 'SYNC_BUSY';
@@ -517,7 +522,7 @@ export async function readUserData(uid) {
 }
 
 export async function writeUserData(uid, state, options = {}) {
-  const { db, firestoreSdk } = await getFirestoreClient();
+  const { db, firestoreSdk } = options.firestoreClient || await getFirestoreClient();
   const fallbackTime = new Date().toISOString();
   const changeSet = buildFirestoreChangeSet(options.previousState || null, state);
   if (options.allowLegacyMigration === true) {
@@ -525,7 +530,7 @@ export async function writeUserData(uid, state, options = {}) {
     return updateRootRevision(db, firestoreSdk, uid, options.expectedRevision ?? null, state, changeSet, true);
   }
   const expectedRevision = options.expectedRevision ?? null;
-  const lockId = await acquireRootWriteLock(db, firestoreSdk, uid, expectedRevision, state);
+  const lockId = await acquireRootWriteLock(db, firestoreSdk, uid, expectedRevision, state, { allowDeletedReinitialize:options.allowDeletedReinitialize === true });
   try {
     await writeStateRecords(
       db,

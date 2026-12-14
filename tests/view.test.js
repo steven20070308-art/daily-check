@@ -1353,3 +1353,10 @@ test('saved direction suggestions remain actionable and mark current duplicates 
   assert.match(result,/name="task_0_0_0" value="1" data-direction-task data-area="0" data-skill="0"\s*\/>/);
   assert.match(result,/name="task_0_0_1" value="1" data-direction-task data-area="0" data-skill="0" checked/);
 });
+
+test('cloud deletion failure prompt asks for retry without exposing Firestore errors',()=>{
+  const message=t('delete-cloud-retry',{},'zh-TW');
+  assert.equal(message,'雲端資料刪除沒有完成，請確認網路後再按一次「刪除我的雲端資料」。');
+  assert.match(t('delete-cloud-retry',{},'en'),/Check your connection.*Delete my cloud data/);
+  assert.doesNotMatch(message,/Missing or insufficient permissions|permission-denied|Firestore/);
+});

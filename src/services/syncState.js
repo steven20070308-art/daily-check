@@ -51,6 +51,10 @@ export function getPersistedSyncConflictAction(marker, localState, remotePayload
   return sameSyncedState(localState, remotePayload.state) ? 'clear' : 'restore';
 }
 
+export function isCloudDeletionPending(remotePayload) {
+  return remotePayload?.deleted === true && remotePayload?.deletionPending === true;
+}
+
 export function hasAccountRecords(state) {
   return Boolean(state && (ACCOUNT_RECORD_COLLECTIONS.some((key) => (state[key] || []).length > 0)
     || Object.keys(state.dailyProgress || {}).length > 0));

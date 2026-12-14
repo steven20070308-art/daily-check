@@ -1,8 +1,10 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { deleteDoc, doc, getDoc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, documentId, getDoc, getDocs, increment, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, writeBatch } from 'firebase/firestore';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { deleteUserCloudData, FIRESTORE_USER_CLOUD_DATA_COLLECTIONS, readUserData, writeUserData } from '../src/services/firestoreSyncService.js';
+import { isCloudDeletionPending } from '../src/services/syncState.js';
 
 const projectId = 'demo-yujian-rules';
 const timestamp = '2026-12-07T00:00:00.000Z';
@@ -51,6 +53,27 @@ function aiUsageRef(db, date = '2026-12-07') {
 
 function aiUsageWrite(count = 1) {
   return { count, updatedAt:serverTimestamp() };
+}
+
+function splitRoot(overrides = {}) {
+  return { ownerUid:'alice', schemaVersion:2, storageMode:'split-v2', updatedAt:timestamp, revision:'revision-before-delete', ...overrides };
+}
+
+function cloudClient(db, sdkOverrides = {}) {
+  return { db, firestoreSdk:{ collection, deleteDoc, doc, documentId, getDoc, getDocs, increment, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, writeBatch, ...sdkOverrides } };
+}
+
+async function seedCloudAccount(uid = 'alice') {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, `users/${uid}/appData/current`), { ...splitRoot(), ownerUid:uid });
+    await setDoc(doc(db, `users/${uid}/attributes/area-1`), { id:'area-1', ownerUid:uid, updatedAt:timestamp, name:'Math' });
+    await setDoc(doc(db, `users/${uid}/skills/skill-1`), { id:'skill-1', ownerUid:uid, updatedAt:timestamp, name:'Algebra' });
+    await setDoc(doc(db, `users/${uid}/quests/quest-1`), { id:'quest-1', ownerUid:uid, updatedAt:timestamp, title:'Practice equations' });
+    await setDoc(doc(db, `users/${uid}/activityLogs/log-1`), { id:'log-1', ownerUid:uid, updatedAt:timestamp, minutes:20 });
+    await setDoc(doc(db, `users/${uid}/profile/current`), { uid, learnerProfile:{ fieldsJson:'{}', updatedAt:timestamp }, updatedAt:timestamp });
+    await setDoc(doc(db, `users/${uid}/aiUsage/2026-12-07`), { count:2, updatedAt:timestamp });
+  });
 }
 
 function quizSet(overrides = {}) {
@@ -206,13 +229,70 @@ test('daily AI usage is private and deletable only by its owner', async () => {
   const ownerDb = environment.authenticatedContext('alice').firestore();
   const reference = aiUsageRef(ownerDb);
   await assertSucceeds(setDoc(reference, aiUsageWrite()));
+  const ownerList = await assertSucceeds(getDocs(query(collection(ownerDb, 'users/alice/aiUsage'), orderBy(documentId()), limit(400))));
+  assert.equal(ownerList.size, 1);
 
   const otherUserDb = environment.authenticatedContext('bob').firestore();
   const otherUserReference = aiUsageRef(otherUserDb);
   await assertFails(getDoc(otherUserReference));
+  await assertFails(getDocs(query(collection(otherUserDb, 'users/alice/aiUsage'), orderBy(documentId()), limit(400))));
   await assertFails(setDoc(otherUserReference, aiUsageWrite()));
   await assertFails(deleteDoc(otherUserReference));
   await assertSucceeds(deleteDoc(reference));
+});
+
+test('deleteUserCloudData removes account collections, profile and AI usage and keeps a completed deletion marker', async () => {
+  await seedCloudAccount();
+  const db = environment.authenticatedContext('alice').firestore();
+  const client = cloudClient(db);
+
+  const deletedCount = await deleteUserCloudData('alice', client);
+  assert.ok(deletedCount >= 6);
+  const root = await assertSucceeds(getDoc(doc(db, 'users/alice/appData/current')));
+  assert.equal(root.data().storageMode, 'deleted');
+  assert.equal(root.data().deletionPending, false);
+  assert.equal((await assertSucceeds(getDoc(doc(db, 'users/alice/profile/current')))).exists(), false);
+  for (const collectionName of FIRESTORE_USER_CLOUD_DATA_COLLECTIONS) {
+    const records = await assertSucceeds(getDocs(collection(db, `users/alice/${collectionName}`)));
+    assert.equal(records.size, 0, `${collectionName} must be empty after cloud deletion`);
+  }
+});
+
+test('a partial cloud deletion stays pending, blocks local reupload and can be retried to completion', async () => {
+  await seedCloudAccount();
+  const db = environment.authenticatedContext('alice').firestore();
+  let getDocsCalls = 0;
+  const interruptedClient = cloudClient(db, {
+    getDocs:async (reference) => {
+      getDocsCalls += 1;
+      if (getDocsCalls === 2) throw new Error('simulated interruption after the first collection');
+      return getDocs(reference);
+    },
+  });
+
+  await assert.rejects(deleteUserCloudData('alice', interruptedClient), /simulated interruption/);
+  const client = cloudClient(db);
+  const pending = await readUserData('alice', client);
+  assert.equal(pending.deleted, true);
+  assert.equal(pending.deletionPending, true);
+  assert.equal(isCloudDeletionPending(pending), true, 'initializeUserSync must pause before the deleted-account reinitialization branch');
+  assert.equal((await assertSucceeds(getDocs(collection(db, 'users/alice/attributes')))).size, 0);
+  assert.equal((await assertSucceeds(getDocs(collection(db, 'users/alice/skills')))).size, 1);
+
+  const staleLocalState = {
+    profile:{ timezone:'Asia/Taipei' }, attributes:[{ id:'old-area' }], skills:[], analogies:[], quests:[], activityLogs:[], bossBattles:[], quizSets:[], dailyProgress:{}, syncTombstones:[], schemaVersion:2,
+  };
+  await assert.rejects(writeUserData('alice', staleLocalState, { expectedRevision:pending.revision, firestoreClient:client }), { code:'CLOUD_DELETION_PENDING' });
+  assert.equal((await readUserData('alice', client)).deletionPending, true);
+
+  await deleteUserCloudData('alice', client);
+  const completed = await readUserData('alice', client);
+  assert.equal(completed.deleted, true);
+  assert.equal(completed.deletionPending, false);
+  for (const collectionName of FIRESTORE_USER_CLOUD_DATA_COLLECTIONS) {
+    assert.equal((await assertSucceeds(getDocs(collection(db, `users/alice/${collectionName}`)))).size, 0);
+  }
+  assert.equal((await assertSucceeds(getDoc(doc(db, 'users/alice/profile/current')))).exists(), false);
 });
 
 test('an owner can create, read, update, and delete a valid quiz set', async () => {

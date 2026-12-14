@@ -57,11 +57,12 @@ service cloud.firestore {
 
     function validDeletionMarker(uid) {
       return request.resource.data.keys().hasAll(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
-        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'updatedAt', 'revision'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'schemaVersion', 'storageMode', 'deletionPending', 'updatedAt', 'revision'])
         && request.resource.data.ownerUid == uid
         && request.resource.data.schemaVersion is int
         && request.resource.data.schemaVersion == 2
         && request.resource.data.storageMode == 'deleted'
+        && (!('deletionPending' in request.resource.data) || request.resource.data.deletionPending is bool)
         && request.resource.data.revision is string
         && request.resource.data.revision.size() <= 100
         && validTimestamp(request.resource.data.updatedAt);
@@ -287,7 +288,8 @@ service cloud.firestore {
     }
 
     match /users/{uid}/aiUsage/{date} {
-      allow read: if isOwner(uid) && date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow get: if isOwner(uid) && date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow list: if isOwner(uid);
       allow create: if isOwner(uid) && validAiUsageCreate(date);
       allow update: if isOwner(uid) && validAiUsageUpdate(date);
       allow delete: if isOwner(uid) && date.matches('^\\d{4}-\\d{2}-\\d{2}$');
